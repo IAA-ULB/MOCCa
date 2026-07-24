@@ -1159,7 +1159,7 @@ $TR   &                       OTRsp=dkappa_plus, OTLsp=drho, OBLsp=dkappa_minus)
       enddo
     endif
 
-$TR    S_complex(:) = 2.0 * S_complex(:) ! Time-reversal factor 2
+$TR    S_complex(:) = 2.0d0 * S_complex(:) ! Time-reversal factor 2
     strength(:) = - IMAG(S_complex(:)) / pi
 
     if (fam_verbose > 0) then
@@ -1281,7 +1281,7 @@ $TR    S_complex(:) = 2.0 * S_complex(:) ! Time-reversal factor 2
       f_LK_spme = f_LK_spme * (100**(l/2.0)) 
 
       ! Renormalise with sqrt(2) if K is not 0
-      if(K.ne.0) f_LK_spme = f_LK_spme * sqrt(2.0)
+      if(K.ne.0) f_LK_spme = f_LK_spme * sqrt(2.0d0)
 
       endif
 
@@ -1544,7 +1544,7 @@ $TR   Nqpme(:,:,2) = -         Nqpme(:,:,2)
         if(l == 0) then
           
           ! integral over the mesh of 4 (x^2 + y^2 + z^2) * rho_n * rho_p
-          kappa = kappa * 4.0 * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 + meshgrid(:,3)**2) &
+          kappa = kappa * 4.0d0 * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 + meshgrid(:,3)**2) &
             &                       * R%D_I_I(:,1) * R%D_I_I(:,2)) * dv
 
         ! - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -1552,15 +1552,15 @@ $TR   Nqpme(:,:,2) = -         Nqpme(:,:,2)
         else if(l == 1) then
 
           ! integral over the mesh of 3/(4pi) rho_n * rho_p
-          kappa = kappa * (3.0 / (4.0 * pi)) * sum(R%D_I_I(:,1) * R%D_I_I(:,2)) * dv
+          kappa = kappa * (3.0d0 / (4.0d0 * pi)) * sum(R%D_I_I(:,1) * R%D_I_I(:,2)) * dv
         
         ! - - - - - - - - - - - - - - - - - - - - - - - - - 
         ! l = 2, m = 0, axial quadrupole Q20
         else if(l == 2 .and. m==0) then
 
           ! integral over the mesh of 5/(4pi) (x^2 + y^2 + 4*z^2) * rho_n * rho_p
-          kappa = kappa * (5.0 / (4.0 * pi) ) &
-            &     * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 + 4.*meshgrid(:,3)**2) &
+          kappa = kappa * (5.0d0 / (4.0d0 * pi) ) &
+            &     * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 + 4.0d0*meshgrid(:,3)**2) &
             &            * R%D_I_I(:,1) * R%D_I_I(:,2)) * dv
 
         ! - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -1568,7 +1568,7 @@ $TR   Nqpme(:,:,2) = -         Nqpme(:,:,2)
         else if(l == 2 .and. m==2) then
 
           ! integral over the mesh of 15/(4pi) (x^2 + y^2) * rho_n * rho_p
-          kappa = kappa * (15.0 / (4.0 * pi) ) * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 ) &
+          kappa = kappa * (15.0d0 / (4.0d0 * pi) ) * sum( (meshgrid(:,1)**2 + meshgrid(:,2)**2 ) &
             &                                          * R%D_I_I(:,1) * R%D_I_I(:,2)) * dv
           
         endif
