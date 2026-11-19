@@ -535,6 +535,8 @@ contains
     ! A routine for stopping the entire code elegantly. For a single-core run
     ! it is somewhat trivial to type "print *, 'some error' ; stop" but this
     ! does not translate well to MPI runs.
+    ! Both branches exit with code 1, so calling wrappers can detect
+    ! that the code did not run to completion.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !     msg    : character, message to display.
