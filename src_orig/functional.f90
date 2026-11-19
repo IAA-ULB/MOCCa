@@ -121,6 +121,7 @@ module functional
  use Cranking, only: crank_current_potential, crank_spin_potential,     &
                      crankenergy_cut
  use pairing_strengths, only: vmicro, vmicro_stored
+ use linear_momentum, only : Nabla_half_fm, AX_X, AX_Y, AX_Z
 #if(USE_MPI>0)
  ! The MPI entities used in the generated code reached module functional
  ! transitively through geninfo before the split; import them directly.
