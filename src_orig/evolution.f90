@@ -961,6 +961,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           N = HFblocks(B) ; if(N.eq.0) cycle
           iso = -1
           if(B.gt.4) iso = +1
+          call start_timer(T_sph_pairs)
           do wave=si+1,si+N     ! = local index of the spwf
             wg = spwf_map(wave) ! = global index of the spwf
 
@@ -1007,7 +1008,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             ! of the residual along the locked spwfs of this block lie
             ! outside the set the iteration can reach. Counting them leaves
             ! fully-deflated spwfs frozen at a heavy-ball fixed point.
-            call start_timer(T_deflation)
             if(locking_treshold > 0) then
                do wave2=si+1,si+N
                   if(iteration_status(wave2) /= ITS_LOCKED) cycle
@@ -1015,7 +1015,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
                   dispersions(wg) = dispersions(wg) - hdefl*hdefl
                enddo
             endif
-            call stop_timer(T_deflation)
 
             ! d2h can be calculated as a convergence measure in this case
             select case(pairingtype)
@@ -1025,7 +1024,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
                d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
             end select
 
-            call start_timer(T_sph_pairs)
 #if(PASTA == 0)
             !-------------------------------------------------------------------
             ! We construct the matrix elements of the single-particle 
@@ -1069,12 +1067,12 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               gradientnorm = gradientnorm + sum(hpsi**2)*dv
             endif
 
-            call stop_timer(T_sph_pairs)
             !-------------------------------------------------------------------
             ! Add some history and 'momentum' to the update. 
             momentum_updates(:,:,wave) = &
             &               mu_i(wg)*momentum_updates(:,:,wave) - dt_i(wg)/hbar * hpsi
           enddo
+          call stop_timer(T_sph_pairs)
 
             call start_timer(T_mom_apply)
           do wave=si+1, si+N
