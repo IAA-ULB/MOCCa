@@ -603,7 +603,14 @@ contains
      use wavefunctions, only: allocate_memory_derivatives, deallocate_derivatives
      use wavefunctions, only: set_spwf_symmetries, sx, sy, sz, canenergies, orthonormalize
 
-     use evolution,     only: Evolve_subspace, calc_sphamil, apply_subspace_rotation
+     use wavefunctions, only: HF_J, HF_JTR,  HF_JTI,  HF_J2,  HF_JJ,  HF_spin
+     use wavefunctions, only: HF_STR,  HF_STI, spwf_r2_hf, P_hf
+     use wavefunctions, only: CAN_J, CAN_JTR,  CAN_JTI,  CAN_J2,  CAN_JJ,  CAN_spin
+     use wavefunctions, only: CAN_STR, CAN_STI, spwf_r2_can, P_can
+
+     use evolution,     only: Evolve_subspace, calc_sphamil, subspace_rotation
+     use evolution,     only: spectrum_ritz
+     use evolution,     only: apply_subspace_rotation
      use functional,    only: potentials, calcenergy, update_E_history
      use moments,       only: calculatemoments
 
@@ -655,6 +662,7 @@ contains
             ceiling_p = maxval(spenergies(nwn+1:nwt),                             &
                  &              mask=iteration_status(nwn+1:nwt)==ITS_LOCKED)
             print '(a,2f9.3)', ' Spectrum ceilings at convergence (n,p): ', ceiling_n, ceiling_p
+            call spectrum_ritz(potentials)
             if ( (ceiling_n - FermiEnergy(1) < spectrum_ecut) .or. &
                  & (ceiling_p - FermiEnergy(2) < spectrum_ecut) ) then
                extra_blocks = spectrum_growth_blocks(spectrum_batch)
