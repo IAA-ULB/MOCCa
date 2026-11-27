@@ -650,7 +650,9 @@ contains
          ! heavy-ball ladder. It either converges - every residual below
          ! sqrt(locking_treshold), uniformly - or errors out, so one pass
          ! through the loop suffices.
-         call spectrum_lobpcg_blocks(potentials)
+         call spectrum_lobpcg_blocks(potentials,                         &
+            &              (/ FermiEnergy(1) + spectrum_ecut,            &
+            &                 FermiEnergy(2) + spectrum_ecut /))
          if (store_derivatives) call deriveHF() ! and update derivatives
 
          call print_summary_spectrum(iter)
