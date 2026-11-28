@@ -129,6 +129,7 @@ Integration tests verify that different components of MOCCa work together correc
 | Test Script | Description | Nucleus | Verification |
 |-------------|-------------|--------|--------------|
 | [`minimal.sh`](../testing/integration/minimal.sh) | Spherical calculation of 16O with SLy4 in minimal box | 16O | Total energy: -128.513125 MeV (±1 keV), β20 = 0.0 (±0.0001), β22 = 0.0 (±0.0001) |
+| [`anisotropic_mesh.sh`](../testing/integration/anisotropic_mesh.sh) | Calculations on meshes with different spacings dx, dy, dz in each direction | 16O | Total energy invariant under permutation of the Cartesian axes (±1 keV); input with only dx equals explicit dx=dy=dz (±1 keV); β20 = β22 = 0.0 (±0.0001) on an anisotropic mesh |
 | [`fission.sh`](../testing/integration/fission.sh) | Tests fission barrier calculations | 240Pu | Convergence and energy criteria |
 | [`lattice_energy.sh`](../testing/integration/lattice_energy.sh) | Tests lattice energy calculations | - | Energy comparison |
 | [`spag.sh`](../testing/integration/spag.sh) | Tests single-particle spectrum and gap properties | - | Energy and gap verification |
@@ -210,6 +211,7 @@ bash fam_unit_tests.sh NLO --pairing HFB --parameterisation t0t3 --nw 15
 ```bash
 cd testing/integration
 bash minimal.sh NLO
+bash anisotropic_mesh.sh NLO
 bash symmetries.sh NLO NLO-P NLO-T NLO-TP
 ```
 
