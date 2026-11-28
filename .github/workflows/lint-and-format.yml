@@ -15,7 +15,7 @@ jobs:
     name: Lint and Format Check
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    container: ghcr.io/iaa-ulb/mocca-ci@sha256:f244f3191ca1cd60bca6439dd4e9434b3119482413141490d714c80dc2a53d54
 
     steps:
       - name: Checkout code

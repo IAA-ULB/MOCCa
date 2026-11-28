@@ -14,7 +14,7 @@ jobs:
   compile-gfortran:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    container: ghcr.io/iaa-ulb/mocca-ci@sha256:f244f3191ca1cd60bca6439dd4e9434b3119482413141490d714c80dc2a53d54
     strategy:
       matrix:
         CONFIG: [ BXL ]
@@ -41,7 +41,7 @@ jobs:
   compile-intel:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: ghcr.io/iaa-ulb/mocca-ci-oneapi:latest
+    container: ghcr.io/iaa-ulb/mocca-ci-oneapi@sha256:5a9c9aca290f5d4da865af5421ed7a9e8470b8571d6bf9b97a81e89da4a8e275
     strategy:
       matrix:
         include:
