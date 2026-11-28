@@ -457,7 +457,8 @@ $TR   dkappa_minus = - dkappa_minus
     !   hermitian      :  M_ji - conjg(M_ij) = 0
     !   anti-hermitian :  M_ji + conjg(M_ij) = 0
     !
-    ! for the symmetric part, the antisymmetric part and their sum. The spwfs
+    ! for the symmetric part and their sum against the hermitian relation, and
+    ! for the antisymmetric part against both candidates. The spwfs
     ! are complex spinors stored as four real arrays, so the conjg relation is
     ! a genuine test of the field conventions. The perturbation is hermitian
     ! because that is the conjugation structure of a physical density response;
@@ -550,6 +551,9 @@ $TR   dkappa_minus = - dkappa_minus
         &             - conjg(transpose(sp_sym(si+1:si+N, si+1:si+N))))) / scale_sym
       endif
       if(scale_asym .gt. 1d-30) then
+        print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' asym |M - M^dagger| :', &
+        &   maxval(abs(sp_asym(si+1:si+N, si+1:si+N) &
+        &             - conjg(transpose(sp_asym(si+1:si+N, si+1:si+N))))) / scale_asym
         print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' asym |M + M^dagger| :', &
         &   maxval(abs(sp_asym(si+1:si+N, si+1:si+N) &
         &             + conjg(transpose(sp_asym(si+1:si+N, si+1:si+N))))) / scale_asym
