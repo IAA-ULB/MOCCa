@@ -449,7 +449,7 @@ $TR   dkappa_minus = - dkappa_minus
     ! Report the hermiticity structure of the matrix elements of the perturbed
     ! single-particle hamiltonian as computed by the FAM machinery.
     !
-    ! A random complex perturbation of the density matrix is pushed through
+    ! A random hermitian perturbation of the density matrix is pushed through
     ! the linearised densities and potentials, after which the symmetric and
     ! antisymmetric contributions to sphamil_me are obtained separately and
     ! checked block by block against the candidate structures
@@ -459,9 +459,12 @@ $TR   dkappa_minus = - dkappa_minus
     !
     ! for the symmetric part, the antisymmetric part and their sum. The spwfs
     ! are complex spinors stored as four real arrays, so the conjg relation is
-    ! a genuine test of the field conventions. No pass/fail criterion is
-    ! imposed (yet): the deviations are reported relative to the largest
-    ! matrix element of the block.
+    ! a genuine test of the field conventions. The perturbation is hermitian
+    ! because that is the conjugation structure of a physical density response;
+    ! generic complex perturbations produce fields that are not hermitian as
+    ! operators, and no relation is expected to hold for them. No pass/fail
+    ! criterion is imposed (yet): the deviations are reported relative to the
+    ! largest matrix element of the block.
     !
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Output:
@@ -492,21 +495,26 @@ $TR   dkappa_minus = - dkappa_minus
     R = densit(rho_can, kappa_pairing)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Random complex perturbation of the density matrix, block by block.
-    ! No symmetry is imposed on the random entries: the linearised densities
+    ! Random hermitian perturbation of the density matrix, block by block:
+    ! the hermitian part of a random complex matrix. The linearised densities
     ! take the (anti)symmetric parts of their input themselves.
     allocate(drho(nwt,nwt))        ; drho        = 0
     allocate(dkappa_plus(nwt,nwt)) ; dkappa_plus = 0
     allocate(dkappa_minus(nwt,nwt)); dkappa_minus= 0
+    allocate(sp_tot(nwt,nwt))
     call random_seed()
     do B=1,8
       N = HFBlocks(B) ; if(N.eq.0) cycle
       si = sum(HFBlocks(1:B-1))
       allocate(rand_real(N,N), rand_imag(N,N))
       call random_number(rand_real) ; call random_number(rand_imag)
-      drho(si+1:si+N, si+1:si+N) = dcmplx(rand_real, rand_imag)
+      sp_tot(si+1:si+N, si+1:si+N) = dcmplx(rand_real, rand_imag)
+      sp_tot(si+1:si+N, si+1:si+N) = 0.5d0*( sp_tot(si+1:si+N, si+1:si+N) &
+      &                                 + conjg(transpose(sp_tot(si+1:si+N, si+1:si+N))) )
+      drho(si+1:si+N, si+1:si+N) = sp_tot(si+1:si+N, si+1:si+N)
       deallocate(rand_real, rand_imag)
     enddo
+    deallocate(sp_tot)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Linearised potentials, combined exactly as in the FAM loop
