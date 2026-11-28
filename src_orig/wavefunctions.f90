@@ -907,7 +907,7 @@ end subroutine loadbalance
     call initialise_wavefunctions(HFPsi,                                &
     &              kparz,spenergies,nshells_ev,nshells_ev-1,            &
     &              ININWT,ININWP,ININWN,floor(neutrons),floor(protons), &
-    &              ININX,ININY,ININZ,dx,osc_freq,spwf_map)
+    &              ININX,ININY,ININZ,dx,dy,dz,osc_freq,spwf_map)
 
     ! Based on the information in kparz, we construct the correct symmetry 
     ! properties and initialize the GLOBAL sizes of the symmetry blocks.
@@ -933,7 +933,7 @@ end subroutine loadbalance
     call initialise_wavefunctions(HFPsi,                                &
     &              kparz,spenergies,nshells_ev,nshells_ev-1,            &
     &              ININWT,ININWP,ININWN,floor(neutrons),floor(protons), &
-    &              ININX,ININY,ININZ,dx,osc_freq,spwf_map)
+    &              ININX,ININY,ININZ,dx,dy,dz,osc_freq,spwf_map)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! b) and now we go on to populate more symmetry information
@@ -1019,7 +1019,7 @@ end subroutine loadbalance
   end subroutine iniwavefunctions
 
   subroutine randomspwfs(psi,par,spe,nshells_even, nshells_odd, &
-  &                      nw,nwp,nwn,neut,prot,mx,my,mz,dx,osc_freq,map)
+  &                      nw,nwp,nwn,neut,prot,mx,my,mz,dx,dy,dz,osc_freq,map)
      !--------------------------------------------------------------------------
      ! Generate a set of single-particle wavefunctions randomly. 
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1040,7 +1040,7 @@ end subroutine loadbalance
      !--------------------------------------------------------------------------
      real(KIND=dp), allocatable, intent(inout) :: psi(:,:,:), spe(:)
      real(KIND=dp)                             :: trash(mv,4), scalar_trash
-     real(KIND=dp), intent(in)                 :: dx, osc_freq(3)
+     real(KIND=dp), intent(in)                 :: dx, dy, dz, osc_freq(3)
      integer, intent(inout), allocatable       :: par(:)
      integer, intent(in)                       :: nw,nwn,nwp,mx,my,mz,neut,prot
      integer, intent(in)                       :: nshells_even, nshells_odd
@@ -1050,7 +1050,7 @@ end subroutine loadbalance
      integer, allocatable                      :: seed(:)
      !---------------------------------------------------------------------------
      ! Use these dummy arguments to stop compiler complaints
-     scalar_trash = mx*my*mz*dx*product(osc_freq)*nshells_even*nshells_odd
+     scalar_trash = mx*my*mz*dx*dy*dz*product(osc_freq)*nshells_even*nshells_odd
      scalar_trash = neut * prot
 
      if(allocated(par)) deallocate(par)

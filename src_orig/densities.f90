@@ -2007,10 +2007,10 @@ subroutine print_boxsize_check(R)
   2 format (' Xmax = (nx+0.5)dx = ', f10.3, ' fm,  max(rho(X=Xmax)) = ', es12.3 )
 ! 21 format (' Xmin =-(nx+0.5)dx = ', f6.3, 'fm,  max(rho(X=Xmin)) = ', e12.3 )
 
-  3 format (' Ymax = (ny+0.5)dx = ', f10.3, ' fm,  max(rho(Y=Ymax)) = ', es12.3 )
+  3 format (' Ymax = (ny+0.5)dy = ', f10.3, ' fm,  max(rho(Y=Ymax)) = ', es12.3 )
 ! 31 format (' Ymin =-(ny+0.5)dx = ', f5.3, 'fm,  max(rho(Y=Ymax)) = ', e12.3 )
 
-  4 format (' Zmax = (nz+0.5)dx = ', f10.3, ' fm,  max(rho(Z=Zmax)) = ', es12.3 )
+  4 format (' Zmax = (nz+0.5)dz = ', f10.3, ' fm,  max(rho(Z=Zmax)) = ', es12.3 )
 $PBROKEN 41 format (' Zmin =-(nz+0.5)dx = ', f10.3, ' fm,  max(rho(Z=Zmin)) = ', es12.3 )
 
   rho3D(1:nx,1:ny,1:nz,1:2)   => R%D_I_I

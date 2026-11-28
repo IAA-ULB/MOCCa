@@ -89,7 +89,7 @@ module IO_wf
   integer              :: filenwt
   integer              :: fileblocks_global(8), fileblocks(8)
   integer, allocatable :: file_spwf_map(:),file_rank_map(:),file_spwf_inverse(:)
-  real(KIND=dp)        :: filedx, fileneutrons, fileprotons
+  real(KIND=dp)        :: filedx, filedy, filedz, fileneutrons, fileprotons
   !-----------------------------------------------------------------------------
   ! Did we succeed in reading a HFB configuration from file? 
   logical       :: readHFBinfofile= .false.
@@ -215,6 +215,7 @@ module IO_wf
       read(chan,iostat=io) 
       !Parameters of the mesh
       read(Chan,iostat=io) filenx,fileny,filenz, filedx
+      filedy = filedx ; filedz = filedx
       filemv = filenx*fileny*filenz
 
       ! Symmetry information       
@@ -254,6 +255,8 @@ module IO_wf
     call MPI_BCAST(filenz, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(filemv, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(filedx, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(filedy, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(filedz, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 
     call MPI_BCAST(fileprotons , 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(fileneutrons, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
@@ -883,7 +886,7 @@ module IO_wf
     use HDF5_auxiliary, only : hdf5_write_attr_double, hdf5_write_attr_double_1d
     use HDF5_auxiliary, only : hdf5_write_attr_char, hdf5_write_attr_char_1d
 
-    use geninfo,        only : dx, nx, ny, nz, protons, neutrons
+    use geninfo,        only : dx, dy, dz, nx, ny, nz, protons, neutrons
     use functional,     only : func_name, name_param
     use pairing,        only : PairingType, FermiEnergy, pairingscheme
     use pairing,        only : BlockLowest, BlockType, BlockIndices
@@ -914,8 +917,8 @@ module IO_wf
     ! numbers; it is already in the .HDF5 files to be compatible with
     ! other mesh codes.
     call hdf5_write_attr_double( file_id, 'dx', dx)
-    call hdf5_write_attr_double( file_id, 'dy', dx)
-    call hdf5_write_attr_double( file_id, 'dz', dx)
+    call hdf5_write_attr_double( file_id, 'dy', dy)
+    call hdf5_write_attr_double( file_id, 'dz', dz)
 
     ! Type of boundary conditions/mesh
 #if(USE_Periodic == 0)
@@ -1277,8 +1280,9 @@ module IO_wf
     call hdf5_read_attr_integer(file_id, 'ny', fileny)
     call hdf5_read_attr_integer(file_id, 'nz', filenz)
 
-    ! Read dx from file; note that information on dy and dz is discarded  
     call hdf5_read_attr_double( file_id, 'dx', filedx)
+    call hdf5_read_attr_double( file_id, 'dy', filedy)
+    call hdf5_read_attr_double( file_id, 'dz', filedz)
 
     ! Number of wavefunctions for neutrons and protons
     call hdf5_read_attr_integer(file_id, 'nwn', filenwn)

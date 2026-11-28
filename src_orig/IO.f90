@@ -280,7 +280,7 @@ contains
     1 format ( 30('-'), 'General Information ', 30('-'))
     2 format ( ' Mesh parameters' )
     3 format ( '   nx = ', i5 , ' ny = ' , i5 , ' nz = ' , i5, ' mv = ' , i5)
-    4 format ( '   dx = ', f20.10,' (fm  ) ')
+    4 format ( '   dx = ', f20.10, ' dy = ', f20.10, ' dz = ', f20.10,' (fm  ) ')
     5 format ( '   dv = ', f5.2,' (fm^3) ')
 
     6 format ( ' Nucleus')
@@ -343,7 +343,7 @@ contains
       print 2
 
       print 3 , nx, ny, nz, mv
-      print 4 , dx
+      print 4 , dx, dy, dz
       print 5 , dv
       print 6
       print 7 , neutrons, protons
@@ -465,7 +465,7 @@ contains
     use IO_wf, only : read_mocca_hdf5
 #endif
     use IO_wf, only : file_rank_map, file_spwf_map, file_spwf_inverse 
-    use IO_wf, only : filenx, fileny, filenz, filenwn, filenwp,filedx, filemv
+    use IO_wf, only : filenx, fileny, filenz, filenwn, filenwp,filedx, filedy, filedz, filemv
     use IO_wf, only : fileblocklowest, fileblocks, fileblocks_global,  &
     &                 fileblocktype, fileblocknumber, fileblockindices,&
     &                 readHFBinfofile, check_blocking_structure
@@ -527,6 +527,7 @@ contains
       guessgaps         = .true.
 
       filenx = $ININX ; fileny = $ININY ; filenz = $ININZ ; filedx = dx
+      filedy = dy ; filedz = dz
       filemv = filenx*fileny*filenz
       fileblocks_global = HFBlocks_global
       fileblocks        = HFBlocks
@@ -556,7 +557,8 @@ contains
           !       correct spwfs mappings everywhere
       else
           ! Option b): add points and/or add spwfs
-          call  TransformInput(filenx,fileny,filenz,filenwn,filenwp,filedx,    & 
+          call  TransformInput(filenx,fileny,filenz,filenwn,filenwp,          &
+          &                    filedx, filedy, filedz,                        &
           &                    fileblocks,file_HFB_blocks, file_spwf_map,      &
           &                    file_rank_map, file_spwf_inverse, extraspwfs)
           ! ----> this features a call to load_balance and hence sets the 

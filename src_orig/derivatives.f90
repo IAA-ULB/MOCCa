@@ -259,8 +259,8 @@ contains
             B           = (pi * (i + j-1))/linY
             sinB        = sin(B)
 
-            C = (-1)**(i-j)       *pi/(linY*dx*sinA)
-            D = (-1)**(i+j-1)*pi/(linY*dx*sinB)
+            C = (-1)**(i-j)       *pi/(linY*dy*sinA)
+            D = (-1)**(i+j-1)*pi/(linY*dy*sinB)
 
             if(i.eq.j) C = 0
 
@@ -288,8 +288,8 @@ contains
             B           = (pi * (i + j-1))/linZ
             sinB        = sin(B)
 
-            C = (-1)**(i-j)       *pi/(linZ*dx*sinA)
-            D = (-1)**(i+j-1)*pi/(linZ*dx*sinB)
+            C = (-1)**(i-j)       *pi/(linZ*dz*sinA)
+            D = (-1)**(i+j-1)*pi/(linZ*dz*sinB)
 
 
             if(i.eq.j) C = 0
@@ -394,12 +394,12 @@ contains
             B           = (pi * (i + j-1))/linY
             sinB        = sin(B)
 
-            E = (-1)**(i-j)  *pi/(linY*dx*sinA)
-            F = (-1)**(i+j-1)*pi/(linY*dx*sinB)
+            E = (-1)**(i-j)  *pi/(linY*dy*sinA)
+            F = (-1)**(i+j-1)*pi/(linY*dy*sinB)
 
             !adding phase shifts reals
-            C=E*cos(k_shy*(i-j)  *dx)
-            D=F*cos(k_shy*(i+j-1)*dx)
+            C=E*cos(k_shy*(i-j)  *dy)
+            D=F*cos(k_shy*(i+j-1)*dy)
 
             if(i.eq.j) C = 0
 
@@ -407,8 +407,8 @@ contains
             derY(i,j,3) = $DERY_TWO
 
             !adding phase shifts imag
-            C=E*sin(k_shy*(i-j)  *dx)
-            D=F*sin(k_shy*(i+j-1)*dx)
+            C=E*sin(k_shy*(i-j)  *dy)
+            D=F*sin(k_shy*(i+j-1)*dy)
 
             if(i.eq.j) C = k_shy
 
@@ -454,12 +454,12 @@ contains
             B           = (pi * (i + j-1))/linZ
             sinB        = sin(B)
 
-            E = (-1)**(i-j)  *pi/(linZ*dx*sinA)
-            F = (-1)**(i+j-1)*pi/(linZ*dx*sinB)
+            E = (-1)**(i-j)  *pi/(linZ*dz*sinA)
+            F = (-1)**(i+j-1)*pi/(linZ*dz*sinB)
 
             !adding phase shifts reals
-            C=E*cos(k_shz*(i-j)  *dx)
-            D=F*cos(k_shz*(i+j-1)*dx)
+            C=E*cos(k_shz*(i-j)  *dz)
+            D=F*cos(k_shz*(i+j-1)*dz)
 
             if(i.eq.j) C = 0
 
@@ -467,8 +467,8 @@ contains
             derZ(i,j,3) = $DERZ_TWO
 
             !adding phase shifts imag
-            C=E*sin(k_shz*(i-j)  *dx)
-            D=F*sin(k_shz*(i+j-1)*dx)
+            C=E*sin(k_shz*(i-j)  *dz)
+            D=F*sin(k_shz*(i+j-1)*dz)
 
             if(i.eq.j) C = k_shz
 
