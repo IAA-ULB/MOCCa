@@ -13,6 +13,7 @@ permissions:
 jobs:
   compile-gfortran:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -69,6 +70,7 @@ jobs:
 #
 #  compile-intel:
 #    runs-on: ubuntu-latest
+    timeout-minutes: 45
 #    container: ghcr.io/iaa-ulb/mocca-ci-oneapi:latest
 #    strategy:
 #      matrix:

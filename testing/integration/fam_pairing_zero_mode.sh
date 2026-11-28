@@ -75,6 +75,10 @@ while [[ $# -gt 0 ]]; do
       nw="$1"
       shift
       ;;
+    --*)
+      echo "Error: unknown option $1"
+      exit 1
+      ;;
     *)
       args+=("$1")
       shift

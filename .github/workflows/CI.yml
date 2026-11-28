@@ -38,9 +38,33 @@ permissions:
   contents: read
   packages: read
 
+# Avoid stacking duplicate full runs on the same branch; a new push
+# supersedes the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-format:
     uses: ./.github/workflows/lint-and-format.yml
+
+  resolve-image-digests:
+    # TEMPORARY: print the digests of the CI container images so they can be
+    # pinned in the container references. Remove once pinned.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Resolve digests
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "MOCCA_CI_DIGEST=$(docker buildx imagetools inspect --raw ghcr.io/iaa-ulb/mocca-ci:latest | sha256sum | awk '{print $1}')"
+          docker buildx imagetools inspect ghcr.io/iaa-ulb/mocca-ci:latest > mocca-ci.txt
+          docker buildx imagetools inspect ghcr.io/iaa-ulb/mocca-ci-oneapi:latest > mocca-ci-oneapi.txt
+          cat mocca-ci.txt mocca-ci-oneapi.txt
+          grep Digest mocca-ci.txt mocca-ci-oneapi.txt
 
   compile-mf-nuclei:
     needs: lint-and-format
@@ -60,6 +84,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'minimal'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ${{ matrix.COMPILER == 'gfortran' && 'ghcr.io/iaa-ulb/mocca-ci:latest' || 'ghcr.io/iaa-ulb/mocca-ci-oneapi:latest' }}
     strategy:
       matrix:
@@ -93,6 +118,41 @@ jobs:
           path: testing/integration/logs/minimal.${{ env.SUFFIX }}.out
           retention-days: 2
 
+  mesh_degeneracy:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'mesh_degeneracy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    env:
+      SUFFIX: NLO.gfortran.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run mesh degeneracy test
+        run: |
+          cd testing/integration/
+          bash mesh_degeneracy.sh $SUFFIX
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mesh_degeneracy-${{ env.SUFFIX }}.logs
+          path: testing/integration/logs/mesh_degeneracy.perm*.out
+          retention-days: 2
+
   #-----------------------------------------------------------------------------
   # Batch 1: Simple Single-Executable Tests
   #-----------------------------------------------------------------------------
@@ -101,6 +161,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'memory_leak'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ${{ matrix.COMPILER == 'gfortran' && 'ghcr.io/iaa-ulb/mocca-ci:latest' || 'ghcr.io/iaa-ulb/mocca-ci-oneapi:latest' }}
     strategy:
       matrix:
@@ -138,6 +199,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fission'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -175,6 +237,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'functional_spwfs_consistency'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -216,6 +279,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'continuation_wf'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -261,6 +325,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'continuation_hdf5'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -301,6 +366,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'cranking'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ${{ matrix.COMPILER == 'gfortran' && 'ghcr.io/iaa-ulb/mocca-ci:latest' || 'ghcr.io/iaa-ulb/mocca-ci-oneapi:latest' }}
     strategy:
       matrix:
@@ -341,6 +407,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'parallel'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci-oneapi:latest
     strategy:
       matrix:
@@ -394,6 +461,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'gradient_vs_direct'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -439,6 +507,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'blocking'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -489,6 +558,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'store_derivatives'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -532,6 +602,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'symmetries'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -604,6 +675,7 @@ jobs:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'magmoment_Sc41'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -656,6 +728,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_linearity'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -710,6 +783,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_unit_tests'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -768,6 +842,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_t0t3'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -843,6 +918,7 @@ jobs:
   fam_t0t3_openmp:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -920,6 +996,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_strength_symmetry'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -978,6 +1055,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_sc_symmetry'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1061,6 +1139,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_pairing_zero_mode'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1136,6 +1215,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_rotational_invariance'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1187,6 +1267,7 @@ jobs:
   fam_omp_invariance:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1250,6 +1331,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_spurious_mode_subtraction'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1313,6 +1395,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-mf-pasta]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'boundary_conditions'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1361,6 +1444,7 @@ jobs:
     needs: [compile-mf-nuclei, compile-mf-pasta]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'lattice_energy'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
@@ -1410,6 +1494,7 @@ jobs:
     needs: compile-mf-pasta
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'spaghetti'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ${{ matrix.COMPILER == 'gfortran' && 'ghcr.io/iaa-ulb/mocca-ci:latest' || 'ghcr.io/iaa-ulb/mocca-ci-oneapi:latest' }}
     strategy:
       matrix:
