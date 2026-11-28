@@ -1,0 +1,250 @@
+#+TITLE:     Constrained SCF in MOCCa: why the current version works, and how to make it robust
+#+AUTHOR:    Analysis prepared for the IAA ULB MOCCa project
+#+OPTIONS:   toc:2
+
+* Scope and status of this document
+
+Analysis of the multipole-constraint machinery (constrainttype 1 = augmented
+Lagrangian, constrainttype 2 = feasible-set projection) and of the
+=store_derivatives= dependence of constrained runs. Written as a working note:
+no code is changed by this document. All line numbers refer to the
+=development= branch.
+
+* Executive summary
+
+1. The feasible projection (type 2) works well *by accident*: the first
+   heavy-ball step after =FeasibleProject= is applied with *stale, pre-projection
+   derivatives* when =store_derivatives = .true.=. This makes the operator acting
+   on the freshly projected wavefunctions differ from the true mean-field
+   Hamiltonian by a systematic term proportional to the constraint force. That
+   term has a beneficial sign and partially plays the role of the constraint
+   term in the Hamiltonian. It also compensates the undershoot of the
+   linearized projection step.
+2. With =store_derivatives = .false.= derivatives are recomputed on the fly and the
+   evolution uses the true Hamiltonian. The accidental augmentation disappears
+   and constraint progress per iteration drops: hence the observed loss of
+   efficiency under constraints. This is the non-invariance.
+3. Both types of constraint *do* contribute a potential (-lambda_i O_i(r) via
+   =constraints_sph_elmult=) and both update a multiplier in =Readjust=. Type 2
+   differs only by the fixed aggressive multiplier gain (=slow = 2.0=) and the
+   extra projection step.
+4. ALM (type 1) fragility is understood: a multiplier update at Newton scale
+   (=I = 1/<O^2>=, =slow= of order 1) requires the *inner problem to be solved to
+   increasing accuracy*. Our "inner solver" is one approximate heavy-ball step
+   per SCF iteration, so the state lags the fields by a full iteration. The
+   multiplier feedback loop runs at an effective gain > 1 and oscillates. The
+   type-2 projection masks this by resetting the constraint residual directly,
+   independent of inner-solver quality.
+5. Proposed cure: keep the projection as the enforcement mechanism (it is the
+   robust component), make it exact and trust-region capped, make h evaluation
+   invariant (derivatives always consistent with the wavefunctions they act
+   on), and safeguard all free parameters by feedback rather than by hand-tuned
+   constants. Zero extra =apply_sphamil= calls (the bottleneck).
+
+* Code map (development branch)
+
+| Mechanism                                              | Location                             |
+|--------------------------------------------------------+--------------------------------------|
+| SCF iteration: projection -> evolution -> deriveHF     | =mocca.f90:361-367=                    |
+| FeasibleProject                                         | =evolution.f90:1798=                   |
+| Cranking part of projection, per-wave HFdpsi index      | =evolution.f90:1898=                   |
+| Evolve_momentum_sane (heavy ball, inner loop)           | =evolution.f90:734=, first step 800  |
+| Stored derivatives used for first inner step            | =evolution.f90:800-812=                |
+| apply_sphamil: kinetic built from ddpsi only            | =functional.f90:955,1081-1088=         |
+| On-the-fly derivative evaluation                        | =functional.f90= (OnTheFly branch)    |
+| Derivative storage: per-wave vs single scratch slot     | =wavefunctions.f90:398-432=            |
+| Constraint potentials -lambda_i O_i(r) (both types)     | =moments.f90:1676= (=constraints_sph_elmult=) |
+| Multiplier update Readjust (both types)                 | =moments.f90:1759=                     |
+| slow = ReadjustSlowdown (type 1), hardcoded 2.0 (type2) | =moments.f90:1805-1806=                |
+| ReadjustAllMoments(1) and (2) per iteration             | =mocca.f90:393-394=                    |
+| IterativeEstimation (Polyak-optimal dt, momentum)       | =evolution.f90:1639=                   |
+
+* Why the current version works
+
+** The accidental augmentation (store_derivatives = .true.)
+
+Per SCF iteration the order is (mocca.f90:361-367):
+
+1. =FeasibleProject= modifies HFPsi in place and orthonormalizes. The stored
+   derivative arrays HFdpsi/HFddpsi are *not* updated.
+2. =Evolve_subspace= follows immediately. For the first inner heavy-ball step
+   (=inner_iter = 1=) it applies h with =on_the_fly = .false.=, i.e. with the
+   *stored, pre-projection* derivatives.
+3. Only after the evolution is =deriveHF()= called, and only if
+   =store_derivatives = .true.=.
+
+In =apply_sphamil= the kinetic term is built purely from ddpsi and the
+spin-orbit/tensor terms from dpsi, while the potential-field terms (including
+the constraint field -lambda Q) multiply the passed, *post-projection* psi. So
+the operator that actually acts is the hybrid
+
+:  h~ = D[psi_pre-projection] + V[psi_post-projection]
+
+with D the derivative-dependent part (kinetic + spin-orbit + tensor/current
+terms) and V the field-multiplicative part. Writing the projection as
+psi' = psi - eps O psi (eps = 0.5 (<O> - O*)/<O^2>), first order in eps gives
+
+:  h~ psi' = h psi' + eps * D (O psi)
+
+The mismatch is *not numerical noise*: it is a systematic operator perturbation
+proportional to the constraint force O psi, with strength eps, and D is
+dominantly the positive-definite kinetic operator.
+
+** Why this helps constraint convergence
+
+- The heavy-ball step with the true h is the unconstrained gradient flow: each
+  step drags <O> back toward its unconstrained value by an amount proportional
+  to dt <{O,h}>. The scheme is a pure alternating projection (project onto the
+  constraint set, relax with grad E, re-project) whose net progress per
+  iteration is only the projection minus the mean-field back-reaction.
+- With the stale-derivative h~, the evolution carries memory of the projection:
+  the extra term -dt * eps * D(O psi) pushes further along the constraint
+  direction, partially cancelling the back-reaction. Structurally
+  h~ ~ h + lambda_eff O with a state-dependent, uncontrolled lambda_eff of
+  beneficial sign: the constraint is enforced both by the projection *and*
+  (accidentally) inside h.
+- The projection is a *linearized* step followed by orthonormalization, so it
+  undershoots the target; the accidental term partially compensates this
+  undershoot in the very next operation.
+- Crucially, the fixed point is identical in both storage modes: at convergence
+  the projection residual -> 0, hence eps -> 0, hence h~ -> h. Both modes
+  converge to the same constrained solution; only the transient differs. This
+  matches observations: same answer, very different iteration counts.
+
+** The role of the type-2 multiplier field
+
+Type 2 is not "projection only": =constraints_sph_elmult= adds -lambda Q to the
+potentials for every constrained moment (type 1 and 2 alike), and =Readjust=
+updates lambda for both. With the projection resetting the constraint residual
+every iteration, the aggressive gain (=slow = 2.0=) is tolerable - the lambda
+oscillation is masked. The lambda field then acts as a detuner of the
+unconstrained dynamics rather than the enforcer. The projection is the
+workhorse.
+
+** Why store_derivatives = .false. is slower
+
+On-the-fly evaluation makes h exact. The accidental augmentation vanishes and
+constraint progress per iteration falls back to the lagged-field rate. The
+scheme is still correct (same fixed point) but converges more slowly - and the
+loss is invisible in any single routine: it is an emergent property of the
+ordering of projection, evolution and derivative refresh.
+
+* Why the current version is fragile
+
+1. *Emergent parameters.* The effective augmentation lambda_eff ~ eps dt <D> is
+   nobody's choice. It depends on the projection step size, the evolution step,
+   the storage mode, the subspace-rotation settings. Any change that touches it
+   (e.g. consistent h evaluation where it was inconsistent, cf. the "mystery"
+   comment on the Calc_Sphamil recalculation) degrades constrained convergence.
+2. *ALM instability mechanism (type 1).* The multiplier update
+   lambda <- lambda + slow * I * (O* - <O>) with I = 1/<O^2> is at critical
+   feedback gain for slow ~ 1. The inner solver (one approximate heavy-ball
+   step) leaves the state one iteration behind the fields, so the effective
+   loop gain exceeds 1 for slow >= 1: lambda overshoots, <O> zig-zags, and the
+   oscillating potential kicks the entire mean field. The heavy-ball momentum
+   (computed under still older fields) adds another memory term that shifts the
+   effective gain.
+3. *No failure detection.* Nothing in the iteration monitors the sign of
+   successive constraint residuals or the multiplier history, so the
+   oscillation is only visible in failed runs.
+
+* Action plan (small-scale first, no new hand-tuned constants)
+
+Design principle: every parameter is either derived from quantities the code
+already computes, or adapted by feedback. Robustness comes from where the
+numbers come from, not from cleverness in choosing them. No change below adds
+=apply_sphamil= calls (the bottleneck); the projection is multiplicative and
+cheap.
+
+** Phase 0 - diagnostics (no code changes)
+
+- [ ] Print per-iteration histories: constraint deviations before/after
+      projection, lambda - mult_hist, per-constraint; and d2h.
+- [ ] On a historically fragile type-1 run: check for alternating-sign residual
+      updates (multiplier oscillation). Prediction: present.
+- [ ] Quantify the field lag on one problematic case: compare the evolution-step
+      h with the post-update h (one extra Calc_Sphamil). If the lag error is
+      small relative to the residual, extra inner iterations will buy nothing;
+      if comparable, they are worth their cost.
+
+** Phase 1 - invariance + projection exactness (small, zero extra cost)
+
+- [ ] Invariant rule: h is always evaluated with derivatives of the wavefunctions
+      it acts on. In Evolve_momentum_sane / Evolve_graddesc, do not reuse stored
+      derivatives for the first step after a state modification that bypassed
+      deriveHF. (Restores exact store_derivatives invariance of the dynamics.)
+- [ ] In FeasibleProject, replace the single linearized step by a small fixed
+      number (2-3) of projection iterations psi <- normalize(psi - c O psi)
+      until <O> = O* to tolerance. Multipoles: O is multiplicative on the mesh,
+      no derivatives needed. Removes the linearization/orthonormalization
+      undershoot that the accidental augmentation was patching.
+- [ ] Trust region on the projection: cap ||delta psi|| <= c ||psi|| with c of
+      order 0.1-0.3 (insensitive constant; protects the nonconvex far-from-
+      solution case). Optionally ramp constraint targets over the first N
+      iterations (machinery exists: Moment%Iteration).
+- [ ] With exact projection, reduce the type-2 multiplier gain from the
+      hardcoded 2.0 to <= 1 so the field detunes rather than double-enforces
+      (projection + field out of phase would create a new oscillation channel).
+
+** Phase 2 - feedback safeguards (small, zero extra cost)
+
+- [ ] Multiplier safeguard: monitor the sign of successive residuals per
+      constraint; on alternation halve that constraint's gain; after several
+      monotone steps cautiously grow it. No absolute tolerances.
+- [ ] Sufficient-decrease safeguard on the Lagrangian
+      L = E - lambda <O> (+ rho/2 violation^2 if desired): if a combined step
+      increases L beyond tolerance, halve dt and retry. All quantities are
+      already computed each iteration. This gives the whole scheme a Lyapunov
+      function: no mid-run divergence from any cause.
+- [ ] Restart the heavy-ball momentum (momentum_updates) after field or lambda
+      updates that change the local quadratic model.
+
+** Phase 3 - only if Phase 0 diagnostics justify it
+
+- [ ] Adaptive inner heavy-ball iterations (the max_inner_iter loop already
+      exists in Evolve_momentum_sane), with the projection inside the inner
+      loop and fixed small K, not a forcing sequence. Rationale: ALM with
+      increasing inner accuracy is the textbook cure (inexact ALM, Birgin-
+      Martinez / Conn-Gould-Toint line). Cost warning: apply_sphamil is the
+      bottleneck, so this multiplies the dominant cost by K; adopt only if the
+      measured field-lag error shows inner steps pay for themselves, and only
+      near convergence.
+- [ ] Do NOT use inner loops to accelerate the energy convergence itself:
+      Anderson mixing (mixingscheme 2) already exploits the fixed-point
+      structure and is the better tool for that.
+
+** Theory anchors (for reference)
+
+- Exact projection is minimum-norm: it is the gentlest way to restore
+  feasibility, and projections are firmly nonexpansive, so inserting them
+  cannot increase the contraction modulus of the composite SCF map (locally,
+  the constraint set being nonconvex).
+- Projected gradient/heavy-ball: Polyak/Bertsekas for convex; Ochs-Brock-Pock
+  (iPiano) for nonconvex + inertial, under sufficient decrease.
+- Alternating projections, local linear convergence: Lewis-Luke-Ryu; rate set
+  by angles between constraint surface and mean-field fixed-point set, not by
+  projection accuracy.
+- Inexact ALM convergence requires inner accuracy increasing with outer
+  iterations; our one-step-per-SCF-iteration inner solver violates this, which
+  is the type-1 fragility.
+
+** Validation protocol
+
+- [ ] Same nucleus, same constraint: compare (a) current linearized projection,
+      (b) exact projection with gain <= 1, (c) exact projection with trust
+      region. Track iterations to convergence and lambda histories, in both
+      storage modes. Invariance under store_derivatives becomes a checkable
+      property.
+- [ ] Regression check against existing testing/ cases with multipole
+      constraints.
+
+* Open questions for the project
+
+- Is ReadjustSlowdown for type 1 ever set > 1 in production? If so, the
+  instability analysis predicts those settings fail first.
+- Should the cranking projection (the HFdpsi indexing at evolution.f90:1898)
+  be routed through the same on-the-fly pattern when store_derivatives is
+  false? (Separate small bug: with .false. the per-wave index goes out of
+  bounds of the single scratch slot; only bites when cranktype = 1.)
+- Does the subspace-rotation path (Calc_Sphamil recalculation "mystery")
+  interact with Phase 1? It should be retested once h evaluation is invariant.
