@@ -886,7 +886,7 @@ module IO_wf
     use HDF5_auxiliary, only : hdf5_write_attr_double, hdf5_write_attr_double_1d
     use HDF5_auxiliary, only : hdf5_write_attr_char, hdf5_write_attr_char_1d
 
-    use geninfo,        only : dx, nx, ny, nz, protons, neutrons
+    use geninfo,        only : dx, dy, dz, nx, ny, nz, protons, neutrons
     use functional,     only : func_name, name_param
     use pairing,        only : PairingType, FermiEnergy, pairingscheme
     use pairing,        only : BlockLowest, BlockType, BlockIndices
