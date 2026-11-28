@@ -72,8 +72,10 @@ module GenInfo
   ! .... which is signalled by this particular flag
   logical       :: fixfermi = .false.
   !-----------------------------------------------------------------------------
-  ! Line element and volume element of the box. dx is in fm, dv in fm^3.
+  ! Line element and volume element of the box. dx, dy and dz are in fm, dv in fm^3.
+  ! If dy or dz is not specified by the user, they default to dx.
   real(KIND=dp)  :: dx=0.8_dp
+  real(KIND=dp)  :: dy=-1.0_dp, dz=-1.0_dp
   real(KIND=dp)  :: dv=(0.8_dp**3)*(2**$NUMSYM)
   !-----------------------------------------------------------------------------
   ! Pi is always practical (delicious) to have.
@@ -227,7 +229,7 @@ contains
     &                  energy_prec, moment_prec, disp_prec, pairing_prec,      &
     &                  store_derivatives, fermi_prec, block_factor_row,        &
     &                  block_factor_col, simulate_spherical_bc, angmom_prec
-    Namelist /mesh/    nx,ny,nz, dx
+    Namelist /mesh/    nx,ny,nz, dx, dy, dz
 
     if(MPI_rank == 0) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -278,6 +280,8 @@ contains
     call MPI_BCAST(ny, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nz, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(dx, 1, MPI_REAL8,   0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(dy, 1, MPI_REAL8,   0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(dz, 1, MPI_REAL8,   0, MPI_COMM_WORLD, mpi_err)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! content of /nucleus/ namelist
     ! a) particle numbers
@@ -305,12 +309,14 @@ contains
 #endif
 
     ! Some bookkeeping operations, to be executed by all MPIranks
+    if(dy <= 0.0_dp) dy = dx
+    if(dz <= 0.0_dp) dz = dx
     mv = nx * ny * nz
-    dv = (dx**3)*(2**$NUMSYM)
+    dv = dx*dy*dz*(2**$NUMSYM)
     ! NS: Shift of the wavefunctions applied
     k_shx=pi/($LINESIZEX*dx)
-    k_shy=pi/($LINESIZEY*dx)
-    k_shz=pi/($LINESIZEZ*dx)
+    k_shy=pi/($LINESIZEY*dy)
+    k_shz=pi/($LINESIZEZ*dz)
     
     call inimesh(meshx, meshy, meshz, nx, ny,nz, meshgrid,0.0d0,0.0d0,0.0d0)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -390,15 +396,15 @@ contains
     if(reduY ==1) then
       startY = 1/2.0_dp
     else
-      startY = -(my/2-1/2.0_dp) - shifty/dx
-                                ! divided by dx, because we will multiply after
+      startY = -(my/2-1/2.0_dp) - shifty/dy
+                                ! divided by dy, because we will multiply after
     endif
 
     if(reduZ ==1) then
       startZ = 1/2.0_dp
     else
-      startZ = -(mz/2-1/2.0_dp) - shiftz/dx
-                                ! divided by dx, because we will multiply after
+      startZ = -(mz/2-1/2.0_dp) - shiftz/dz
+                                ! divided by dz, because we will multiply after
     endif
 
     do i=1,mx
@@ -406,10 +412,10 @@ contains
     enddo
 
     do i=1,my
-      y(i) = (starty +(i-1))*dx
+      y(i) = (starty +(i-1))*dy
     enddo
     do i=1,mz
-      z(i) = (startz +(i-1))*dx
+      z(i) = (startz +(i-1))*dz
     enddo
 
     mesh = 0

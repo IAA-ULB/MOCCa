@@ -1293,8 +1293,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       linear_den(k) = sum(DBLE(den(:,:,k))) ! DBLE ensures conversion to real 
                                             ! for FAM calculations
     enddo
-    ! Volume element is dx^2  * factors 2 for symmetry
-    linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+    ! Volume element is dx*dy * factors 2 for symmetry
+    linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
     
     ! Determine limits for z_0: between the maxima of the density along the 
     !  negative and positive z-axis
@@ -1334,16 +1334,16 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       do k=1,nz
         linear_den(k) = sum(den(:,:,k))
       enddo
-      ! Volume element is dx^2  * factors 2 for symmetry
-      linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+      ! Volume element is dx*dy * factors 2 for symmetry
+      linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
       Tocalculate%value(it) = calc_neck(linear_den, z0)
     enddo
     ! Charge density
     do k=1,nz
       linear_den(k) = sum(R%chargedensity(:,:,k))
     enddo
-    ! Volume element is dx^2  * factors 2 for symmetry
-    linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+    ! Volume element is dx*dy * factors 2 for symmetry
+    linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
 
     ToCalculate%ChargeValue = calc_neck(linear_den, z0)
     !---------------------------------------------------------------------------
@@ -1393,7 +1393,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       gauss2 = exp(-(meshz + z0)**2/(neck_length**2))
       neck   = neck + sum(linear_den * gauss2) 
     endif
-    neck = neck * dx ! Volume element
+    neck = neck * dz ! Volume element
   end function calc_neck
 !-------------------------------------------------------------------------------
 ! These routines were nice in theory, but in practice often fail to converge.
@@ -2761,7 +2761,7 @@ $NTR endif
            &    (rho_3d(i,j+1,k,it).ge.Treshold(it)))) then
             !In this case the surface lies somewhere between j and j+1
             InterY = Y +                                                       &
-            & dx*(Treshold(it)-rho_3d(i,j,k,it))/                              &
+            & dy*(Treshold(it)-rho_3d(i,j,k,it))/                              &
             & (rho_3d(i,j+1,k,it)-rho_3d(i,j,k,it))
             T = T + 1
             Surface(1,T) = X
@@ -2776,7 +2776,7 @@ $NTR endif
            &   (rho_3d(i,j,k+1,it).ge.Treshold(it)) ) ) then
             !In this case the surface lies somewhere between k and k+1
             InterZ = Z +                                                       &
-            & dx*(Treshold(it)-rho_3d(i,j,k,it))/                              &
+            & dz*(Treshold(it)-rho_3d(i,j,k,it))/                              &
             & (rho_3d(i,j,k+1,it) - rho_3d(i,j,k,it))
             T = T + 1
             Surface(1,T) = X

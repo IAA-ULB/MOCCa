@@ -45,7 +45,7 @@ module Coulombmod
  !   (2) => Only direct
  !==============================================================================
 
- use geninfo,          only: nx, ny, nz, dx, dp, stp
+ use geninfo,          only: nx, ny, nz, dx, dy, dz, dp, stp
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
  use timing,           only: start_timer, stop_timer, T_coulomb
@@ -481,10 +481,10 @@ $REDUZ  coul_offset_z = 0
     !---------------------------------------------------------------------------
     ! Precision desired of the Coulomb solver
 #if( $FAM == 1 )    
-    prec = 1.d-30/(dx**3)  ! The precision of the coulomb solver is the determining 
+    prec = 1.d-30/(dx*dy*dz)  ! The precision of the coulomb solver is the determining 
                            ! factor in the 'linearity' of the FAM iteration
 #else  
-    prec = 1.d-12/(dx**3)  ! precision for the solver is not important when doing mean-field calculations
+    prec = 1.d-12/(dx*dy*dz)  ! precision for the solver is not important when doing mean-field calculations
 #endif 
     !---------------------------------------------------------------------------
     ! Set-up the value of r on the Coulomb mesh.
@@ -864,11 +864,13 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
 
     integer, intent(in)       :: sx, sy, sz
     integer                   :: i,j,k,l, ox, oy, oz, trash
+    real(KIND=dp)             :: cx, cy, cz
 
     ! Statement to stop the compiler complaining about unused dummy arguments
     trash = sx ; trash = sy ; trash = sz
 
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+    cx = 1.0_dp/(dx**2) ; cy = 1.0_dp/(dy**2) ; cz = 1.0_dp/(dz**2)
 
     lf = 0.0_dp
 #if(USE_Periodic==0)
@@ -878,7 +880,7 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
         do j=oy+1,oy+ny
             do i=1+BC,nx+ox
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i+l,j,k)
+                 lf(i,j,k) = lf(i,j,k) + cx*CoulCoefs(l+BC+1) * f(i+l,j,k)
               enddo
             enddo
         enddo
@@ -889,11 +891,11 @@ $REDUX      do j=oy+1,oy+ny
 $REDUX        do i=1,BC
 $REDUX          ! Forwards and backwards difference without plane reflection
 $REDUX          do l=-i+1,BC
-$REDUX            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i+l,j,k)
+$REDUX            lf(i,j,k) = lf(i,j,k) +      cx*CoulCoefs(l+BC+1)  * f(i+l,j,k)
 $REDUX          enddo
 $REDUX          ! Backwards difference (with plane reflection)
 $REDUX          do l=-BC,-i
-$REDUX            lf(i,j,k) = lf(i,j,k) + sx * CoulCoefs(l+BC+1) * f(-i-l+1,j,k)
+$REDUX            lf(i,j,k) = lf(i,j,k) + sx * cx*CoulCoefs(l+BC+1) * f(-i-l+1,j,k)
 $REDUX          enddo
 $REDUX        enddo
 $REDUX      enddo
@@ -905,7 +907,7 @@ $REDUX    enddo
         do j=1+BC,ny+oy
             do i=ox+1,ox+nx
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j+l,k)
+                 lf(i,j,k) = lf(i,j,k) + cy*CoulCoefs(l+BC+1) * f(i,j+l,k)
               enddo
             enddo
         enddo
@@ -916,11 +918,11 @@ $REDUY      do j=1,BC
 $REDUY        do i=ox+1,ox+nx
 $REDUY          ! Forwards and backwards difference without plane reflection
 $REDUY          do l=-j+1,BC
-$REDUY            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j+l,k)
+$REDUY            lf(i,j,k) = lf(i,j,k) +      cy*CoulCoefs(l+BC+1)  * f(i,j+l,k)
 $REDUY          enddo
 $REDUY          ! Backwards difference (with plane reflection)
 $REDUY          do l=-BC,-j
-$REDUY            lf(i,j,k) = lf(i,j,k) + sy * CoulCoefs(l+BC+1) * f(i,-j-l+1,k)
+$REDUY            lf(i,j,k) = lf(i,j,k) + sy * cy*CoulCoefs(l+BC+1) * f(i,-j-l+1,k)
 $REDUY          enddo
 $REDUY        enddo
 $REDUY      enddo
@@ -933,7 +935,7 @@ $REDUY    enddo
         do j=oy+1,oy+ny
             do i=ox+1,ox+nx
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j,k+l)
+                 lf(i,j,k) = lf(i,j,k) + cz*CoulCoefs(l+BC+1) * f(i,j,k+l)
               enddo
             enddo
         enddo
@@ -944,11 +946,11 @@ $REDUZ      do j=oy+1,oy+ny
 $REDUZ        do i=ox+1,ox+nx
 $REDUZ          ! Forwards and backwards difference without plane reflection
 $REDUZ          do l=-k+1,BC
-$REDUZ            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j,k+l)
+$REDUZ            lf(i,j,k) = lf(i,j,k) +      cz*CoulCoefs(l+BC+1)  * f(i,j,k+l)
 $REDUZ          enddo
 $REDUZ          ! Backwards difference (with plane reflection)
 $REDUZ          do l=-BC,-k
-$REDUZ            lf(i,j,k) = lf(i,j,k) + sz * CoulCoefs(l+BC+1) * f(i,j, -k-l+1)
+$REDUZ            lf(i,j,k) = lf(i,j,k) + sz * cz*CoulCoefs(l+BC+1) * f(i,j, -k-l+1)
 $REDUZ          enddo
 $REDUZ        enddo
 $REDUZ      enddo
@@ -962,22 +964,22 @@ $REDUZ    enddo
         do j=1,ny
             do i=1+coulorder,nx-coulorder
               do l=-coulorder,+coulorder
-                lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i+l,j,k)
+                lf(i,j,k) = lf(i,j,k) + cx*CoulCoefs(l+coulorder+1) * f(i+l,j,k)
               enddo
             enddo
             do i=1,coulorder
               !derivatives without extrapoints from boundary conditions
               do l=-i+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i+l,j,k)
-                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(nx+1-i-l,j,k)
+                lf(i,j,k)     =     lf(i,j,k)+cx*CoulCoefs(l+coulorder+1) *f(i+l,j,k)
+                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx*CoulCoefs(-l+coulorder+1)*f(nx+1-i-l,j,k)
               enddo
               !Boundary conditions
               do l=-coulorder,-i
-$REDUX               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(1-i-l,j,k)
-$REDUX               lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(nx+i+l,j,k)
+$REDUX               lf(i,j,k)     =     lf(i,j,k)+cx*CoulCoefs(l+coulorder+1) *f(1-i-l,j,k)
+$REDUX               lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx*CoulCoefs(-l+coulorder+1)*f(nx+i+l,j,k)
 $REDUX               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(nx+i+l,j,k)
-                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(1-i-l,j,k)
+                lf(i,j,k)     =     lf(i,j,k)+cx*CoulCoefs(l+coulorder+1) *f(nx+i+l,j,k)
+                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx*CoulCoefs(-l+coulorder+1)*f(1-i-l,j,k)
               enddo
             enddo
         enddo
@@ -990,20 +992,20 @@ $REDUX               cycle
         do i=1,nx
             do j=1+coulorder,ny-coulorder
               do l=-coulorder,+coulorder
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i,j+l,k)
+                 lf(i,j,k) = lf(i,j,k) + cy*CoulCoefs(l+coulorder+1) * f(i,j+l,k)
               enddo
             enddo
             do j=1,coulorder
               do l=-j+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j+l,k)
-                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,ny+1-j-l,k)
+                lf(i,j,k)     =     lf(i,j,k)+cy*CoulCoefs(l+coulorder+1) *f(i,j+l,k)
+                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy*CoulCoefs(-l+coulorder+1)*f(i,ny+1-j-l,k)
               enddo
               do l=-coulorder,-j
-$REDUY               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,1-j-l,k)
-$REDUY               lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,ny+j+l,k)
+$REDUY               lf(i,j,k)     =     lf(i,j,k)+cy*CoulCoefs(l+coulorder+1) *f(i,1-j-l,k)
+$REDUY               lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy*CoulCoefs(-l+coulorder+1)*f(i,ny+j+l,k)
 $REDUY               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,ny+j+l,k)
-                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,1-j-l,k)
+                lf(i,j,k)     =     lf(i,j,k)+cy*CoulCoefs(l+coulorder+1) *f(i,ny+j+l,k)
+                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy*CoulCoefs(-l+coulorder+1)*f(i,1-j-l,k)
               enddo
             enddo
         enddo
@@ -1017,20 +1019,20 @@ $REDUY               cycle
         do i=1,nx
             do k=1+coulorder,nz-coulorder
               do l=-coulorder,+coulorder
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i,j,k+l)
+                 lf(i,j,k) = lf(i,j,k) + cz*CoulCoefs(l+coulorder+1) * f(i,j,k+l)
               enddo
             enddo
             do k=1,coulorder
               do l=-k+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,k+l)
-                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,nz+1-k-l)
+                lf(i,j,k)     =     lf(i,j,k)+cz*CoulCoefs(l+coulorder+1) *f(i,j,k+l)
+                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz*CoulCoefs(-l+coulorder+1)*f(i,j,nz+1-k-l)
               enddo
               do l=-coulorder,-k
-$REDUZ               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,1-k-l)
-$REDUZ               lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,nz+k+l)
+$REDUZ               lf(i,j,k)     =     lf(i,j,k)+cz*CoulCoefs(l+coulorder+1) *f(i,j,1-k-l)
+$REDUZ               lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz*CoulCoefs(-l+coulorder+1)*f(i,j,nz+k+l)
 $REDUZ               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,nz+k+l)
-                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,1-k-l)
+                lf(i,j,k)     =     lf(i,j,k)+cz*CoulCoefs(l+coulorder+1) *f(i,j,nz+k+l)
+                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz*CoulCoefs(-l+coulorder+1)*f(i,j,1-k-l)
               enddo
             enddo
         enddo
@@ -1038,7 +1040,6 @@ $REDUZ               cycle
 #endif
 
     !---------------------------------------------------------------------------
-    lf = lf/(dx**2)
 
   end function coulomb_laplacian
 

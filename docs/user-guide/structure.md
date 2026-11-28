@@ -70,7 +70,7 @@ See [&mesh](namelists/mesh.md) for a complete list of options.
 **Basic parameters:**
 
 - `nx`, `ny`, `nz` — number of mesh points in each Cartesian direction
-- `dx` — mesh spacing in femtometers (fm)
+- `dx`, `dy`, `dz` — mesh spacing in femtometers (fm) in each Cartesian direction; `dy` and `dz` default to `dx`, so specifying only `dx` yields a cubic mesh
 
 ---
 

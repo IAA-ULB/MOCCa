@@ -1549,6 +1549,9 @@ $CALCPOTENTIALS
       if(nx.ne.ny) then
           call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
       endif
+      if(dx.ne.dy .or. dy.ne.dz) then
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+      endif
 
       do i=1,mv 
         radius = sqrt(sum(meshgrid(i,:)**2))
