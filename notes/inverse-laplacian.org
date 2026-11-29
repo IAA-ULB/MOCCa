@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+#+TITLE: Inverse Laplacian on the mesh: mathematical analysis and implementation plan
+#+OPTIONS: ^:nil toc:t
+
+* Context
+
+MOCCa represents single-particle wavefunctions and densities on a 3D
+coordinate-space mesh (a Lagrange mesh).  =src_orig/derivatives.f90= holds
+the derivative operators; =src_orig/preconditioning.f90= inverts the
+kinetic-type operator =(b + a Delta)^-1= iteratively, by conjugate
+gradient.
+
+Goal: a *direct* routine for the application of the (discrete) inverse
+Laplacian on the mesh --- a kinetic preconditioner whose cost is
+essentially that of applying the Laplacian itself, not an iterative solve.
+
+* Current machinery (state of the code)
+
+- All operators are dense n x n matrices per axis, built once in =inilag=:
+  =derX/Y/Z(:,:,s)= (first derivative) and =laplaX/Y/Z(:,:,s)= (second
+  derivative); the third index selects the reflection-symmetry sector.
+- Slot semantics of the third index:
+  - axis not symmetry-reduced: slot 1 = full-line operator, slot 2 = 0;
+  - axis reduced: slot 1 = Delta^+ (parity +1 sector), slot 2 = Delta^-
+    (parity -1 sector).
+- Sector index in the application routines: =sx = (-px + 3)/2=, i.e. 1 for
+  px in {+1, 0} and 2 for px = -1.
+- The hot kernels apply the operators with zero-copy DGEMMs.  The =N/T=
+  flags of the Y/Z GEMMs are column-major artifacts: *the operator acts in
+  normal orientation on all three axes* (verified to 4e-14 against a dense
+  Kronecker sum).
+- Only "local" symmetry combinations are allowed (module header):
+  f(-i,j,k) = +- f(i,j,k) pointwise, so the Kronecker structure holds per
+  sector without cross-block coupling.
+- Mesh: uniform, =dx = dy = dz= (scalar =dx=, =dv= in =geninfo=).
+- Periodic (pasta) builds introduce a phase shift k_sh = pi/(LINESIZE dx)
+  and complex operators, stored as separate real/imaginary slot pairs
+  (slots 1,2 = Re/Im of the even-parity operator; slots 3,4 = Re/Im of the
+  odd-parity operator).  The complex sector operator as consumed by
+  =Derive_tot_periodic= is =lap(1+sx) + i lap(2+sx)=.
+
+* The mathematics
+
+** Kronecker-sum structure and the eigen-based inverse
+
+On a symmetry sector,
+#+begin_example
+L = Lx (x) Iy (x) Iz  +  Ix (x) Ly (x) Iz  +  Ix (x) Iy (x) Lz
+#+end_example
+with each 1D block diagonalizable.  Factorizing each block,
+#+begin_example
+Lx = Sx Dx Sx^T   (Sx orthogonal, Dx = diag(w_x))
+#+end_example
+gives
+#+begin_example
+L      = (Sx (x) Sy (x) Sz) . (Dx (x) I (x) I + I (x) Dy (x) I + I (x) I (x) Dz)
+         . (Sx (x) Sy (x) Sz)^T
+L^-1 f = (Sx (x) Sy (x) Sz) . diag(1/(wx_i + wy_j + wz_k))
+         . (Sx^T (x) Sy^T (x) Sz^T) f .
+#+end_example
+The eigenvalues of a Kronecker sum are exactly the pairwise sums
+(wx_i + wy_j + wz_k); no full diagonalization of L is ever formed.
+
+** Why the blocks are symmetric and invertible (real case)
+
+In the inilag construction (both reduced and non-reduced axes):
+- C(i,j) = (-1)^(i-j) * pi/(lin dx sin(pi(i-j)/lin)) is *antisymmetric*;
+- D(i,j) = (-1)^(i+j-1) * pi/(lin dx sin(pi(i+j-1)/lin)) is *symmetric*;
+- reduced axes: der1 = C + D and der2 = C - D satisfy der1^T = -der2, and
+  lap1 = der2 . der1 = C^2 - D^2 + CD - DC is symmetric because
+  (C+D)^T = -(C-D); lap2 = lap1^T is then symmetric too;
+- non-reduced: lap1 = C.C with C antisymmetric, hence symmetric negative
+  semidefinite.
+Numerically (see =inverse_laplacian_check.py=): |L - L^T| = 0 exactly for
+all blocks and sizes tested.
+
+** Spectrum: no zero mode (real case)
+
+The eigenvalues of the 1D Laplacian blocks are
+-(pi (2m+1) / (lin dx))^2, m = 0 .. lin-1 --- the *odd* multiples only
+(verified numerically, e.g. n=4 non-reduced: (pi/4)^2 {1,1,9,9}; reduced
+n=4 (lin=8): (pi/8)^2 {1,9,25,49}).  The constant function is *not* in the
+null space: the inverse of the discrete Laplacian exists and is negative
+definite.  No pseudo-inverse or null-space projection is needed in the
+real case.
+
+** Cost
+
+The eigen-decompositions are built once at initialization (small n x n
+DSYEV calls, once per axis and sector).  Each application costs:
+- 3 forward transforms (S^T on each axis): 3 GEMMs of the same shape as the
+  three Laplacian GEMMs,
+- one O(N) diagonal division by (wx + wy + wz),
+- 3 backward transforms (S on each axis),
+i.e. roughly 2-3x the flop count of one =Derive_lap= application, with no
+iteration and no convergence dependence --- "essentially the cost of
+applying the Laplacian", versus the O(100) CG iterations of
+=PreconditionPotential=.
+
+** Numerical verification
+
+=inverse_laplacian_check.py= (this directory) reproduces the inilag
+construction in Python and validates, for every sector combination with
+mixed reduced/full axes (nx=6, ny=8, nz=10):
+
+#+begin_example
+sector (+1,+0,+1): |L^-1_kron - L^-1_dense| = 1.38e-14, |L L^-1 f - f| = 1.09e-14
+sector (+1,+0,-1): |L^-1_kron - L^-1_dense| = 6.33e-15, |L L^-1 f - f| = 8.22e-15
+sector (-1,+0,+1): |L^-1_kron - L^-1_dense| = 9.44e-15, |L L^-1 f - f| = 1.20e-14
+sector (-1,+0,-1): |L^-1_kron - L^-1_dense| = 5.22e-15, |L L^-1 f - f| = 1.15e-14
+#+end_example
+
+* Implementation plan (real case)
+
+1. *Init* (inside =inilag=, non-periodic branch only, after laplaX/Y/Z are
+   built): for each axis and each existing sector, diagonalize the block
+   with DSYEV and store
+   - =ilapX(:,:,:) = eigenvector matrices, shape (nx,nx,4) (sector slot
+     layout as laplaX),
+   - =wilX(:,:,:) = eigenvalues, shape (nx,4).
+   Diagonalize exactly the matrices as applied by Derive_lap_3D (for Y/Z
+   the GEMM 'T' flags transpose the view, but the blocks are symmetric so
+   the eigendecomposition is the same; diagonalize the stored blocks).
+2. *New routines* in derivatives.f90, mirroring the derive_lap pair:
+   - =Derive_inv_lap_3D(f, px, py, pz, df)= --- real 3D: forward transform
+     (S^T on each axis via DGEMM), spectral division by (wx + wy + wz)
+     accumulated into a (nx,ny,nz) denominator, backward transform (S on
+     each axis), matching the zero-copy GEMM views of Derive_lap_3D.
+   - =Derive_inv_lap_1D(f, px, py, pz, df)= --- flat-vector interface via
+     the usual pointer remapping, mirroring Derive_lap_1d.
+   - a new interface =derive_inv_lap= exposing both.
+3. *Periodic guard*: inside the routine, =#if(USE_Periodic>0)= then print
+   an error and stop: the inverse Laplacian is not implemented for
+   periodic configurations (the periodic blocks have a zero Bloch mode and
+   a non-Hermitian odd-sector block; see the findings).  The
+   eigen-decomposition build is likewise compiled only for
+   USE_Periodic==0.
+4. *Sign convention*: the routine returns the inverse of the discrete
+   Laplacian exactly as applied by Derive_lap (a negative definite
+   matrix).  A kinetic preconditioner (-Delta)^-1 is the negative of this;
+   the caller can absorb the sign (as PreconditionPotential already does
+   for its a<0 use).
+5. *Testing*: no executable path calls the new routine yet, so the
+   integration/golden tests exercise nothing; correctness rests on (a) the
+   Python validation of the identical algorithm against dense references
+   (notes/inverse_laplacian_check.py) and (b) a later Fortran driver /
+   golden test when a consumer is wired in.  Compile checks for NLO, NLO-T
+   and NLO-P configs are required because the code sits near $-marker
+   regions.
+
+* Findings and caveats
+
+1. The 1D Laplacian blocks are exactly symmetric --- |L - L^T| = 0.0e+00
+   numerically for all tested sizes, reduced and non-reduced.  This follows
+   from C antisymmetric, D symmetric, and the composition structure
+   (C-D)(C+D) = C^2 - D^2 + CD - DC, which is symmetric because
+   (C+D)^T = -(C-D).
+2. The real spectrum is strictly negative with no zero mode: eigenvalues
+   -(pi(2m+1)/(lin dx))^2.  Consequence: the discrete inverse Laplacian
+   EXISTS on the real mesh --- no null-space projection is needed (in
+   contrast to finite-difference Neumann Laplacians).
+3. The Kronecker-product inverse reproduces the dense inverse to machine
+   precision in all sector combinations (see =inverse_laplacian_check.py=):
+#+begin_example
+sector (+1,+0,+1): |L^-1_kron - L^-1_dense| = 1.38e-14, |L L^-1 f - f| = 1.09e-14
+sector (+1,+0,-1): |L^-1_kron - L^-1_dense| = 6.33e-15, |L L^-1 f - f| = 8.22e-15
+sector (-1,+0,+1): |L^-1_kron - L^-1_dense| = 9.44e-15, |L L^-1 f - f| = 1.20e-14
+sector (-1,+0,-1): |L^-1_kron - L^-1_dense| = 5.22e-15, |L L^-1 f - f| = 1.15e-14
+#+end_example
+4. The Y/Z GEMM 'T' flags in Derive_lap_3D are column-major artifacts: the
+   operator acts in normal orientation on all three axes (verified to 4e-14
+   against the dense Kronecker sum).  The eigen-routine must transform with
+   S^T/S exactly as the Laplacian applies lapla/lapla^T; for the real case
+   this is moot (blocks symmetric), but the code should diagonalize exactly
+   the matrices as applied.
+5. PERIODIC case (why it is excluded for now):
+   - the phase shift k_sh = pi/(LINESIZE dx) makes the operators complex,
+     stored as real/imaginary slot pairs (1,2 = even, 3,4 = odd); the
+     complex sector operator as consumed by Derive_tot_periodic is
+     =lap(1+sx) + i lap(2+sx)=;
+   - the even-sector block Delta^+ = lap(1+sx) + i lap(2+sx) is Hermitian
+     with ONE ZERO MODE (the Bloch vector at the shift wavenumber): the
+     plain inverse does not exist and a pseudo-inverse (project the zero
+     mode) plus a decision about the treatment of the constant mode is
+     required;
+   - the odd-sector block Delta^- is non-Hermitian (a transpose-ordered
+     product) but has a strictly real spectrum and a well-conditioned
+     eigenbasis (cond ~ 4-7), so an eigen-based inverse remains feasible;
+   - before implementing, the physical meaning of the odd-sector
+     construction should be confirmed --- the inilag source itself carries
+     "needs doublechecking" comments for the periodic Laplacian.
+6. Cost: 6 GEMMs + O(N) division per application, versus 3 GEMMs for
+   Derive_lap --- i.e. ~2-3x one Laplacian application, independent of any
+   iteration count.  The eigen-decompositions are built once (DSYEV, small
+   n x n blocks, house style as in HFB.f90).
