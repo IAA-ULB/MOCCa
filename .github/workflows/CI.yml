@@ -764,6 +764,26 @@ jobs:
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.fam.out
           retention-days: 2
 
+  form_factors_unit_tests:
+    needs: [compile-mf-nuclei]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'form_factors_unit_tests'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: BXL.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Run form_factors_unit_tests
+        run: |
+          cd testing/unit/
+          bash form_factors_unit_tests.sh
+
   fam_t0t3:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_t0t3'
