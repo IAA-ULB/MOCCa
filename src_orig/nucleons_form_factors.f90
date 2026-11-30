@@ -41,6 +41,7 @@ module form_factors
  public :: gaussian, dipole, galster, fw
  public :: fw_proton, fw_neutron
  public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D
+ public :: gauss_1D_sub, gamma_1D_sub
 
  !------------------------------------------------------------------------------
  ! General constants
@@ -227,6 +228,21 @@ contains
     G(:,:) = G(:,:)/(sum(G(:,ind)*dx))
  end subroutine gauss_1D
 
+ subroutine gauss_1D_sub(G, mesh, m, r0, p)
+    ! Like gauss_1D but SUBTRACTS the Gaussian matrix from G (for the
+    ! neutron two-Gaussian form factor G(r+) - G(r-)).
+    real(kind=dp)             :: G(m,m)
+    integer, intent(in)       :: m, p
+    real(kind=dp), intent(in) :: r0, mesh(m)
+    real(kind=dp)             :: tmp(m,m)
+    integer :: ind
+
+    call gauss_1D(tmp, mesh, m, r0, p)
+    ind = m/2 + 1
+    tmp(:,:) = tmp(:,:) / sum(tmp(:,ind)*dx)  ! normalize like gauss_1D
+    G(:,:) = G(:,:) - tmp(:,:)
+ end subroutine gauss_1D_sub
+
  subroutine dipole_1D(D, mesh, m, p)
     ! Constructs a 1D folding matrix with the dipole kernel.
     ! Normalized so that sum_j D(i,j)*dx = 1.
@@ -378,5 +394,16 @@ contains
     enddo
 #endif
  end subroutine gamma_1D
+
+ subroutine gamma_1D_sub(G, mesh, m, r0, p)
+    ! Like gamma_1D but SUBTRACTS the Gamma matrix from G.
+    real(kind=dp)             :: G(m,m)
+    integer, intent(in)       :: m, p
+    real(kind=dp), intent(in) :: r0, mesh(m)
+    real(kind=dp)             :: tmp(m,m)
+
+    call gamma_1D(tmp, mesh, m, r0, p)
+    G(:,:) = G(:,:) - tmp(:,:)
+ end subroutine gamma_1D_sub
 
 end module form_factors
