@@ -72,7 +72,7 @@ contains
     ! Run all folding unit tests; exit status 0 (all passed) or 1 (failure).
     !------------------------------------------------------------------------------
     integer :: ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
-    &          ifail_galster, ifail_octupole, ifail_complex, ifail
+    &          ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, ifail
 
 1   format("Test = ", a40, " Success = ", i4)
 9   format(" ----------------- Start of the folding testing routines -------------------")
@@ -96,6 +96,8 @@ contains
     print 1, 'Galster expansion folding', ifail_galster
     call test_octupole_signs(ifail_octupole)
     print 1, 'Reflection-broken octupole signs', ifail_octupole
+    call test_spherical_density(ifail_spherical)
+    print 1, 'Spherical density stays spherical', ifail_spherical
     call test_complex_plumbing(ifail_complex)
     print 1, 'Complex entry points', ifail_complex
 
@@ -104,7 +106,7 @@ contains
     print 11
 
     ifail = max(ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
-    &           ifail_galster, ifail_octupole, ifail_complex)
+    &           ifail_galster, ifail_octupole, ifail_spherical, ifail_complex)
     if (ifail == 0) print 12
     if (ifail /= 0) print 13
     call exit(ifail)
@@ -146,6 +148,42 @@ contains
     end do
     rho = integ*dq/(2.0_dp*pi)
   end function convolution_reference
+
+  !------------------------------------------------------------------------------
+
+  function ws_gaussian_convolution(r, Rws, a_ws, rk) result(v)
+    !------------------------------------------------------------------------------
+    ! 3D convolution of the Woods-Saxon density rho(a) = 1/(1 + exp((a-Rws)/a_ws))
+    ! with the normalized 3D Gaussian exp(-s^2/rk^2)/(rk sqrt(pi))^3, by radial
+    ! quadrature. The angular integral of the Gaussian over a sphere of radius
+    ! a around a point at distance r is
+    !   int dOmega exp(-|r e_z - a e_r|^2/rk^2)
+    !     = (pi rk^2/(r a)) exp(-(r^2 + a^2)/rk^2) sinh(2 r a/rk^2)
+    !     = (pi rk^2/(r a)) (e^{-(r-a)^2/rk^2} - e^{-(r+a)^2/rk^2}),
+    ! so
+    !   v(r) = int a^2 rho(a) (pi rk^2/r) (e^{-(r-a)^2/rk^2} - e^{-(r+a)^2/rk^2})
+    !          / (rk sqrt(pi))^3 da.
+    ! The r -> 0 limit is not implemented; the half-wedge test mesh has no
+    ! r = 0 point.
+    !------------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: r, Rws, a_ws, rk
+    real(kind=dp) :: v
+    integer, parameter :: nq = 8001
+    real(kind=dp), parameter :: amax = 12.0_dp
+    real(kind=dp) :: a, da, rho, w
+    integer :: iq
+
+    da = amax/(nq - 1)
+    v = 0.0_dp
+    do iq = 1, nq
+      a = (iq - 1)*da
+      w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+      rho = 1.0_dp/(1.0_dp + exp((a - Rws)/a_ws))
+      v = v + w*a*rho*(pi*rk**2/r) &
+         &  *(exp(-((r - a)/rk)**2) - exp(-((r + a)/rk)**2))
+    end do
+    v = v*da/(rk*sqrt(pi))**3
+  end function ws_gaussian_convolution
 
   !------------------------------------------------------------------------------
 
@@ -238,7 +276,6 @@ contains
     integer, intent(out) :: ifail
     real(kind=dp) :: x(64), w(64), alpha, e0, e1
     integer :: n, a
-
     ifail = 0
     do a = 0, 2
       alpha = real(a, dp)
@@ -597,6 +634,75 @@ contains
     print *, '  octupole p=+1 vs p=-1 separation:', dev
     if (dev < 1.0e-6_dp*maxval(abs(folded))) ifail = 1
   end subroutine test_octupole_signs
+
+  subroutine test_spherical_density(ifail)
+    !------------------------------------------------------------------------------
+    ! Spherical Woods-Saxon density rho(r) = 1/(1 + exp((r-R)/a)) folded with
+    ! a single Gaussian (gamma_1D route, even axes p = +1). The folded result
+    ! must be spherical:
+    !  - invariant under permutation of the axes (isotropy of the machinery);
+    !  - equal to the analytic 3D convolution of the continuous WS density
+    !    with the 3D Gaussian of the same width (radial quadrature), up to
+    !    the interpolation error of the WS surface sampled on the mesh --
+    !    exactness of the machinery itself is covered by
+    !    test_gaussian_exactness, so this bound is loose.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
+    real(kind=dp) :: dev, rel, r, Rws, a_ws, rk
+    integer :: i, j, k
+
+    ifail = 0
+    Rws = 4.0_dp
+    a_ws = 0.8_dp
+    rk = 0.9_dp
+    meshx = halfmesh(mx_t)
+
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          r = sqrt(meshx(i)**2 + meshx(j)**2 + meshx(k)**2)
+          f(i, j, k) = 1.0_dp/(1.0_dp + exp((r - Rws)/a_ws))
+        end do
+      end do
+    end do
+
+    folded = fold_gaussian_terms(f, single_gaussian_terms(rk), make_axis(meshx, 1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1))
+
+    ! Isotropy: identical axes give identical matrices, so the fold must be
+    ! invariant under permutation of the indices (up to DGEMM rounding).
+    dev = 0.0_dp
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          dev = max(dev, abs(folded(i, j, k) - folded(j, i, k)))
+          dev = max(dev, abs(folded(i, j, k) - folded(i, k, j)))
+        end do
+      end do
+    end do
+    rel = dev/maxval(abs(folded))
+    print *, '  spherical axis-permutation deviation (rel):', rel
+    if (rel > 1.0e-12_dp) ifail = 1
+
+    ! Radial reference: the convolution of the continuous WS density with the
+    ! 3D Gaussian of width rk (see ws_gaussian_convolution).
+    dev = 0.0_dp
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          r = sqrt(meshx(i)**2 + meshx(j)**2 + meshx(k)**2)
+          dev = max(dev, abs(folded(i, j, k) - ws_gaussian_convolution(r, Rws, a_ws, rk)))
+        end do
+      end do
+    end do
+    rel = dev/maxval(abs(folded))
+    print *, '  spherical analytic-convolution deviation (rel):', rel
+    ! Sampling-limited: the WS surface (a_ws = 0.8 fm on dx = 0.8 fm) gives
+    ! ~3e-5 on this mesh; the bound pins that order of magnitude.
+    if (rel > 1.0e-3_dp) ifail = 1
+
+  end subroutine test_spherical_density
 
   subroutine test_complex_plumbing(ifail)
     !------------------------------------------------------------------------------
