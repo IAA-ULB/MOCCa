@@ -25,15 +25,16 @@ module folding_testing
   !------------------------------------------------------------------------------
   ! Unit tests of the folding module (item 035), in the style of run_FAM_tests.
   ! Compiled on the fly by testing/unit/folding_unit_tests.sh together with
-  ! compilation.f90, nucleons_form_factors.f90 and folding.f90; no MOCCa
-  ! executable and no Hephaestos processing involved.
+  ! compilation.f90, gaussian_expansions.f90, nucleons_form_factors.f90 and
+  ! folding.f90; no MOCCa executable and no Hephaestos processing involved.
   !
   ! All tests use a half-wedge mesh x_i = (i-1/2)*dx (redu = 1) unless stated
   ! otherwise; the reflection signs follow the MOCCa convention
   ! psi(-x) = sx*psi(x) (sx=-1 odd, sx=+1 even), folded with p = sx*redu.
   !------------------------------------------------------------------------------
   use compilation, only: dp
-  use form_factors
+  use gaussian_expansions
+  use nucleons_form_factors
   use folding
 
   implicit none(type, external)
@@ -162,8 +163,8 @@ contains
   end function gauss_bell
 
   subroutine fold_axis_loops(f, Kx, Ky, Kz, mx, my, mz, out)
-    ! Reference fold: per-line matmuls along the three axes (the pre-035
-    ! algorithm), deliberately independent of the DGEMM/reshape machinery.
+    ! Reference fold: per-line matmuls along the three axes, an independent
+    ! implementation of the axis folding (no DGEMM/reshape machinery).
     integer, intent(in)       :: mx, my, mz
     real(kind=dp), intent(in) :: f(mx, my, mz), Kx(mx, mx), Ky(my, my), Kz(mz, mz)
     real(kind=dp), intent(out):: out(mx, my, mz)
@@ -378,8 +379,9 @@ contains
       end do
     end do
 
+    ! exact_interpolation omitted: exercises the default (.true.)
     folded = fold_gaussian_terms(f, ek, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    &        dx_t, 1, 1, 1, 1, 1, 1)
 
     dev = 0.0_dp
     do k = 1, mz_t

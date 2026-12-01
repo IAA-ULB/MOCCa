@@ -23,11 +23,11 @@
 !===============================================================================
 program test_form_factors
   use compilation, only: dp
-  use form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
-                          gauss_1D, dipole_1D, galster_1D, fw_1D, &
-                          gaussian_expansion, single_gaussian_terms, &
-                          gaussian_difference_terms, dipole_gauss_terms, &
-                          galster_gauss_terms
+  use gaussian_expansions, only: gaussian_expansion, single_gaussian_terms, &
+                                 gaussian_difference_terms
+  use nucleons_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
+                                   gauss_1D, dipole_1D, galster_1D, fw_1D, &
+                                   dipole_gauss_terms, galster_gauss_terms
   use folding, only: fold_form_factor, fold_form_factor_reverse
 
   implicit none

@@ -29,6 +29,7 @@ DRIVER=../..
 echo "Compiling the folding unit tests"
 gfortran -cpp -O2 -o folding_unit_tests.x \
   ${SRC}/compilation.f90 \
+  ${SRC}/gaussian_expansions.f90 \
   ${SRC}/nucleons_form_factors.f90 \
   ${SRC}/folding.f90 \
   ${DRIVER}/folding_unit_tests.f90 \

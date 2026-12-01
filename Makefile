@@ -199,7 +199,7 @@ MF_SRC  :=   compilation.f90 geninfo.f90 timing.f90 constants.f90
 ifeq ($(USE_HDF5),1)
 MF_SRC    +=   hdf5_auxiliary.f90
 endif
-MF_SRC  +=   sphericalharmonics.f90 nucleons_form_factors.f90 folding.f90 nil8.f90
+MF_SRC  +=   sphericalharmonics.f90 gaussian_expansions.f90 nucleons_form_factors.f90 folding.f90 nil8.f90
 MF_SRC  +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
 MF_SRC  +=   pairingcutoffs.f90 parameterization.f90
 MF_SRC  +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90
@@ -216,7 +216,7 @@ FAM_SRC :=   compilation.f90 geninfo.f90 timing.f90 constants.f90
 ifeq ($(USE_HDF5),1)
 FAM_SRC    +=   hdf5_auxiliary.f90
 endif
-FAM_SRC +=   sphericalharmonics.f90 nucleons_form_factors.f90 folding.f90 nil8.f90
+FAM_SRC +=   sphericalharmonics.f90 gaussian_expansions.f90 nucleons_form_factors.f90 folding.f90 nil8.f90
 FAM_SRC +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
 FAM_SRC +=   pairingcutoffs.f90 parameterization.f90
 FAM_SRC +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90

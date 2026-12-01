@@ -1,9 +1,9 @@
 !===============================================================================
 !     __  __  ___   ____ ____
 !    |  \/  |/ _ \ / ___/ ___|__ _
-!    | |\/| | | | | |  | |   / _` |
-!    | |  | | |_| | |__| |__| (_| |
-!    |_|  |_|\___/ \____\____\__,_|
+!    | |\/| | | | | |   \___ \ / _` |
+!    | |  | | |_| | |___ ___) | (_| |
+!    |_|  \_|\___/ \____|____/ \__,_|
 !
 !    Copyright (C) 2026 W. Ryssens and M. Bender
 !
@@ -21,9 +21,10 @@
 !    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 !
 !===============================================================================
-module form_factors
+module nucleons_form_factors
   !==============================================================================
-  ! Nucleon form factors used for folding in folding.f90.
+  ! Charge form factors of the nucleons used for folding in folding.f90, built
+  ! on the Gaussian-expansion infrastructure of gaussian_expansions.f90.
   !
   ! Every kernel returned here is the 1D transverse marginal of the 3D
   ! position-space density rho(r):
@@ -31,43 +32,24 @@ module form_factors
   !     K(x) = int dy dz rho( sqrt(x^2 + y^2 + z^2) )
   !
   ! so that the 3D folding factorizes into three 1D foldings (x, y, z).
-  ! Form factors that are not a single Gaussian are additionally exposed as a
-  ! Gaussian expansion: a linear combination of Gaussians reproducing the
-  ! form factor in momentum space (q in fm^-1) through deterministic
-  ! Gauss-Laguerre quadrature. Folding a sum of Gaussians is done term by
-  ! term (see folding.f90); only the truncation of the expansion is new error.
+  ! The dipole and Galster form factors are exposed as Gaussian expansions
+  ! (deterministic Gauss-Laguerre quadrature, see gaussian_expansions.f90);
+  ! the Friedrich-Walcher form factor has no expansion yet.
   !
-  ! All distances are in fm; all kernels are in fm^-1.
   ! All physical parameters are hard-coded below.
+  ! All distances are in fm; all kernels are in fm^-1.
   !==============================================================================
   use compilation, only: dp
+  use gaussian_expansions, only: gaussian_term, gaussian_expansion, &
+                                 laguerre_terms, expansion_q_error, append_terms, &
+                                 n_laguerre_max
 
   implicit none
 
   public :: gaussian, dipole, galster, fw
   public :: fw_proton, fw_neutron
   public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D
-  public :: gaussian_term, gaussian_expansion
-  public :: single_gaussian_terms, gaussian_difference_terms
   public :: dipole_gauss_terms, galster_gauss_terms
-
-  !------------------------------------------------------------------------------
-  ! Gaussian expansion of a nucleon form factor: the kernel data handed to the
-  ! folding routines. A list of (weight, range) Gaussians in momentum space,
-  !   G(q) = sum_i weight_i exp[-(q range_i / 2)^2]
-  ! whose 1D transverse marginals are Gaussians of width range_i.
-  ! Non-Gaussian kernels (e.g. Gogny) will extend this with a tagged term
-  ! representation; nothing operator-shaped is implemented here.
-  !------------------------------------------------------------------------------
-  type :: gaussian_term
-    real(kind=dp) :: weight ! coefficient of this Gaussian in the expansion
-    real(kind=dp) :: range  ! width r0 [fm] of the 1D marginal exp[-(r/r0)^2]/(r0 sqrt(pi))
-  end type gaussian_term
-
-  type :: gaussian_expansion
-    logical :: normalized = .true. ! normalize each term's 1D folding matrix (central column)
-    type(gaussian_term), allocatable :: term(:)
-  end type gaussian_expansion
 
   !------------------------------------------------------------------------------
   ! General constants
@@ -131,184 +113,11 @@ module form_factors
   real(kind=dp), parameter :: fw_b(2) = fw_Qb/hbarc          ! fm^-1
   real(kind=dp), parameter :: fw_s(2) = fw_sb/hbarc          ! fm^-1
 
-  ! Highest momentum at which the Gaussian expansions are required to
-  ! reproduce the form factor. The folding mesh only probes q up to pi/dx
-  ! (~4 fm^-1 for the default dx = 0.8 fm), so 10 fm^-1 is comfortably above
-  ! everything the folding can resolve.
-  real(kind=dp), parameter :: qexp_max = 10.0_dp              ! fm^-1
-  integer, parameter :: qexp_points = 2001                      ! quadrature check grid
-  integer, parameter :: n_laguerre_max = 256                    ! expansion-size safeguard
-
-  abstract interface
-    real(kind=dp) pure function formfactor_q(q)
-      import :: dp
-      real(kind=dp), intent(in) :: q
-    end function formfactor_q
-  end interface
-
 contains
 
   !==============================================================================
-  ! Deterministic Gauss-Laguerre Gaussian expansions
+  ! Gaussian expansions of the nucleon form factors
   !==============================================================================
-
-  subroutine gauss_laguerre(n, alpha, x, w)
-    !-----------------------------------------------------------------------------
-    ! Nodes x and weights w of the generalized Gauss-Laguerre quadrature
-    !
-    !   int_0^infty t^alpha exp(-t) g(t) dt  ~=  sum_i w_i g(x_i) ,   alpha > -1.
-    !
-    ! L_n^(alpha) has exactly n simple positive roots: locate the sign changes
-    ! on a fine scan of (0, 4n+8alpha+8) and refine each by bisection. Weights
-    ! from Abramowitz & Stegun 25.4.45. Quadrature runs only at initialization.
-    !-----------------------------------------------------------------------------
-    integer, intent(in)       :: n
-    real(kind=dp), intent(in) :: alpha
-    real(kind=dp), intent(out):: x(n), w(n)
-    real(kind=dp), parameter  :: hi_scan_factor = 4.0_dp
-    real(kind=dp) :: hi, lo, mid, flo, p1, p2, p3, pp, gamma_fact
-    integer :: i, k, nscan
-
-    if (alpha <= -1.0_dp) error stop "gauss_laguerre: alpha must exceed -1"
-
-    gamma_fact = exp(lgamma(real(n, dp) + alpha + 1.0_dp) - lgamma(real(n + 1, dp)))
-
-    hi = hi_scan_factor*n + 8.0_dp*alpha + 8.0_dp
-    lo = 0.0_dp
-    call laguerre_eval(n, alpha, lo, p1, p2, p3, pp)
-    flo = p1
-    k = 0
-    ! Scan finely enough to separate the small roots (smallest root ~ O(1/n))
-    nscan = 4000*n
-    do i = 1, nscan
-      mid = lo + (hi - lo)*i/nscan
-      call laguerre_eval(n, alpha, mid, p1, p2, p3, pp)
-      if (p1*flo < 0.0_dp) then
-        k = k + 1
-        call laguerre_bisect(n, alpha, lo, mid, x(k))
-        w(k) = gamma_fact*x(k)/((n + 1)**2*laguerre_poly(n + 1, alpha, x(k))**2)
-        if (k == n) exit
-        lo = mid
-        flo = p1
-      else
-        lo = mid
-        flo = p1
-      end if
-    end do
-    if (k /= n) error stop "gauss_laguerre: root scan failed"
-  end subroutine gauss_laguerre
-
-  real(kind=dp) function laguerre_poly(m, alpha, z)
-    ! L_m^(alpha)(z) via its three-term recurrence
-    integer, intent(in)       :: m
-    real(kind=dp), intent(in) :: alpha, z
-    real(kind=dp)             :: q1, q2, q3
-    integer :: j
-
-    q1 = 1.0_dp
-    q2 = 0.0_dp
-    do j = 1, m
-      q3 = q2
-      q2 = q1
-      q1 = ((2.0_dp*j - 1.0_dp + alpha - z)*q2 - (j - 1.0_dp + alpha)*q3)/j
-    end do
-    laguerre_poly = q1
-  end function laguerre_poly
-
-  subroutine laguerre_eval(n, alpha, z, p1, p2, p3, pp)
-    ! L_n^(alpha)(z) (p1), L_{n-1}^(alpha)(z) (p2), L_{n-2}^(alpha)(z) (p3)
-    ! and its derivative pp = dL_n^(alpha)/dz.
-    integer, intent(in)       :: n
-    real(kind=dp), intent(in) :: alpha, z
-    real(kind=dp), intent(out):: p1, p2, p3, pp
-    integer :: j
-
-    p1 = 1.0_dp
-    p2 = 0.0_dp
-    do j = 1, n
-      p3 = p2
-      p2 = p1
-      p1 = ((2.0_dp*j - 1.0_dp + alpha - z)*p2 - (j - 1.0_dp + alpha)*p3)/j
-    end do
-    pp = (n*p1 - (n + alpha)*p2)/z
-  end subroutine laguerre_eval
-
-  subroutine laguerre_bisect(n, alpha, a0, b0, root)
-    ! Refine the root of L_n^(alpha) bracketed in (a0,b0) by bisection.
-    integer, intent(in)       :: n
-    real(kind=dp), intent(in) :: alpha, a0, b0
-    real(kind=dp), intent(out):: root
-    real(kind=dp) :: a, b, m, fm, fa, p1, p2, p3, pp
-    integer :: it
-
-    a = a0
-    b = b0
-    call laguerre_eval(n, alpha, a, p1, p2, p3, pp)
-    fa = p1
-    do it = 1, 200
-      m = 0.5_dp*(a + b)
-      call laguerre_eval(n, alpha, m, p1, p2, p3, pp)
-      fm = p1
-      if (fa*fm <= 0.0_dp) then
-        b = m
-      else
-        a = m
-        fa = fm
-      end if
-    end do
-    root = 0.5_dp*(a + b)
-  end subroutine laguerre_bisect
-
-  !==============================================================================
-  ! Gaussian-expansion builders of the nucleon form factors
-  !==============================================================================
-
-  function laguerre_terms(n, alpha, scale, prefac) result(terms)
-    !-----------------------------------------------------------------------------
-    ! The n-term Gauss-Laguerre expansion of
-    !
-    !   prefac / (1 + scale*q^2)^(alpha+1)  =  prefac/Gamma(alpha+1)
-    !       * int_0^infty t^alpha exp(-t) exp(-q^2 t/scale) dt
-    !       ~= sum_i weight_i exp(-alpha_i q^2)
-    !
-    ! as a list of Gaussian terms with alpha_i = t_i/scale, i.e. 1D marginal
-    ! width r0_i = 2 sqrt(alpha_i).
-    !-----------------------------------------------------------------------------
-    integer, intent(in)       :: n
-    real(kind=dp), intent(in) :: alpha, scale, prefac
-    type(gaussian_term), allocatable :: terms(:)
-    real(kind=dp), allocatable :: tnode(:), tweight(:)
-    real(kind=dp) :: norm
-    integer :: i
-
-    allocate (tnode(n), tweight(n))
-    call gauss_laguerre(n, alpha, tnode, tweight)
-    norm = prefac/exp(lgamma(alpha + 1.0_dp))
-    allocate (terms(n))
-    do i = 1, n
-      terms(i)%weight = norm*tweight(i)
-      terms(i)%range = 2.0_dp*sqrt(tnode(i)/scale)
-    end do
-    deallocate (tnode, tweight)
-  end function laguerre_terms
-
-  function expansion_q_error(terms, fq) result(err)
-    ! Largest deviation of the Gaussian expansion from fq(q) on [0, qexp_max].
-    type(gaussian_term), intent(in) :: terms(:)
-    procedure(formfactor_q)         :: fq
-    real(kind=dp) :: err, q, gsum
-    integer :: i, iq
-
-    err = 0.0_dp
-    do iq = 1, qexp_points
-      q = qexp_max*(iq - 1)/real(qexp_points - 1, dp)
-      gsum = 0.0_dp
-      do i = 1, size(terms)
-        gsum = gsum + terms(i)%weight*exp(-(0.5_dp*terms(i)%range*q)**2)
-      end do
-      err = max(err, abs(gsum - fq(q)))
-    end do
-  end function expansion_q_error
 
   function dipole_gauss_terms(tol) result(expansion)
     !-----------------------------------------------------------------------------
@@ -417,47 +226,6 @@ contains
     galster_q = (A_g/B_g)*q**2/((q**2 + gal_alpha)*(1.0_dp + q**2/gal_beta)**2)
   end function galster_q
 
-  function single_gaussian_terms(r0) result(expansion)
-    ! A single normalized Gaussian of width r0 [fm].
-    real(kind=dp), intent(in) :: r0
-    type(gaussian_expansion) :: expansion
-
-    allocate (expansion%term(1))
-    expansion%term(1)%weight = 1.0_dp
-    expansion%term(1)%range = r0
-    expansion%normalized = .true.
-  end function single_gaussian_terms
-
-  function gaussian_difference_terms(rplus, rminus) result(expansion)
-    ! Difference of two normalized Gaussians, +G(r+) - G(r-): the two-Gaussian
-    ! neutron form factor (Chandra et al., PRC 13, 1976, 245). The minus sign
-    ! is carried by the weight; no subtraction machinery in the folding.
-    real(kind=dp), intent(in) :: rplus, rminus
-    type(gaussian_expansion) :: expansion
-
-    allocate (expansion%term(2))
-    expansion%term(1)%weight = 1.0_dp
-    expansion%term(1)%range = rplus
-    expansion%term(2)%weight = -1.0_dp
-    expansion%term(2)%range = rminus
-    expansion%normalized = .true.
-  end function gaussian_difference_terms
-
-  subroutine append_terms(terms, piece, nterm)
-    ! Append piece to the growing term list terms (nterm tracks its size).
-    type(gaussian_term), allocatable, intent(inout) :: terms(:)
-    type(gaussian_term), intent(in) :: piece(:)
-    integer, intent(inout) :: nterm
-    type(gaussian_term), allocatable :: tmp(:)
-
-    if (.not. allocated(terms)) allocate (terms(0))
-    allocate (tmp(nterm + size(piece)))
-    tmp(1:nterm) = terms
-    tmp(nterm + 1:) = piece
-    call move_alloc(tmp, terms)
-    nterm = nterm + size(piece)
-  end subroutine append_terms
-
   !==============================================================================
   pure function gaussian(r1, r2, r0) result(G)
     !-----------------------------------------------------------------------------
@@ -547,6 +315,10 @@ contains
   ! corresponding kernel, adding reflection-symmetry and periodic-image
   ! contributions, and (except gamma_1D and the neutron kernels) normalizing
   ! the central column to compensate for mesh discretization.
+  !
+  ! These builders address the kernels one matrix at a time; the folding of
+  ! the Gaussian expansions goes through gamma_1D via folding.f90. The
+  ! gauss_1D route is legacy: it is kept only to reproduce older results.
   !==============================================================================
 
   subroutine gauss_1D(G, mesh, m, dx, r0, p, normalize)
@@ -737,4 +509,4 @@ contains
 #endif
   end subroutine gamma_1D
 
-end module form_factors
+end module nucleons_form_factors

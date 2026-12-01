@@ -24,7 +24,7 @@
 module folding
   !==============================================================================
   ! Folding of functions on the mesh with nucleon form factors represented as
-  ! Gaussian expansions (gaussian_expansion in form_factors).
+  ! Gaussian expansions (gaussian_expansions module).
   !
   ! Every routine takes the mesh description and the kernel data as dummy
   ! arguments: there is no module-level state and no use of geninfo.
@@ -37,12 +37,14 @@ module folding
   !  - Reflection symmetry: the 1D folding matrix of a term is built with the
   !    reflection sign p = s*redu (s = sx/sy/sz of the density block, redu the
   !    mesh reduction factor), exactly as in the 1D matrix builders of
-  !    form_factors. Sign handling of the form factor itself (e.g. the
+  !    nucleons_form_factors. Sign handling of the form factor itself (e.g. the
   !    subtracted Gaussian of the two-Gaussian neutron parameterization) lives
   !    in the sign of the term weights, not in the data structures.
-  !  - exact_interpolation: build the 1D matrices with gamma_1D instead of
-  !    gauss_1D. gamma_1D matrices are never normalized; the normalization of
-  !    the gauss_1D route is controlled per expansion (normalized component).
+  !  - exact_interpolation (optional, default .true.): build the 1D matrices
+  !    with gamma_1D instead of gauss_1D. gamma_1D matrices are never
+  !    normalized; the normalization of the gauss_1D route is controlled per
+  !    expansion (normalized component). The gauss_1D route is legacy: it is
+  !    kept only to reproduce older results.
   !
   ! Caveats:
   !  - The output of the fold_form_factor entry points is not allocated when
@@ -51,7 +53,8 @@ module folding
   !    ftn compiler from scopes with IMPLICIT NONE (EXTERNAL) otherwise.
   !==============================================================================
   use compilation, only: dp
-  use form_factors, only: gaussian_expansion, gauss_1D, gamma_1D
+  use gaussian_expansions, only: gaussian_expansion
+  use nucleons_form_factors, only: gauss_1D, gamma_1D
 
   implicit none(type, external)
 
@@ -91,6 +94,7 @@ contains
     ! the contributions of protons and neutrons in the final result.
     !
     ! Input:
+    ! -------
     !  f       : the function to be folded, with a neutron and proton component
     !  neutron/proton : Gaussian expansions of the nucleon form factors
     !  meshx/y/z : coordinates of the mesh points in every direction
@@ -99,10 +103,12 @@ contains
     !  reduX/Y/Z: mesh reduction factors; the reflection sign handed to the
     !             1D matrix builders is s*redu for each axis
     !  sx/sy/sz : the symmetry sign for folding along the X/Y/Z direction
-    !  exact_interpolation : build the 1D matrices with gamma_1D (exact on the
-    !             Lagrange mesh) instead of gauss_1D
+    !  exact_interpolation : optional, default .true.; build the 1D matrices
+    !             with gamma_1D (exact on the Lagrange mesh) instead of the
+    !             legacy gauss_1D route
     !
     ! Output:
+    ! ----------
     ! Folded : the folded function
     !          with summed contributions of neutrons and protons;
     !          not allocated if neither expansion is present.
@@ -114,7 +120,7 @@ contains
     real(kind=dp), intent(in)               :: dx
     integer, intent(in)                     :: reduX, reduY, reduZ
     integer, intent(in)                     :: sx, sy, sz
-    logical, intent(in)                     :: exact_interpolation
+    logical, intent(in), optional           :: exact_interpolation
     real(kind=dp), intent(out), allocatable :: folded(:, :, :)
     real(kind=dp)                           :: fn(mx, my, mz), fp(mx, my, mz)
 
@@ -158,7 +164,7 @@ contains
     real(kind=dp), intent(in)                  :: dx
     integer, intent(in)                        :: reduX, reduY, reduZ
     integer, intent(in)                        :: sx, sy, sz
-    logical, intent(in)                        :: exact_interpolation
+    logical, intent(in), optional              :: exact_interpolation
     complex(kind=dp), intent(out), allocatable :: folded(:, :, :)
 
     real(kind=dp)                              :: f_re(mx, my, mz, 2)
@@ -213,7 +219,7 @@ contains
     real(kind=dp), intent(in)               :: dx
     integer, intent(in)                     :: reduX, reduY, reduZ
     integer, intent(in)                     :: sx, sy, sz
-    logical, intent(in)                     :: exact_interpolation
+    logical, intent(in), optional           :: exact_interpolation
     real(kind=dp), intent(out), allocatable :: folded(:, :, :, :)
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
@@ -252,7 +258,7 @@ contains
     real(kind=dp), intent(in)                  :: dx
     integer, intent(in)                        :: reduX, reduY, reduZ
     integer, intent(in)                        :: sx, sy, sz
-    logical, intent(in)                        :: exact_interpolation
+    logical, intent(in), optional              :: exact_interpolation
     complex(kind=dp), intent(out), allocatable :: folded(:, :, :, :)
 
     real(kind=dp)                              :: f_re(mx, my, mz)
@@ -295,16 +301,16 @@ contains
     ! contributions are accumulated after the fold.
     !
     ! Input:
-    !   f       : the function to be folded, defined on a (mx,my,mz) mesh
+    !   f         : the function to be folded, defined on a (mx,my,mz) mesh
     !   expansion : the Gaussian expansion of the form factor
     !   meshx/y/z : coordinates of the mesh points in every direction
-    !   mx/my/mz: the number of mesh points along the X/Y/Z direction
-    !   dx      : mesh spacing [fm]
-    !   reduX/Y/Z: mesh reduction factors; the reflection sign handed to the
-    !             1D matrix builders is s*redu for each axis
-    !   sx/sy/sz: the symmetry sign for folding along the X/Y/Z direction
+    !   mx/my/mz  : the number of mesh points along the X/Y/Z direction
+    !   dx        : mesh spacing [fm]
+    !   reduX/Y/Z : mesh reduction factors; the reflection sign handed to the
+    !               1D matrix builders is s*redu for each axis
+    !   sx/sy/sz  : the symmetry sign for folding along the X/Y/Z direction
     !   exact_interpolation : build the 1D matrices with gamma_1D instead of
-    !             gauss_1D (never normalized)
+    !             gauss_1D (never normalized); optional, default .true.
     !
     ! Output:
     !   folded : the folded function, defined on a (mx,my,mz) mesh
@@ -316,7 +322,8 @@ contains
     real(kind=dp), intent(in)           :: dx
     integer, intent(in)                 :: reduX, reduY, reduZ
     integer, intent(in)                 :: sx, sy, sz
-    logical, intent(in)                 :: exact_interpolation
+    logical, intent(in), optional       :: exact_interpolation
+    logical                             :: exact_int
     real(kind=dp)                       :: folded(mx, my, mz)
 
     real(kind=dp), allocatable :: Gx(:, :), Gy(:, :), Gz(:, :)
@@ -343,9 +350,13 @@ contains
     acc = 0.0_dp
     beta = 0.0_dp
 
+    ! Default: exact interpolation (gamma_1D); gauss_1D is the legacy route.
+    exact_int = .true.
+    if (present(exact_interpolation)) exact_int = exact_interpolation
+
     do iterm = 1, size(expansion%term)
       weight = expansion%term(iterm)%weight
-      if (exact_interpolation) then
+      if (exact_int) then
         call gamma_1D(Gx, meshx, mx, dx, expansion%term(iterm)%range, sx*reduX)
         call gamma_1D(Gy, meshy, my, dx, expansion%term(iterm)%range, sy*reduY)
         call gamma_1D(Gz, meshz, mz, dx, expansion%term(iterm)%range, sz*reduZ)
