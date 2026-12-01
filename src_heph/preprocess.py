@@ -59,6 +59,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
     # List of files that require no preprocessing at all
     no_process_files = [ 'compilation.f90', 'sphericalharmonics.f90', \
                          'precondition.f90', 'constants.f90', 'version.f90', \
+                         'derivatives_fd.f90', \
                          'run_single.f90', 'run_mpi.f90', \
                          'multirun_example.f90', 'nil8.f90', \
                          'pairing_strengths.f90', 'pairingcutoffs.f90', \

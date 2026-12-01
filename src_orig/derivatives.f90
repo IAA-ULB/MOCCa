@@ -219,6 +219,69 @@ module derivatives
     module procedure derive_Z_spwf_acc
  end interface
 
+ !------------------------------------------------------------------------------
+ ! Finite-difference machinery for the Coulomb solver, implemented in the
+ ! submodule derivatives_fd. It follows the same usage pattern as the
+ ! Lagrange derivatives above:
+ !
+ !   1. initialize_fd_laplacian(order) : build the coefficients of the
+ !      centred finite-difference stencil that discretises the second
+ !      derivatives up to the requested order, and fix the number of
+ !      boundary points of the enlarged Coulomb box;
+ !   2. coulomb_laplacian(f,sx,sy,sz)  : apply the resulting operator to a
+ !      function defined on the enlarged box.
+ !
+ ! The geometry of the enlarged Coulomb box is module data of this module:
+ ! every routine that uses the operator, or that needs to build functions on
+ ! the enlarged box, reaches BC and the coul_offset_* variables by use
+ ! association. The stencil coefficients themselves remain private to the
+ ! submodule.
+ !------------------------------------------------------------------------------
+ ! Number of boundary points that the finite-difference stencil adds to
+ ! every side of the physical mesh to form the enlarged Coulomb box.
+#if(USE_Periodic==1)
+ integer :: BC = 0
+#else
+ integer :: BC = 2
+#endif
+ !------------------------------------------------------------------------------
+ ! Offsets of the physical mesh inside the enlarged Coulomb box. These are
+ ! zero for axes whose symmetry is imposed, where the physical mesh starts
+ ! directly at the symmetry plane; the Coulomb module sets them.
+ !------------------------------------------------------------------------------
+ integer :: coul_offset_x = 0
+ integer :: coul_offset_y = 0
+ integer :: coul_offset_z = 0
+
+ interface
+    !---------------------------------------------------------------------------
+    ! Build the stencil of the Coulomb discretisation for the requested order
+    ! (the half-width of the stencil; the discretisation of the second
+    ! derivative is then accurate to order 2*order in dx).
+    ! Repeated calls are no-ops.
+    !---------------------------------------------------------------------------
+    module subroutine initialize_fd_laplacian(order)
+      integer, intent(in) :: order
+    end subroutine initialize_fd_laplacian
+
+    !---------------------------------------------------------------------------
+    ! Apply the finite-difference Laplacian to a function f that is defined
+    ! on the enlarged Coulomb box. The boundary planes of the box are not
+    ! touched by this procedure.
+    !---------------------------------------------------------------------------
+    module function coulomb_laplacian(f, sx, sy, sz) result(lf)
+      real(KIND=dp), intent(in)  :: f(:,:,:)
+      integer, intent(in)        :: sx, sy, sz
+      real(KIND=dp)              :: lf(nx+BC+coul_offset_x,           &
+    &                                   ny+BC+coul_offset_y,           &
+    &                                   nz+BC+coul_offset_z)
+    end function coulomb_laplacian
+
+    ! Release the stencil of the finite-difference Laplacian.
+    module subroutine clean_fd_laplacian()
+    end subroutine clean_fd_laplacian
+ end interface
+
 contains
 
  subroutine inilag
