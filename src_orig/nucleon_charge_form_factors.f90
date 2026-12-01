@@ -39,7 +39,7 @@ module nucleon_charge_form_factors
   ! All physical parameters are hard-coded below.
   ! All distances are in fm; all kernels are in fm^-1.
   !==============================================================================
-  use compilation, only: dp
+  use compilation, only: dp, pi
   use gaussian_expansions, only: gaussian_term, gaussian_expansion, &
                                  laguerre_terms, expansion_q_error, append_terms, &
                                  n_laguerre_max
@@ -54,7 +54,6 @@ module nucleon_charge_form_factors
   !------------------------------------------------------------------------------
   ! General constants
   !------------------------------------------------------------------------------
-  real(kind=dp), parameter :: pi_ff = 3.14159265358979323846_dp
   ! hbar*c in GeV*fm (hardcoded: hbarclum in parameterization.f90 is a variable,
   ! not a parameter, so it cannot be used in compile-time constant expressions)
   real(kind=dp), parameter :: hbarc = 0.19732697_dp
@@ -236,7 +235,7 @@ contains
     real(kind=dp), intent(in) :: r1, r2, r0
     real(kind=dp) :: G
 
-    G = exp(-((r1 - r2)/r0)**2)/(r0*sqrt(pi_ff))
+    G = exp(-((r1 - r2)/r0)**2)/(r0*sqrt(pi))
   end function gaussian
 
   !==============================================================================
@@ -300,7 +299,7 @@ contains
         &   + fw_a20(nucleon)*fw_k2(nucleon)/4.0_dp                      &
         &   *(1.0_dp + fw_k2(nucleon)*x)*exp(-fw_k2(nucleon)*x)
 
-    bump = 2.0_dp*fw_amp(nucleon)*fw_s(nucleon)/sqrt(2.0_dp*pi_ff)       &
+    bump = 2.0_dp*fw_amp(nucleon)*fw_s(nucleon)/sqrt(2.0_dp*pi)       &
         &   *exp(-0.5_dp*(fw_s(nucleon)*x)**2)                          &
         &   *((fw_s(nucleon)**2 + fw_b(nucleon)**2                    &
         &         - fw_s(nucleon)**4*x**2)*cos(fw_b(nucleon)*x)        &
@@ -462,8 +461,8 @@ contains
     integer, intent(in)       :: n
     real(kind=dp)             :: exponent, cos_arg, G
 
-    exponent = pi_ff*r0/L*(n + 1.0_dp/2.0_dp)
-    cos_arg = 2.0_dp*pi_ff/L*(n + 1.0_dp/2.0_dp)*(r1 - r2)
+    exponent = pi*r0/L*(n + 1.0_dp/2.0_dp)
+    cos_arg = 2.0_dp*pi/L*(n + 1.0_dp/2.0_dp)*(r1 - r2)
     G = exp(-exponent**2)*cos(cos_arg)
   end function gamma_function
 

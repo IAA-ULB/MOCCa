@@ -32,7 +32,7 @@ module folding_testing
   ! otherwise; the reflection signs follow the MOCCa convention
   ! psi(-x) = sx*psi(x) (sx=-1 odd, sx=+1 even), folded with p = sx*redu.
   !------------------------------------------------------------------------------
-  use compilation, only: dp
+  use compilation, only: dp, pi
   use gaussian_expansions
   use nucleon_charge_form_factors
   use folding
@@ -42,14 +42,8 @@ module folding_testing
   integer, parameter :: mx_t = 24, my_t = 24, mz_t = 24
   real(kind=dp), parameter :: dx_t = 0.8_dp
 
-  ! Width handed to the reference Gaussian kernel gref (set per term by the
-  ! tests; build_reflection_kernel takes a parameterless procedure).
-  real(kind=dp) :: gref_width = 0.9_dp
-
   ! Expansion without terms: exercises the "no folding needed" early return.
   type(gaussian_expansion) :: noexp_n
-
-  real(kind=dp), parameter :: pi_t3 = 3.14159265358979323846_dp
 
   abstract interface
     real(kind=dp) pure function qkernel_i(q)
@@ -59,6 +53,19 @@ module folding_testing
   end interface
 
 contains
+
+  function make_axis(mesh, s, redu) result(a)
+    ! Bundle a test mesh (module dx_t) with its reflection sign and reduction
+    ! factor into one mesh_axis descriptor for the folding entry points.
+    real(kind=dp), intent(in) :: mesh(:)
+    integer, intent(in)       :: s, redu
+    type(mesh_axis)           :: a
+
+    a%mesh = mesh
+    a%dx = dx_t
+    a%s = s
+    a%redu = redu
+  end function make_axis
 
   subroutine run_folding_tests()
     !------------------------------------------------------------------------------
@@ -137,7 +144,7 @@ contains
       end if
       integ = integ + w*q**2*exp(-(0.5_dp*q*rf)**2)*gq(q)*sinc
     end do
-    rho = integ*dq/(2.0_dp*pi_t3)
+    rho = integ*dq/(2.0_dp*pi)
   end function convolution_reference
 
   !------------------------------------------------------------------------------
@@ -156,10 +163,9 @@ contains
   pure function gauss_bell(x, r0) result(g)
     ! Normalized 1D Gaussian exp[-(x/r0)^2]/(r0 sqrt(pi)).
     real(kind=dp), intent(in) :: x, r0
-    real(kind=dp), parameter :: pi_t = 3.14159265358979323846_dp
     real(kind=dp) :: g
 
-    g = exp(-(x/r0)**2)/(r0*sqrt(pi_t))
+    g = exp(-(x/r0)**2)/(r0*sqrt(pi))
   end function gauss_bell
 
   subroutine fold_axis_loops(f, Kx, Ky, Kz, mx, my, mz, out)
@@ -188,26 +194,37 @@ contains
     end do
   end subroutine fold_axis_loops
 
-  subroutine build_reflection_kernel(K, mesh, m, p, kernel)
+  subroutine build_reflection_kernel(K, mesh, m, p, kernel, kwidth)
     ! Reference 1D folding matrix with reflection sign p, built pointwise from
-    ! a kernel function K(r1,r2) (even in |r1-r2|): K(x_i,x_j) + p*K(-x_i,x_j).
+    ! a kernel function K(r1,r2,w) (even in |r1-r2|, width w passed through):
+    ! K(x_i,x_j) + p*K(-x_i,x_j).
     integer, intent(in)       :: m, p
-    real(kind=dp), intent(in) :: mesh(m)
+    real(kind=dp), intent(in) :: mesh(m), kwidth
     real(kind=dp), intent(out):: K(m, m)
     interface
-      real(kind=dp) function kernel(r1, r2)
+      real(kind=dp) function kernel(r1, r2, w)
         import :: dp
-        real(kind=dp), intent(in) :: r1, r2
+        real(kind=dp), intent(in) :: r1, r2, w
       end function
     end interface
     integer :: i, j
 
     do j = 1, m
       do i = 1, m
-        K(i, j) = kernel(mesh(i), mesh(j)) + p*kernel(-mesh(i), mesh(j))
+        K(i, j) = kernel(mesh(i), mesh(j), kwidth) &
+                  & + p*kernel(-mesh(i), mesh(j), kwidth)
       end do
     end do
   end subroutine build_reflection_kernel
+
+  function gauss_ref(r1, r2, w)
+    ! Reference Gaussian kernel of width w; build_reflection_kernel's
+    ! reflected term evaluates it at -r1.
+    real(kind=dp), intent(in) :: r1, r2, w
+    real(kind=dp) :: gauss_ref
+
+    gauss_ref = gauss_bell(abs(r1 - r2), w)
+  end function gauss_ref
 
   !------------------------------------------------------------------------------
   ! Tests
@@ -290,7 +307,6 @@ contains
     ! dominated by the neglected high-q tail (several 1e-3 at x=0).
     block
       integer, parameter :: nq = 20001
-      real(kind=dp), parameter :: pi_t = 3.14159265358979323846_dp
       real(kind=dp) :: qgrid(nq), gvals_d(nq), gvals_n(nq), dq, kref, kexp, w
       integer :: ix
       dq = qexp_max/(nq - 1)
@@ -307,7 +323,7 @@ contains
           w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
           kref = kref + w*gvals_d(iq)*cos(qgrid(iq)*x)
         end do
-        kref = kref*dq/pi_t
+        kref = kref*dq/pi
         do i = 1, size(ed%term)
           do iq = 1, nq
             w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
@@ -315,7 +331,7 @@ contains
                   &      *exp(-(0.5_dp*ed%term(i)%range*qgrid(iq))**2)*cos(qgrid(iq)*x)
           end do
         end do
-        kexp = kexp*dq/pi_t
+        kexp = kexp*dq/pi
         if (abs(kexp - kref) > 1.0e-8_dp*max(abs(kref), 1.0e-3_dp)) then
           print *, '  dipole marginal mismatch at x=', x, kexp, kref
           ifail = 1
@@ -330,7 +346,7 @@ contains
           w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
           kref = kref + w*gvals_n(iq)*cos(qgrid(iq)*x)
         end do
-        kref = kref*dq/pi_t
+        kref = kref*dq/pi
         kexp = 0.0_dp
         do i = 1, size(en%term)
           do iq = 1, nq
@@ -339,7 +355,7 @@ contains
                   &      *exp(-(0.5_dp*en%term(i)%range*qgrid(iq))**2)*cos(qgrid(iq)*x)
           end do
         end do
-        kexp = kexp*dq/pi_t
+        kexp = kexp*dq/pi
         if (abs(kexp - kref) > 1.0e-8_dp*max(abs(kref), 1.0e-3_dp)) then
           print *, '  galster marginal mismatch at x=', x, kexp, kref
           ifail = 1
@@ -380,8 +396,8 @@ contains
     end do
 
     ! exact_interpolation omitted: exercises the default (.true.)
-    folded = fold_gaussian_terms(f, ek, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, 1, 1, 1)
+    folded = fold_gaussian_terms(f, ek, make_axis(meshx, 1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1))
 
     dev = 0.0_dp
     do k = 1, mz_t
@@ -430,18 +446,17 @@ contains
       end do
     end do
 
-    folded = fold_gaussian_terms(f, ed, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, 1, 1, 1, .false.)
+    folded = fold_gaussian_terms(f, ed, make_axis(meshx, 1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .false.)
 
     ! Machinery reference: same per-term normalized matrices, loop folding
     ref = 0.0_dp
     do it = 1, size(ed%term)
-      gref_width = ed%term(it)%range
 
       ! Machinery reference (continued): normalize and fold per term
-      call build_reflection_kernel(Kx, meshx, mx_t, 1, gref)
-      call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
-      call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+      call build_reflection_kernel(Kx, meshx, mx_t, 1, gauss_ref, ed%term(it)%range)
+      call build_reflection_kernel(Ky, meshx, my_t, 1, gauss_ref, ed%term(it)%range)
+      call build_reflection_kernel(Kz, meshx, mz_t, 1, gauss_ref, ed%term(it)%range)
       call normalize_center(Kx, mx_t)
       call normalize_center(Ky, my_t)
       call normalize_center(Kz, mz_t)
@@ -457,8 +472,8 @@ contains
     ! continuous convolution of the Gaussian density with the analytic
     ! dipole density (radial q-space quadrature), up to the expansion
     ! truncation and the quadrature error.
-    folded = fold_gaussian_terms(f, ed, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    folded = fold_gaussian_terms(f, ed, make_axis(meshx, 1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .true.)
 
     dev = 0.0_dp
     do k = 1, mz_t
@@ -503,8 +518,8 @@ contains
       end do
     end do
 
-    folded = fold_gaussian_terms(f, en, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    folded = fold_gaussian_terms(f, en, make_axis(meshx, 1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .true.)
 
     dev = 0.0_dp
     do k = 1, mz_t
@@ -551,15 +566,14 @@ contains
       end do
     end do
 
-    folded = fold_gaussian_terms(f, en, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &        dx_t, 1, 1, 1, -1, 1, 1, .false.)
+    folded = fold_gaussian_terms(f, en, make_axis(meshx, -1, 1), &
+    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .false.)
 
     ref = 0.0_dp
     do it = 1, size(en%term)
-      gref_width = en%term(it)%range
-      call build_reflection_kernel(Kx, meshx, mx_t, -1, gref)
-      call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
-      call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+      call build_reflection_kernel(Kx, meshx, mx_t, -1, gauss_ref, en%term(it)%range)
+      call build_reflection_kernel(Ky, meshx, my_t, 1, gauss_ref, en%term(it)%range)
+      call build_reflection_kernel(Kz, meshx, mz_t, 1, gauss_ref, en%term(it)%range)
       call normalize_center(Kx, mx_t)
       call normalize_center(Ky, my_t)
       call normalize_center(Kz, mz_t)
@@ -572,10 +586,9 @@ contains
 
     ! Sanity of the sign handling itself: folding the odd density with the
     ! odd (p=-1) x-matrix must differ from using the even one.
-    gref_width = rp
-    call build_reflection_kernel(Kx, meshx, mx_t, 1, gref)
-    call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
-    call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+    call build_reflection_kernel(Kx, meshx, mx_t, 1, gauss_ref, rp)
+    call build_reflection_kernel(Ky, meshx, my_t, 1, gauss_ref, rp)
+    call build_reflection_kernel(Kz, meshx, mz_t, 1, gauss_ref, rp)
     call normalize_center(Kx, mx_t)
     call normalize_center(Ky, my_t)
     call normalize_center(Kz, mz_t)
@@ -625,14 +638,14 @@ contains
     ! species-summed folds of the real and imaginary parts, i.e.
     !   fold(f_re + i f_im) = fold(f_re) + i fold(f_im)
     ! with the same f_re = fr(:,:,:,1) and f_im = fr(:,:,:,2) as in fc.
-    call fold_form_factor(fc, fout, ek, ek, meshx, meshx, meshx, mx_t, my_t, mz_t, &
-    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor(fc, fout, ek, ek, make_axis(meshx, 1, 1), &
+    &                     make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .true.)
     call fold_form_factor(spread(CMPLX(fr(:, :, :, 1), 0.0_dp, dp), 4, 2), fout_a, ek, ek, &
-    &                     meshx, meshx, meshx, mx_t, my_t, mz_t,                  &
-    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    &                     make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), &
+    &                     make_axis(meshx, 1, 1), .true.)
     call fold_form_factor(spread(CMPLX(0.0_dp, fr(:, :, :, 2), dp), 4, 2), fout_b, ek, ek, &
-    &                     meshx, meshx, meshx, mx_t, my_t, mz_t,                  &
-    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    &                     make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), &
+    &                     make_axis(meshx, 1, 1), .true.)
     ! (fold of a purely imaginary input is itself imaginary, so no extra
     ! imaginary unit is needed in the recombination)
     dev = maxval(abs(fout - (fout_a + fout_b)))
@@ -640,11 +653,11 @@ contains
     if (dev > 1.0e-12_dp) ifail = 1
 
     ! fold_form_factor_reverse on a complex function
-    call fold_form_factor_reverse(fc(:, :, :, 1), out_c, ek, ek, meshx, meshx, meshx, &
-    &                            mx_t, my_t, mz_t, dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor_reverse(fc(:, :, :, 1), out_c, ek, ek, make_axis(meshx, 1, 1), &
+    &                            make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), .true.)
     call fold_form_factor_reverse(fr(:, :, :, 1), out_rr, ek, ek,  &
-    &                            meshx, meshx, meshx, mx_t, my_t, mz_t,            &
-    &                            dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    &                            make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), &
+    &                            make_axis(meshx, 1, 1), .true.)
     ! (compare the real parts only: the imaginary part of out_c carries the
     ! fold of fr(:,:,:,2), checked implicitly by the linearity test above)
     dev = maxval(abs(DBLE(out_c(:, :, :, 1)) - out_rr(:, :, :, 1)))
@@ -656,8 +669,9 @@ contains
       print *, '  noexp_n unexpectedly allocated'
       ifail = 1
     end if
-    call fold_form_factor_reverse(fr(:, :, :, 1), out_r, noexp_n, noexp_n, meshx, meshx, meshx, &
-    &                            mx_t, my_t, mz_t, dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor_reverse(fr(:, :, :, 1), out_r, noexp_n, noexp_n, &
+    &                            make_axis(meshx, 1, 1), make_axis(meshx, 1, 1), &
+    &                            make_axis(meshx, 1, 1), .true.)
     if (allocated(out_r)) then
       print *, '  fold allocated output without expansions'
       ifail = 1
@@ -678,15 +692,6 @@ contains
     ind = m/2 + 1
     K = K/(sum(K(:, ind)*dx_t))
   end subroutine normalize_center
-
-  function gref(r1, r2)
-    ! Reference Gaussian kernel with the width set in gref_width; the
-    ! reflected term of build_reflection_kernel evaluates it at -r1.
-    real(kind=dp), intent(in) :: r1, r2
-    real(kind=dp) :: gref
-
-    gref = gauss_bell(abs(r1 - r2), gref_width)
-  end function gref
 
 end module folding_testing
 

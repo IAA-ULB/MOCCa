@@ -51,7 +51,7 @@ module GenInfo
   ! 'only'-list seems to generate behaviour that is not consistent across compilers.
 #endif
 
-  use compilation, only: dp
+  use compilation, only: dp, pi
 
   implicit none (type, external)
 
@@ -75,9 +75,6 @@ module GenInfo
   ! Line element and volume element of the box. dx is in fm, dv in fm^3.
   real(KIND=dp)  :: dx = 0.8_dp
   real(KIND=dp)  :: dv = (0.8_dp**3)*(2**$NUMSYM)
-  !-----------------------------------------------------------------------------
-  ! Pi is always practical (delicious) to have.
-  real(KIND=dp), parameter  :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
   !-----------------------------------------------------------------------------
   ! k_sh -- shift of the wavefunctions to be periodic
   real(KIND=dp) :: k_shx, k_shy, k_shz

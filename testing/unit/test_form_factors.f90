@@ -28,7 +28,7 @@ program test_form_factors
   use nucleon_charge_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
                                          gauss_1D, dipole_1D, galster_1D, fw_1D, &
                                          dipole_gauss_terms, galster_gauss_terms
-  use folding, only: fold_form_factor, fold_form_factor_reverse
+  use folding, only: fold_form_factor, fold_form_factor_reverse, mesh_axis
 
   implicit none
 
@@ -41,8 +41,8 @@ program test_form_factors
   n_pass = 0
   n_fail = 0
   tol = 5.0e-3_dp       ! proton: should be 1 to mesh precision
-  tol_n = 5.0e-2_dp       ! neutron: integrates to 0 analytically, but finite-mesh
-  ! discretization gives ~1e-2 offset (see galster_errors.log)
+  tol_n = 5.0e-2_dp       ! neutron: integrates to 0 analytically, but the finite-mesh
+  ! discretization of the large cancelling Galster weights gives ~1e-2 offset
 
   ! Build a mesh: symmetric around 0, box [-L/2, L/2]
   xmax = 30.0_dp
@@ -261,7 +261,6 @@ program test_form_factors
     do i2 = 1, m2
       integ2 = integ2 + dipole(mesh2(i2), 0.0_dp)*dx2
     end do
-    ! coarse integral was computed in test 1; recompute quickly
     integral = 0.0_dp
     do i = 1, m
       integral = integral + dipole(mesh(i), 0.0_dp)*dx
@@ -297,6 +296,7 @@ program test_form_factors
     real(kind=dp)      :: meshx3(n3), meshy3(n3), meshz3(n3), x3(n3)
     real(kind=dp), allocatable :: folded3(:, :, :), folded3r(:, :, :, :)
     type(gaussian_expansion) :: proton_exp, neutron_exp
+    type(mesh_axis)    :: ax, ay, az
     logical :: exact_route
     integer :: mode_test, i3, j3, k3
 
@@ -306,6 +306,9 @@ program test_form_factors
       x3(i3) = (i3 - n3/2 - 0.5_dp)*dx
       meshx3(i3) = x3(i3); meshy3(i3) = x3(i3); meshz3(i3) = x3(i3)
     end do
+    ax%mesh = meshx3; ax%dx = dx; ax%s = 0; ax%redu = 0
+    ay%mesh = meshy3; ay%dx = dx; ay%s = 0; ay%redu = 0
+    az%mesh = meshz3; az%dx = dx; az%s = 0; az%redu = 0
 
     do mode_test = 0, 1
       select case (mode_test)
@@ -331,7 +334,7 @@ program test_form_factors
         end do; end do; end do
       charge_in = sum(f3(:, :, :, 2))*dx**3
       call fold_form_factor(f3, folded3, neutron_exp, proton_exp, &
-                            meshx3, meshy3, meshz3, n3, n3, n3, dx, 0, 0, 0, 0, 0, 0, exact_route)
+                            ax, ay, az, exact_route)
       charge_out = sum(folded3)*dx**3
       call check('3D fold mode '//char(48 + mode_test)//' proton charge conserved', &
                  charge_out, charge_in, 2.0e-2_dp*charge_in, n_pass, n_fail)
@@ -340,7 +343,7 @@ program test_form_factors
       ! conserve the charge, the neutron component carries none (the
       ! neutron kernels integrate to zero).
       call fold_form_factor_reverse(f3(:, :, :, 2), folded3r, neutron_exp, proton_exp, &
-                                    meshx3, meshy3, meshz3, n3, n3, n3, dx, 0, 0, 0, 0, 0, 0, exact_route)
+                                    ax, ay, az, exact_route)
       charge_out = sum(folded3r(:, :, :, 2))*dx**3
       call check('3D reverse fold mode '//char(48 + mode_test)//' proton charge conserved', &
                  charge_out, charge_in, 2.0e-2_dp*charge_in, n_pass, n_fail)
@@ -354,7 +357,7 @@ program test_form_factors
           f3(i3, j3, k3, 1) = exp(-(x3(i3)**2 + x3(j3)**2 + x3(k3)**2)/4.0_dp)
         end do; end do; end do
       call fold_form_factor(f3, folded3, neutron_exp, proton_exp, &
-                            meshx3, meshy3, meshz3, n3, n3, n3, dx, 0, 0, 0, 0, 0, 0, exact_route)
+                            ax, ay, az, exact_route)
       charge_out = sum(folded3)*dx**3
       call check('3D fold mode '//char(48 + mode_test)//' neutron charge ~0', &
                  charge_out, 0.0_dp, 1.0e-1_dp, n_pass, n_fail)

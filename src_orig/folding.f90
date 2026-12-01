@@ -53,7 +53,7 @@ module folding
   !    ftn compiler from scopes with IMPLICIT NONE (EXTERNAL) otherwise.
   !==============================================================================
   use compilation, only: dp
-  use gaussian_expansions, only: gaussian_expansion
+  use gaussian_expansions, only: gaussian_expansion, mesh_axis
   use nucleon_charge_form_factors, only: gauss_1D, gamma_1D
 
   implicit none(type, external)
@@ -84,9 +84,8 @@ module folding
 
 contains
 
-  subroutine fold_form_factor_real(f, folded, neutron, proton,      &
-  &                                meshx, meshy, meshz,             &
-  &                                mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+  subroutine fold_form_factor_real(f, folded, neutron, proton, &
+  &                                ax, ay, az, &
   &                                exact_interpolation)
     !--------------------------------------------------------------------------
     ! Perform the folding of a function f with neutron and proton components,
@@ -97,15 +96,11 @@ contains
     ! -------
     !  f       : the function to be folded, with a neutron and proton component
     !  neutron/proton : Gaussian expansions of the nucleon form factors
-    !  meshx/y/z : coordinates of the mesh points in every direction
-    !  mx/my/mz : the number of mesh points along the X/Y/Z direction
-    !  dx       : mesh spacing [fm]
-    !  reduX/Y/Z: mesh reduction factors; the reflection sign handed to the
-    !             1D matrix builders is s*redu for each axis
-    !  sx/sy/sz : the symmetry sign for folding along the X/Y/Z direction
+    !  ax/ay/az: the three mesh axes (mesh_axis type: coordinates, spacing,
+    !            reduction factor and reflection sign per axis)
     !  exact_interpolation : optional, default .true.; build the 1D matrices
-    !             with gamma_1D (exact on the Lagrange mesh) instead of the
-    !             legacy gauss_1D route
+    !            with gamma_1D (exact on the Lagrange mesh) instead of the
+    !            legacy gauss_1D route
     !
     ! Output:
     ! ----------
@@ -115,43 +110,33 @@ contains
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in)               :: f(:, :, :, :)
     type(gaussian_expansion), intent(in)    :: neutron, proton
-    real(kind=dp), intent(in)               :: meshx(:), meshy(:), meshz(:)
-    integer, intent(in)                     :: mx, my, mz
-    real(kind=dp), intent(in)               :: dx
-    integer, intent(in)                     :: reduX, reduY, reduZ
-    integer, intent(in)                     :: sx, sy, sz
+    type(mesh_axis), intent(in)             :: ax, ay, az
     logical, intent(in), optional           :: exact_interpolation
     real(kind=dp), intent(out), allocatable :: folded(:, :, :)
-    real(kind=dp)                           :: fn(mx, my, mz), fp(mx, my, mz)
+    integer                                 :: mx, my, mz
 
-    if (allocated(neutron%term) .or. allocated(proton%term)) then
-      allocate (folded(mx, my, mz))
-      folded = 0.0_dp
+    mx = size(ax%mesh)
+    my = size(ay%mesh)
+    mz = size(az%mesh)
+
+    if (allocated(neutron%term) .and. allocated(proton%term)) then
+      folded = fold_gaussian_terms(f(:, :, :, 1), neutron, ax, ay, az, &
+      &                           exact_interpolation) &
+      &      + fold_gaussian_terms(f(:, :, :, 2), proton, ax, ay, az, &
+      &                           exact_interpolation)
+    else if (allocated(neutron%term)) then
+      folded = fold_gaussian_terms(f(:, :, :, 1), neutron, ax, ay, az, &
+      &                           exact_interpolation)
+    else if (allocated(proton%term)) then
+      folded = fold_gaussian_terms(f(:, :, :, 2), proton, ax, ay, az, &
+      &                           exact_interpolation)
     else
       return ! early return if no folding is needed
     end if
-
-    fn = 0.0_dp
-    if (allocated(neutron%term)) then
-      fn = fold_gaussian_terms(f(:, :, :, 1), neutron, meshx, meshy, meshz,      &
-      &                        mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
-      &                        exact_interpolation)
-    end if
-
-    fp = 0.0_dp
-    if (allocated(proton%term)) then
-      fp = fold_gaussian_terms(f(:, :, :, 2), proton, meshx, meshy, meshz,       &
-      &                        mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
-      &                        exact_interpolation)
-    end if
-
-    ! Sum the contributions
-    folded = fn + fp
   end subroutine fold_form_factor_real
 
-  subroutine fold_form_factor_complex(f, folded, neutron, proton,     &
-  &                                   meshx, meshy, meshz,            &
-  &                                   mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+  subroutine fold_form_factor_complex(f, folded, neutron, proton, &
+  &                                   ax, ay, az, &
   &                                   exact_interpolation)
     !--------------------------------------------------------------------------
     ! Complex version of fold_form_factor: real and imaginary parts are
@@ -159,22 +144,22 @@ contains
     !---------------------------------------------------------------------------
     complex(kind=dp), intent(in)               :: f(:, :, :, :)
     type(gaussian_expansion), intent(in)       :: neutron, proton
-    real(kind=dp), intent(in)                  :: meshx(:), meshy(:), meshz(:)
-    integer, intent(in)                        :: mx, my, mz
-    real(kind=dp), intent(in)                  :: dx
-    integer, intent(in)                        :: reduX, reduY, reduZ
-    integer, intent(in)                        :: sx, sy, sz
+    type(mesh_axis), intent(in)                :: ax, ay, az
     logical, intent(in), optional              :: exact_interpolation
     complex(kind=dp), intent(out), allocatable :: folded(:, :, :)
 
-    real(kind=dp)                              :: f_re(mx, my, mz, 2)
-    real(kind=dp)                              :: f_im(mx, my, mz, 2)
+    real(kind=dp), allocatable                 :: f_re(:, :, :, :)
+    real(kind=dp), allocatable                 :: f_im(:, :, :, :)
     real(kind=dp), allocatable                 :: folded_re(:, :, :)
     real(kind=dp), allocatable                 :: folded_im(:, :, :)
+    integer                                    :: mx, my, mz
+
+    mx = size(ax%mesh)
+    my = size(ay%mesh)
+    mz = size(az%mesh)
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
       allocate (folded(mx, my, mz))
-      folded = 0.0_dp
     else
       return ! early return if no folding is needed
     end if
@@ -184,23 +169,18 @@ contains
     f_im = AIMAG(f)
 
     ! Fold each part separately
-    call fold_form_factor_real(f_re, folded_re, neutron, proton,       &
-    &                          meshx, meshy, meshz, mx, my, mz, dx,    &
-    &                          reduX, reduY, reduZ, sx, sy, sz,        &
-    &                          exact_interpolation)
-    call fold_form_factor_real(f_im, folded_im, neutron, proton,       &
-    &                          meshx, meshy, meshz, mx, my, mz, dx,    &
-    &                          reduX, reduY, reduZ, sx, sy, sz,        &
-    &                          exact_interpolation)
+    call fold_form_factor_real(f_re, folded_re, neutron, proton, &
+    &                          ax, ay, az, exact_interpolation)
+    call fold_form_factor_real(f_im, folded_im, neutron, proton, &
+    &                          ax, ay, az, exact_interpolation)
 
     ! recombine complex numbers
     folded = CMPLX(folded_re, folded_im, dp)
 
   end subroutine fold_form_factor_complex
 
-  subroutine fold_form_factor_reverse_real(f, folded, neutron, proton,  &
-  &                                        meshx, meshy, meshz,         &
-  &                                        mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+  subroutine fold_form_factor_reverse_real(f, folded, neutron, proton, &
+  &                                        ax, ay, az, &
   &                                        exact_interpolation)
     !--------------------------------------------------------------------------
     ! Perform the folding of an (isoscalar) function f with the relevant form
@@ -214,38 +194,35 @@ contains
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in)               :: f(:, :, :)
     type(gaussian_expansion), intent(in)    :: neutron, proton
-    real(kind=dp), intent(in)               :: meshx(:), meshy(:), meshz(:)
-    integer, intent(in)                     :: mx, my, mz
-    real(kind=dp), intent(in)               :: dx
-    integer, intent(in)                     :: reduX, reduY, reduZ
-    integer, intent(in)                     :: sx, sy, sz
+    type(mesh_axis), intent(in)             :: ax, ay, az
     logical, intent(in), optional           :: exact_interpolation
     real(kind=dp), intent(out), allocatable :: folded(:, :, :, :)
+    integer                                 :: mx, my, mz
+
+    mx = size(ax%mesh)
+    my = size(ay%mesh)
+    mz = size(az%mesh)
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
       allocate (folded(mx, my, mz, 2))
-      folded = 0.0_dp
     else
       return ! early return if no folding is needed
     end if
 
     if (allocated(neutron%term)) then
-      folded(:, :, :, 1) = fold_gaussian_terms(f, neutron, meshx, meshy, meshz,   &
-      &                        mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+      folded(:, :, :, 1) = fold_gaussian_terms(f, neutron, ax, ay, az, &
       &                        exact_interpolation)
     end if
 
     if (allocated(proton%term)) then
-      folded(:, :, :, 2) = fold_gaussian_terms(f, proton, meshx, meshy, meshz,    &
-      &                        mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+      folded(:, :, :, 2) = fold_gaussian_terms(f, proton, ax, ay, az, &
       &                        exact_interpolation)
     end if
 
   end subroutine fold_form_factor_reverse_real
 
-  subroutine fold_form_factor_reverse_complex(f, folded, neutron, proton,  &
-  &                                           meshx, meshy, meshz,         &
-  &                                           mx, my, mz, dx, reduX, reduY, reduZ, sx, sy, sz, &
+  subroutine fold_form_factor_reverse_complex(f, folded, neutron, proton, &
+  &                                           ax, ay, az, &
   &                                           exact_interpolation)
     !--------------------------------------------------------------------------
     ! Complex version of fold_form_factor_reverse: real and imaginary parts
@@ -253,22 +230,22 @@ contains
     !---------------------------------------------------------------------------
     complex(kind=dp), intent(in)               :: f(:, :, :)
     type(gaussian_expansion), intent(in)       :: neutron, proton
-    real(kind=dp), intent(in)                  :: meshx(:), meshy(:), meshz(:)
-    integer, intent(in)                        :: mx, my, mz
-    real(kind=dp), intent(in)                  :: dx
-    integer, intent(in)                        :: reduX, reduY, reduZ
-    integer, intent(in)                        :: sx, sy, sz
+    type(mesh_axis), intent(in)                :: ax, ay, az
     logical, intent(in), optional              :: exact_interpolation
     complex(kind=dp), intent(out), allocatable :: folded(:, :, :, :)
 
-    real(kind=dp)                              :: f_re(mx, my, mz)
-    real(kind=dp)                              :: f_im(mx, my, mz)
+    real(kind=dp), allocatable                 :: f_re(:, :, :)
+    real(kind=dp), allocatable                 :: f_im(:, :, :)
     real(kind=dp), allocatable                 :: folded_re(:, :, :, :)
     real(kind=dp), allocatable                 :: folded_im(:, :, :, :)
+    integer                                    :: mx, my, mz
+
+    mx = size(ax%mesh)
+    my = size(ay%mesh)
+    mz = size(az%mesh)
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
       allocate (folded(mx, my, mz, 2))
-      folded = 0.0_dp
     else
       return ! early return if no folding is needed
     end if
@@ -278,23 +255,17 @@ contains
     f_im = AIMAG(f)
 
     ! ... and perform the folding for each part individually
-    call fold_form_factor_reverse_real(f_re, folded_re, neutron, proton,   &
-    &                          meshx, meshy, meshz, mx, my, mz, dx,        &
-    &                          reduX, reduY, reduZ, sx, sy, sz,            &
-    &                          exact_interpolation)
-    call fold_form_factor_reverse_real(f_im, folded_im, neutron, proton,   &
-    &                          meshx, meshy, meshz, mx, my, mz, dx,        &
-    &                          reduX, reduY, reduZ, sx, sy, sz,            &
-    &                          exact_interpolation)
+    call fold_form_factor_reverse_real(f_re, folded_re, neutron, proton, &
+    &                          ax, ay, az, exact_interpolation)
+    call fold_form_factor_reverse_real(f_im, folded_im, neutron, proton, &
+    &                          ax, ay, az, exact_interpolation)
 
     ! recombine complex numbers
     folded = CMPLX(folded_re, folded_im, dp)
 
   end subroutine fold_form_factor_reverse_complex
-
-  function fold_gaussian_terms(f, expansion, meshx, meshy, meshz,        &
-  &                            mx, my, mz, dx, reduX, reduY, reduZ,      &
-  &                            sx, sy, sz, exact_interpolation) result(folded)
+  function fold_gaussian_terms(f, expansion, ax, ay, az,             &
+  &                            exact_interpolation) result(folded)
     !-----------------------------------------------------------------------------
     ! Fold a function f with a Gaussian expansion: every Gaussian term is
     ! separable, so its three axis folds are single DGEMM calls and the
@@ -303,28 +274,21 @@ contains
     ! Input:
     !   f         : the function to be folded, defined on a (mx,my,mz) mesh
     !   expansion : the Gaussian expansion of the form factor
-    !   meshx/y/z : coordinates of the mesh points in every direction
-    !   mx/my/mz  : the number of mesh points along the X/Y/Z direction
-    !   dx        : mesh spacing [fm]
-    !   reduX/Y/Z : mesh reduction factors; the reflection sign handed to the
-    !               1D matrix builders is s*redu for each axis
-    !   sx/sy/sz  : the symmetry sign for folding along the X/Y/Z direction
+    !   ax/ay/az  : the three mesh axes (mesh_axis type: coordinates, spacing,
+    !               reduction factor and reflection sign per axis)
     !   exact_interpolation : build the 1D matrices with gamma_1D instead of
     !             gauss_1D (never normalized); optional, default .true.
     !
     ! Output:
     !   folded : the folded function, defined on a (mx,my,mz) mesh
     !-----------------------------------------------------------------------------
-    real(kind=dp), intent(in)           :: f(mx, my, mz)
+    real(kind=dp), intent(in)           :: f(:, :, :)
     type(gaussian_expansion), intent(in):: expansion
-    real(kind=dp), intent(in)           :: meshx(mx), meshy(my), meshz(mz)
-    integer, intent(in)                 :: mx, my, mz
-    real(kind=dp), intent(in)           :: dx
-    integer, intent(in)                 :: reduX, reduY, reduZ
-    integer, intent(in)                 :: sx, sy, sz
+    type(mesh_axis), intent(in)         :: ax, ay, az
     logical, intent(in), optional       :: exact_interpolation
     logical                             :: exact_int
-    real(kind=dp)                       :: folded(mx, my, mz)
+    real(kind=dp)                       :: folded(size(ax%mesh), size(ay%mesh), size(az%mesh))
+    integer                             :: mx, my, mz
 
     real(kind=dp), allocatable :: Gx(:, :), Gy(:, :), Gz(:, :)
     ! Fp    : f packed as (mx, my*mz), column (k-1)*my+j holds f(:,j,k)
@@ -335,6 +299,10 @@ contains
     real(kind=dp), allocatable :: Fp(:, :), Xp(:, :), Yp(:, :), Yf(:, :), Zp(:, :), acc(:, :)
     real(kind=dp) :: weight, beta
     integer :: iterm, i, j, k
+
+    mx = size(ax%mesh)
+    my = size(ay%mesh)
+    mz = size(az%mesh)
 
     allocate (Gx(mx, mx), Gy(my, my), Gz(mz, mz))
     allocate (Fp(mx, my*mz), Xp(mx, my*mz))
@@ -357,20 +325,20 @@ contains
     do iterm = 1, size(expansion%term)
       weight = expansion%term(iterm)%weight
       if (exact_int) then
-        call gamma_1D(Gx, meshx, mx, dx, expansion%term(iterm)%range, sx*reduX)
-        call gamma_1D(Gy, meshy, my, dx, expansion%term(iterm)%range, sy*reduY)
-        call gamma_1D(Gz, meshz, mz, dx, expansion%term(iterm)%range, sz*reduZ)
+        call gamma_1D(Gx, ax%mesh, mx, ax%dx, expansion%term(iterm)%range, ax%s*ax%redu)
+        call gamma_1D(Gy, ay%mesh, my, ay%dx, expansion%term(iterm)%range, ay%s*ay%redu)
+        call gamma_1D(Gz, az%mesh, mz, az%dx, expansion%term(iterm)%range, az%s*az%redu)
       else
-        call gauss_1D(Gx, meshx, mx, dx, expansion%term(iterm)%range, sx*reduX, &
+        call gauss_1D(Gx, ax%mesh, mx, ax%dx, expansion%term(iterm)%range, ax%s*ax%redu, &
         &             expansion%normalized)
-        call gauss_1D(Gy, meshy, my, dx, expansion%term(iterm)%range, sy*reduY, &
+        call gauss_1D(Gy, ay%mesh, my, ay%dx, expansion%term(iterm)%range, ay%s*ay%redu, &
         &             expansion%normalized)
-        call gauss_1D(Gz, meshz, mz, dx, expansion%term(iterm)%range, sz*reduZ, &
+        call gauss_1D(Gz, az%mesh, mz, az%dx, expansion%term(iterm)%range, az%s*az%redu, &
         &             expansion%normalized)
       end if
 
       ! Fold along X
-      call dgemm('N', 'N', mx, my*mz, mx, weight*dx, Gx, mx, Fp, mx, 0.0_dp, Xp, mx)
+      call dgemm('N', 'N', mx, my*mz, mx, weight*ax%dx, Gx, mx, Fp, mx, 0.0_dp, Xp, mx)
 
       ! Repack (mx,my*mz) -> (my,mx*mz) for the Y fold
       do k = 1, mz
@@ -380,7 +348,7 @@ contains
       end do
 
       ! Fold along Y
-      call dgemm('N', 'N', my, mx*mz, my, dx, Gy, my, Yp, my, 0.0_dp, Yf, my)
+      call dgemm('N', 'N', my, mx*mz, my, ay%dx, Gy, my, Yp, my, 0.0_dp, Yf, my)
 
       ! Repack (my,mx*mz) -> (mz,mx*my) for the Z fold
       do j = 1, my
@@ -390,7 +358,7 @@ contains
       end do
 
       ! Fold along Z and accumulate the contribution of this term
-      call dgemm('N', 'N', mz, mx*my, mz, dx, Gz, mz, Zp, mz, beta, acc, mz)
+      call dgemm('N', 'N', mz, mx*my, mz, az%dx, Gz, mz, Zp, mz, beta, acc, mz)
       beta = 1.0_dp
     end do
 
@@ -402,8 +370,6 @@ contains
         end do
       end do
     end do
-
-    deallocate (Gx, Gy, Gz, Fp, Xp, Yp, Yf, Zp, acc)
 
   end function fold_gaussian_terms
 

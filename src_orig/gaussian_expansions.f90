@@ -42,10 +42,12 @@ module gaussian_expansions
   use compilation, only: dp
 
   implicit none
+  private
 
-  public :: gaussian_term, gaussian_expansion
+  public :: gaussian_term, gaussian_expansion, mesh_axis
   public :: single_gaussian_terms, gaussian_difference_terms
   public :: gauss_laguerre, laguerre_terms, expansion_q_error
+  public :: append_terms, n_laguerre_max, qexp_max
 
   !------------------------------------------------------------------------------
   ! Gaussian expansion of a form factor: the kernel data handed to the folding
@@ -78,6 +80,19 @@ module gaussian_expansions
       real(kind=dp), intent(in) :: q
     end function formfactor_q
   end interface
+
+  !------------------------------------------------------------------------------
+  ! Description of one mesh axis, handed to the folding routines: coordinates
+  ! and spacing, plus the reduction factor and reflection sign of the density
+  ! block. The reflection sign handed to the 1D matrix builders is s*redu
+  ! (see folding.f90); full axes have redu = 0.
+  !------------------------------------------------------------------------------
+  type :: mesh_axis
+    real(kind=dp), allocatable :: mesh(:) ! coordinates of the mesh points [fm]
+    real(kind=dp) :: dx                   ! mesh spacing [fm]
+    integer       :: redu                 ! mesh reduction factor (0 on full axes)
+    integer       :: s                    ! reflection sign of the density block
+  end type mesh_axis
 
 contains
 
@@ -150,20 +165,30 @@ contains
 
   subroutine laguerre_eval(n, alpha, z, p1, p2, p3, pp)
     ! L_n^(alpha)(z) (p1), L_{n-1}^(alpha)(z) (p2), L_{n-2}^(alpha)(z) (p3)
-    ! and its derivative pp = dL_n^(alpha)/dz.
+    ! and its derivative pp = dL_n^(alpha)/dz, all from one pass of the
+    ! three-term recurrence; pp from its differentiated form, so no division
+    ! by z (which is 0 at the first call from gauss_laguerre).
     integer, intent(in)       :: n
     real(kind=dp), intent(in) :: alpha, z
     real(kind=dp), intent(out):: p1, p2, p3, pp
+    real(kind=dp) :: d1, d2, d3
     integer :: j
 
     p1 = 1.0_dp
     p2 = 0.0_dp
+    p3 = 0.0_dp
+    d1 = 0.0_dp
+    d2 = 0.0_dp
+    d3 = 0.0_dp
     do j = 1, n
       p3 = p2
+      d3 = d2
       p2 = p1
+      d2 = d1
       p1 = ((2.0_dp*j - 1.0_dp + alpha - z)*p2 - (j - 1.0_dp + alpha)*p3)/j
+      d1 = (-p2 + (2.0_dp*j - 1.0_dp + alpha - z)*d2 - (j - 1.0_dp + alpha)*d3)/j
     end do
-    pp = (n*p1 - (n + alpha)*p2)/z
+    pp = d1
   end subroutine laguerre_eval
 
   subroutine laguerre_bisect(n, alpha, a0, b0, root)
