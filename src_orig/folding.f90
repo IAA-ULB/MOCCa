@@ -37,7 +37,7 @@ module folding
   !  - Reflection symmetry: the 1D folding matrix of a term is built with the
   !    reflection sign p = s*redu (s = sx/sy/sz of the density block, redu the
   !    mesh reduction factor), exactly as in the 1D matrix builders of
-  !    nucleons_form_factors. Sign handling of the form factor itself (e.g. the
+  !    nucleon_charge_form_factors. Sign handling of the form factor itself (e.g. the
   !    subtracted Gaussian of the two-Gaussian neutron parameterization) lives
   !    in the sign of the term weights, not in the data structures.
   !  - exact_interpolation (optional, default .true.): build the 1D matrices
@@ -54,7 +54,7 @@ module folding
   !==============================================================================
   use compilation, only: dp
   use gaussian_expansions, only: gaussian_expansion
-  use nucleons_form_factors, only: gauss_1D, gamma_1D
+  use nucleon_charge_form_factors, only: gauss_1D, gamma_1D
 
   implicit none(type, external)
 

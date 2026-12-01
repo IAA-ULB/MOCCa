@@ -29,13 +29,13 @@ module gaussian_expansions
   !
   !     G(q) = sum_i weight_i exp[-(q range_i / 2)^2]   (q in fm^-1),
   !
-  ! whose 1D transverse marginals are normalized Gaussians of width range_i.
+  ! whose 1D folding kernels are normalized Gaussians of width range_i.
   ! Expansions are built by deterministic Gauss-Laguerre quadrature in q-space,
   ! so that folding a sum of Gaussians is a sum of separable terms (see
   ! folding.f90); only the truncation of the expansion is new error.
   !
   ! The form-factor-specific expansions (dipole, Galster, ...) are implemented
-  ! in nucleons_form_factors.f90, on top of the tools provided here.
+  ! in nucleon_charge_form_factors.f90, on top of the tools provided here.
   !
   ! All distances are in fm; all momenta in fm^-1.
   !==============================================================================
@@ -54,7 +54,7 @@ module gaussian_expansions
   !------------------------------------------------------------------------------
   type :: gaussian_term
     real(kind=dp) :: weight ! coefficient of this Gaussian in the expansion
-    real(kind=dp) :: range  ! width r0 [fm] of the 1D marginal exp[-(r/r0)^2]/(r0 sqrt(pi))
+    real(kind=dp) :: range  ! width r0 [fm] of the 1D kernel exp[-(r/r0)^2]/(r0 sqrt(pi))
   end type gaussian_term
 
   type :: gaussian_expansion
@@ -204,7 +204,7 @@ contains
     !       * int_0^infty t^alpha exp(-t) exp(-q^2 t/scale) dt
     !       ~= sum_i weight_i exp(-alpha_i q^2)
     !
-    ! as a list of Gaussian terms with alpha_i = t_i/scale, i.e. 1D marginal
+    ! as a list of Gaussian terms with alpha_i = t_i/scale, i.e. 1D kernel
     ! width r0_i = 2 sqrt(alpha_i).
     !-----------------------------------------------------------------------------
     integer, intent(in)       :: n

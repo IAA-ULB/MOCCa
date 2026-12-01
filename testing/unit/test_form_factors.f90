@@ -1,6 +1,6 @@
 !===============================================================================
-! Unit tests for the form_factors module (nucleons_form_factors.f90) and
-! the folding in folding.f90, in the Gaussian-expansion interface of item 035
+! Unit tests for the nucleon charge form factors and folding modules,
+! in the Gaussian-expansion interface of item 035
 ! (kernels and mesh data as dummy arguments; no module-level state).
 !
 ! Tests:
@@ -19,15 +19,15 @@
 !      (out of scope of item 035) and are covered by tests 1/3/4/5 only.
 !
 ! Compile (standalone, with geninfo stub):
-!   gfortran -cpp -ffree-line-length-none geninfo_stub.f90 nucleons_form_factors.f90 test_form_factors.f90 -o test_ff
+!   gfortran -cpp -ffree-line-length-none geninfo_stub.f90 nucleon_charge_form_factors.f90 test_form_factors.f90 -o test_ff
 !===============================================================================
 program test_form_factors
   use compilation, only: dp
   use gaussian_expansions, only: gaussian_expansion, single_gaussian_terms, &
                                  gaussian_difference_terms
-  use nucleons_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
-                                   gauss_1D, dipole_1D, galster_1D, fw_1D, &
-                                   dipole_gauss_terms, galster_gauss_terms
+  use nucleon_charge_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
+                                         gauss_1D, dipole_1D, galster_1D, fw_1D, &
+                                         dipole_gauss_terms, galster_gauss_terms
   use folding, only: fold_form_factor, fold_form_factor_reverse
 
   implicit none
@@ -95,7 +95,7 @@ program test_form_factors
   print '(A)', ' TEST 2: Galster neutron charge radius'
   print '(A)', '============================================================'
 
-  ! <r^2>_n = 3 * int x^2 K(x) dx  (1D transverse marginal relation)
+  ! <r^2>_n = 3 * int x^2 K(x) dx  (second moment of the 1D folding kernel)
   r2 = 0.0_dp
   do i = 1, m
     x = mesh(i)

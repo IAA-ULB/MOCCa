@@ -21,12 +21,12 @@
 !    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 !
 !===============================================================================
-module nucleons_form_factors
+module nucleon_charge_form_factors
   !==============================================================================
   ! Charge form factors of the nucleons used for folding in folding.f90, built
   ! on the Gaussian-expansion infrastructure of gaussian_expansions.f90.
   !
-  ! Every kernel returned here is the 1D transverse marginal of the 3D
+  ! Every kernel returned here is the 1D reduction of the 3D
   ! position-space density rho(r):
   !
   !     K(x) = int dy dz rho( sqrt(x^2 + y^2 + z^2) )
@@ -85,7 +85,7 @@ module nucleons_form_factors
   real(kind=dp), parameter :: gal_c = -gal_alpha*gal_beta**2/(gal_beta - gal_alpha)**2
   real(kind=dp), parameter :: gal_e = gal_beta**3/(gal_beta - gal_alpha)
 
-  ! Prefactors of the three terms of the marginal kernel
+  ! Prefactors of the three terms of the Galster kernel
   real(kind=dp), parameter :: gal_t1 = (A_g/B_g)*gal_c/(2.0_dp*gal_ma)
   real(kind=dp), parameter :: gal_t2 = (A_g/B_g)*gal_c/(2.0_dp*gal_mb)
   real(kind=dp), parameter :: gal_t3 = (A_g/B_g)*gal_e/(4.0_dp*gal_mb**3)
@@ -242,7 +242,7 @@ contains
   !==============================================================================
   pure function dipole(r1, r2) result(D)
     !-----------------------------------------------------------------------------
-    ! Transverse marginal of rho_D(r) = m^3/(8 pi) exp(-m r):
+    ! 1D folding kernel of rho_D(r) = m^3/(8 pi) exp(-m r):
     !
     !     K_D(x) = m/4 * (1 + m|x|) * exp(-m|x|),     int dx K_D = 1
     !-----------------------------------------------------------------------------
@@ -256,7 +256,7 @@ contains
   !==============================================================================
   pure function galster(r1, r2) result(G)
     !-----------------------------------------------------------------------------
-    ! Transverse marginal of the generalized Galster neutron density:
+    ! 1D folding kernel of the generalized Galster neutron density:
     !
     !   K_n(x) = (A/B) [ C/(2 m_a) e^{-m_a|x|} - C/(2 m_b) e^{-m_b|x|}
     !                  + E/(4 m_b^3) (1 + m_b|x|) e^{-m_b|x|} ]
@@ -275,7 +275,7 @@ contains
   !==============================================================================
   pure function fw(r1, r2, nucleon) result(K)
     !-----------------------------------------------------------------------------
-    ! Transverse marginal of the Friedrich-Walcher density for nucleon =
+    ! 1D folding kernel of the Friedrich-Walcher density for nucleon =
     ! fw_proton or fw_neutron. Returns 0 for any other value.
     !
     !   K(x) = sum_{i=1,2} a_i0 k_i/4 (1 + k_i|x|) e^{-k_i|x|}
@@ -509,4 +509,4 @@ contains
 #endif
   end subroutine gamma_1D
 
-end module nucleons_form_factors
+end module nucleon_charge_form_factors

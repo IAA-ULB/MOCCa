@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #-------------------------------------------------------------------------------
 # Unit tests of the folding module (item 035): Gaussian-expansion folding.
-# Compiles compilation.f90, nucleons_form_factors.f90, folding.f90 and the
+# Compiles compilation.f90, nucleon_charge_form_factors.f90, folding.f90 and the
 # driver on the fly with gfortran; no MOCCa executable and no Hephaestos
 # processing involved. Success conditions are defined in the Fortran driver
 # (exit status 0 = all tests passed).
@@ -30,7 +30,7 @@ echo "Compiling the folding unit tests"
 gfortran -cpp -O2 -o folding_unit_tests.x \
   ${SRC}/compilation.f90 \
   ${SRC}/gaussian_expansions.f90 \
-  ${SRC}/nucleons_form_factors.f90 \
+  ${SRC}/nucleon_charge_form_factors.f90 \
   ${SRC}/folding.f90 \
   ${DRIVER}/folding_unit_tests.f90 \
   -llapack -lblas

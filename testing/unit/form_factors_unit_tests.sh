@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #-------------------------------------------------------------------------------
-# Unit tests for the form_factors and folding modules.
+# Unit tests for the nucleon charge form factors and folding modules.
 #
 # Unlike a stub-based approach, this uses the REAL geninfo module:
 # Hephaestos preprocesses src_orig/geninfo.f90 (and folding.f90,
-# nucleons_form_factors.f90) with the chosen config, then we compile
+# nucleon_charge_form_factors.f90) with the chosen config, then we compile
 # the preprocessed sources + the test into one binary.
 #
 # Usage:
@@ -27,7 +27,7 @@ mkdir -p "$TMP/src"
 
 # --- Preprocess the needed source files with Hephaestos (real geninfo) ---
 cd "$ROOT"
-for f in compilation.f90 geninfo.f90 gaussian_expansions.f90 nucleons_form_factors.f90 folding.f90; do
+for f in compilation.f90 geninfo.f90 gaussian_expansions.f90 nucleon_charge_form_factors.f90 folding.f90; do
     python3 Hephaestos.py "$CONFIG" mf 0 "$TMP/src" "$SRC_ORIG/$f" > /dev/null
 done
 
@@ -36,7 +36,7 @@ cd "$TMP"
 gfortran -cpp -c -ffree-line-length-none src/compilation.f90            -o compilation.o -J.
 gfortran -cpp -c -ffree-line-length-none src/geninfo.f90               -o geninfo.o -J. -I.
 gfortran -cpp -c -ffree-line-length-none src/gaussian_expansions.f90   -o ge.o -J. -I.
-gfortran -cpp -c -ffree-line-length-none src/nucleons_form_factors.f90 -o ff.o      -J. -I.
+gfortran -cpp -c -ffree-line-length-none src/nucleon_charge_form_factors.f90 -o ff.o      -J. -I.
 gfortran -cpp -c -ffree-line-length-none src/folding.f90                -o folding.o -J. -I.
 gfortran -cpp -ffree-line-length-none \
     "$SCRIPT_DIR/test_form_factors.f90" folding.o ff.o ge.o geninfo.o \

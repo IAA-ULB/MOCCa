@@ -25,7 +25,7 @@ module folding_testing
   !------------------------------------------------------------------------------
   ! Unit tests of the folding module (item 035), in the style of run_FAM_tests.
   ! Compiled on the fly by testing/unit/folding_unit_tests.sh together with
-  ! compilation.f90, gaussian_expansions.f90, nucleons_form_factors.f90 and
+  ! compilation.f90, gaussian_expansions.f90, nucleon_charge_form_factors.f90 and
   ! folding.f90; no MOCCa executable and no Hephaestos processing involved.
   !
   ! All tests use a half-wedge mesh x_i = (i-1/2)*dx (redu = 1) unless stated
@@ -34,7 +34,7 @@ module folding_testing
   !------------------------------------------------------------------------------
   use compilation, only: dp
   use gaussian_expansions
-  use nucleons_form_factors
+  use nucleon_charge_form_factors
   use folding
 
   implicit none(type, external)
