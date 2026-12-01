@@ -145,22 +145,14 @@ $PARAMDECL
     !---------------------------------------------------------------------------
     character(len=20) :: nucleon_form_factor = 'gaussian'
     !---------------------------------------------------------------------------
-    ! Deprecated integer switch of the old .param files (0 = gaussian,
-    ! 1 = galster, 2 = fw). Not a documented keyword: the reader remaps it
-    ! onto the string above with a deprecation notice.
-    !---------------------------------------------------------------------------
-    integer :: nucleon_form_factor_old = -1
-    !---------------------------------------------------------------------------
     ! Deprecated keyword, retained for backwards compatibility of older .param
     ! files: when .false., the legacy non-exact gauss_1D folding route is used
     ! instead of the (default) exact gamma_1D interpolation.
     logical :: exact_coulomb_folding = .true.
     !---------------------------------------------------------------------------
-    ! Deprecated keyword; no longer supported (the harmonic-oscillator COM
-    ! correction is not implemented by the Gaussian-expansion folding). Only
-    ! present so that old .param files with hocomform=.false. still read;
-    ! hocomform=.true. aborts the run.
-    logical :: hocomform_old = .false.
+    ! Retired keyword; only present so that old .param files with
+    ! hocomform=.false. still read. hocomform=.true. aborts the run.
+    logical :: hocomform = .false.
     !---------------------------------------------------------------------------
     ! The internal selection and the Gaussian expansions of the form factors
     ! live in nucleon_charge_form_factors (nucleon_ff_id, folding_exact_
@@ -217,10 +209,10 @@ contains
     !---------------------------------------------------------------------------
     use nucleon_charge_form_factors, only: nucleon_ff_expansions
 
-    character(len=20) :: name, func_file, toopen, toread
+    character(len=20) :: name, func_file, toopen
     character(len=*), intent(in) :: name_param, func_name
     integer           :: io
-    logical           :: exists, dep_file
+    logical           :: exists
 #if(USE_MPI>0)
     integer                             :: mpi_err
 #endif
@@ -228,8 +220,8 @@ contains
     ! predefined options
     namelist /skf/ name, func_file, hbm, e2, COM1body, COM2body, coultreatment,&
     &              protonsize, nucleonsize_selfconsistent, neutronsize,        &
-    &              exact_coulomb_folding, nucleon_form_factor,                 &
-    &              nucleon_form_factor_old, hocomform_old, rotcorr, rotcorrb, rotcorrc,&
+    &              exact_coulomb_folding, nucleon_form_factor, hocomform,      &
+    &              rotcorr, rotcorrb, rotcorrc,&
     &              coulorder,Estabp, Estabn, neutroncoulomberror, cutneutron,  &
     &              cutproton, CutType,  rotcorr_cut, rotcutwindow, rotcutmu,   &
     &              vibcorr, vibcorrb, vibcorrl, vibcorrd, eps, pairingmu,      &
@@ -268,18 +260,7 @@ contains
         endif
       endif  
           
-      !---------------------------------------------------------------------------
-      ! Deprecation screen: the .param file may still use the retired integer
-      ! nucleon_form_factor switch or hocomform. Those cannot be read into
-      ! the character keyword, so when present the file is copied with the
-      ! deprecated keywords renamed onto their _old placeholders, which the
-      ! namelist below declares as well; a deprecation notice is printed.
-      !---------------------------------------------------------------------------
-      toread = toopen
-      dep_file = .false.
-      call screen_deprecated_ff(toopen, toread, dep_file)
-
-      open(unit=12, file=toread,iostat=io)
+      open(unit=12, file=toopen,iostat=io)
 
       if (io.ne.0) then
         call stp("Problem opening the parameterization file!")
@@ -311,12 +292,7 @@ contains
           call resetparameterization()
         endif
       enddo
-      if (dep_file) then
-        ! remove the rewritten temporary copy, never the original file
-        close(12, status='delete', iostat=io)
-      else
-        close(12)
-      endif
+      close(12)
       !-------------------------------------------------------------------------
       ! Some sanity checks
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -375,31 +351,7 @@ $CHECKPARAMS
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! e) deprecated form-factor keywords and resolution of the selection
-      if (nucleon_form_factor_old >= 0) then
-        print *, 'DEPRECATION WARNING: integer nucleon_form_factor = ', &
-        &        nucleon_form_factor_old, ' in ', adjustl(toopen)
-        print *, '  Use the string keyword instead:                          '
-        print *, '    nucleon_form_factor = ''gaussian'' / ''galster'' / ''dipole'''
-        if (adjustl(to_upper(nucleon_form_factor)) .eq. 'GAUSSIAN') then
-          ! the string keyword was not set explicitly: remap the integer
-          select case (nucleon_form_factor_old)
-          case (0)
-            nucleon_form_factor = 'gaussian'
-          case (1)
-            nucleon_form_factor = 'galster'
-          case (2)
-            nucleon_form_factor = 'fw'
-          case default
-            print *, '============================================================='
-            print *, ' Unknown integer nucleon_form_factor = ', &
-            &        nucleon_form_factor_old
-            print *, '============================================================='
-            call stp('')
-          end select
-        end if
-      end if
-
-      if (hocomform_old) then
+      if (hocomform) then
         print *, '============================================================='
         print *, ' hocomform is no longer supported: the harmonic-oscillator   '
         print *, ' COM correction is not implemented by the folding routines.  '
@@ -467,7 +419,7 @@ $CHECKPARAMS
     call MPI_BCAST(coulorder          , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(protonsize         , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(neutronsize        , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(hocomform_old      , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform         , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(exact_coulomb_folding, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nucleon_ff_id, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     
@@ -487,7 +439,7 @@ $CHECKPARAMS
     call MPI_BCAST(vibcorrl     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(vibcorrd     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 
-    call MPI_BCAST(hocomform_old, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform   , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(rotcorr_cut  , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nucleonsize_selfconsistent, 1, MPI_LOGICAL, 0, &
     &                                                MPI_COMM_WORLD, mpi_err)
@@ -525,174 +477,9 @@ $BCASTPARAMS
     !    by the callers.
     call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
     &                          ff_proton, ff_neutron)
-   
+
   end subroutine readparameterization
 
-  subroutine screen_deprecated_ff(filename, toread, rewritten)
-    !---------------------------------------------------------------------------
-    ! Screen a .param file for deprecated form-factor keywords that cannot be
-    ! read by the current namelist:
-    !   - an integer value for nucleon_form_factor (the keyword is now a
-    !     string; gfortran rejects the integer literal for a character member)
-    !   - hocomform (retired keyword, renamed onto the hocomform_old
-    !     placeholder so that old files keep reading)
-    ! If any of these are found, a rewritten copy "<file>.ffdep" is produced
-    ! in which the offending keyword names are renamed; the caller reads that
-    ! copy instead of the original file (and deletes it afterwards).
-    !---------------------------------------------------------------------------
-    character(len=*), intent(in)  :: filename
-    character(len=*), intent(out) :: toread
-    logical, intent(out)          :: rewritten
-
-    character(len=2048) :: line
-    integer             :: io, iin, iout
-    logical             :: nff_num, hocom
-
-    toread     = filename
-    rewritten  = .false.
-    nff_num    = .false.
-    hocom      = .false.
-
-    open(newunit=iin, file=filename, status='old', action='read', iostat=io)
-    if (io .ne. 0) return
-
-    ! First pass: does the file use any of the deprecated keywords?
-    do
-      read(iin, '(A)', iostat=io) line
-      if (io .ne. 0) exit
-      if (.not. nff_num) nff_num = nff_numeric_value(line)
-      if (.not. hocom)   hocom   = keyword_assigned(line, 'HOCOMFORM')
-    end do
-    rewind(iin)
-
-    if (.not. nff_num .and. .not. hocom) then
-      close(iin)
-      return
-    end if
-
-    ! Second pass: copy the file, renaming the deprecated keywords.
-    open(newunit=iout, file=trim(filename)//'.ffdep', status='replace', &
-    &    action='write', iostat=io)
-    if (io .ne. 0) then
-      close(iin)
-      call stp('Cannot create the deprecation copy of the .param file.')
-    end if
-
-    do
-      read(iin, '(A)', iostat=io) line
-      if (io .ne. 0) exit
-      if (nff_num .and. nff_numeric_value(line)) then
-        call rename_keyword(line, 'NUCLEON_FORM_FACTOR')
-      end if
-      if (hocom .and. keyword_assigned(line, 'HOCOMFORM')) then
-        call rename_keyword(line, 'HOCOMFORM')
-      end if
-      write(iout, '(A)') trim(line)
-    end do
-
-    close(iin)
-    close(iout)
-
-    rewritten = .true.
-    toread    = trim(filename)//'.ffdep'
-
-    print *, 'DEPRECATION WARNING in ', adjustl(filename), ':'
-    if (nff_num) then
-      print *, ' - integer nucleon_form_factor switch found; use the string  '
-      print *, '   keyword nucleon_form_factor = ''gaussian''/''galster''/''dipole'''
-    end if
-    if (hocom) then
-      print *, ' - hocomform found; it is no longer supported and is ignored '
-      print *, '   (the run aborts if it was set to .true.).                  '
-    end if
-
-  end subroutine screen_deprecated_ff
-
-  function nff_numeric_value(line) result(is_num)
-    !---------------------------------------------------------------------------
-    ! True when the line assigns an unquoted, numeric value to the
-    ! nucleon_form_factor keyword (case-insensitive comparison).
-    !---------------------------------------------------------------------------
-    character(len=*), intent(in) :: line
-    logical :: is_num
-    character(len=len(line)) :: upper
-    integer :: p, q
-
-    is_num = .false.
-    upper  = to_upper(line)
-    p = index(upper, 'NUCLEON_FORM_FACTOR')
-    if (p .eq. 0) return
-    q = p + len('NUCLEON_FORM_FACTOR')
-    if (q .le. len(line)) then
-      if (upper(q:q) .eq. '_') return   ! a longer name, e.g. ..._OLD
-    end if
-    q = value_position(upper, q)
-    if (q .eq. 0) return
-    ! quoted values are strings, not the deprecated integer
-    if (upper(q:q) .eq. '''' .or. upper(q:q) .eq. '"') return
-    is_num = scan(upper(q:q), '+-.0123456789') .gt. 0
-  end function nff_numeric_value
-
-  function keyword_assigned(line, keyword) result(found)
-    !---------------------------------------------------------------------------
-    ! True when the (uppercased comparison of the) line contains
-    ! "<keyword> =".
-    !---------------------------------------------------------------------------
-    character(len=*), intent(in) :: line, keyword
-    logical :: found
-    character(len=len(line)) :: upper
-    integer :: p, q
-
-    found = .false.
-    upper = to_upper(line)
-    p = index(upper, trim(keyword))
-    if (p .eq. 0) return
-    q = p + len_trim(keyword)
-    q = value_position(upper, q)
-    found = (q .ne. 0)
-  end function keyword_assigned
-
-  function value_position(upper, from) result(pos)
-    !---------------------------------------------------------------------------
-    ! Position of the first non-blank character following the '=' that comes
-    ! after position "from"; 0 when the '=' is missing or the line runs out.
-    !---------------------------------------------------------------------------
-    character(len=*), intent(in) :: upper
-    integer, intent(in)          :: from
-    integer :: pos, q
-
-    pos = 0
-    q = from
-    do while (q .le. len(upper) .and. upper(q:q) .eq. ' ')
-      q = q + 1
-    end do
-    if (q .gt. len(upper)) return
-    if (upper(q:q) .ne. '=') return
-    q = q + 1
-    do while (q .le. len(upper) .and. &
-    &         (upper(q:q) .eq. ' ' .or. upper(q:q) .eq. achar(9)))
-      q = q + 1
-    end do
-    if (q .gt. len(upper)) return
-    pos = q
-  end function value_position
-
-  subroutine rename_keyword(line, keyword)
-    !---------------------------------------------------------------------------
-    ! Rename the first occurrence of <keyword> in the line to
-    ! <keyword>//'_OLD' (the value is untouched).
-    !---------------------------------------------------------------------------
-    character(len=*), intent(inout) :: line
-    character(len=*), intent(in)    :: keyword
-    character(len=len(line))        :: rest
-    integer :: p
-
-    p = index(to_upper(line), trim(keyword))
-    if (p .eq. 0) return
-    rest = line(p + len_trim(keyword):)
-    line = line(:p-1)//trim(keyword)//'_OLD'//rest
-  end subroutine rename_keyword
-    
   subroutine resetparameterization()
     !---------------------------------------------------------------------------
     ! Reset all values that can be read from a .param file to defaults.
@@ -710,11 +497,10 @@ $BCASTPARAMS
     neutroncoulomberror = .false.
     protonsize = 0.0d0 ; neutronsize= 0.0d0 
     nucleonsize_selfconsistent = .true.
-    hocomform_old = .false.
+    hocomform  = .false.
     exact_coulomb_folding = .true.
     folding_exact_interpolation = .true.
     nucleon_form_factor = 'gaussian'
-    nucleon_form_factor_old = -1
     nucleon_ff_id = FF_GAUSSIAN
     if (allocated(ff_proton%term))  deallocate(ff_proton%term)
     if (allocated(ff_neutron%term)) deallocate(ff_neutron%term)

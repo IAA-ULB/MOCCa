@@ -56,11 +56,9 @@ conventions, kept for reproducibility of older results:
 
 ### Deprecated keywords
 
-- The **integer** form of the switch (`nucleon_form_factor = 0`, `1` or
-  `2`) still reads, is remapped onto `gaussian` / `galster` / `fw` with a
-  deprecation notice, and will be retired. There is no Gaussian
-  expansion for the Friedrich-Walcher (`2` / `'fw'`) form factor: runs
-  abort with a message.
+- The old **integer** form of the switch (`nucleon_form_factor = 0`, `1`
+  or `2`) is no longer read: .param files using it fail with a namelist
+  error pointing at the offending block. Use the string keyword.
 - `exact_coulomb_folding = .false.` selects the legacy, non-exact
   `gauss_1D` folding route instead of the (default) exact interpolation;
   deprecated, kept to reproduce older results.
