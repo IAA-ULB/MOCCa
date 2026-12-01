@@ -107,7 +107,9 @@ subroutine construct_charge_density(R, sx, sy, sz)
     !       -> this includes a transfer from 1D to 3D
     !---------------------------------------------------------------------------
     use timing, only: start_timer, stop_timer, T_chargedensity
-    use Folding, only: fold_form_factor
+    use gaussian_expansions, only: mesh_axis
+    use folding, only: fold_form_factor
+    use nucleon_charge_form_factors, only: ff_proton, ff_neutron, folding_exact_interpolation
 
 #if(PASTA==1)
     4 format ('--------------------------------------------------------------------')
@@ -119,6 +121,7 @@ subroutine construct_charge_density(R, sx, sy, sz)
     type(DensityVector),intent(inout) :: R
     integer, intent(in)        :: sx, sy, sz
     integer                    :: i,j,k, it
+    type(mesh_axis)            :: ax, ay, az
 #if(PASTA==1)
     real(KIND=dp)              :: rho_el, volume
 #endif
@@ -146,7 +149,9 @@ $COULOMB_REAL       real(KIND=dp), allocatable    :: folded(:,:,:)
     enddo
     !---------------------------------------------------------------------------
     ! Perform the actual folding with form factors
-    call fold_form_factor(temp, folded, nx,ny,nz, sx, sy, sz)
+    call fold_mesh_axes(sx, sy, sz, ax, ay, az)
+    call fold_form_factor(temp, folded, ff_neutron, ff_proton, ax, ay, az, &
+    &                     folding_exact_interpolation)
     if( .not. allocated(folded)) then
       ! if no folding is applied, just use the proton density 
       R%chargedensity = temp(:,:,:,2)

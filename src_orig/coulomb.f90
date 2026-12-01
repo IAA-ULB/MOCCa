@@ -45,7 +45,7 @@ module Coulombmod
  !   (2) => Only direct
  !==============================================================================
 
- use geninfo,          only: nx, ny, nz, dx, dp, stp
+ use geninfo,          only: nx, ny, nz, dx, dp, stp, fold_mesh_axes
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
  use timing,           only: start_timer, stop_timer, T_coulomb
@@ -411,10 +411,13 @@ $REDUZ  coul_offset_z = 0
     !        exchange) in line with the Coulomb potentials
     !---------------------------------------------------------------------------
     use folding, only: fold_form_factor_reverse
+    use gaussian_expansions, only: mesh_axis
+    use nucleon_charge_form_factors, only: ff_proton, ff_neutron, folding_exact_interpolation
 
     type(PotentialVector), intent(inout) :: F
     integer, intent(in)       :: sx, sy, sz
     integer :: ix,ex,iy,ey,iz,ez
+    type(mesh_axis) :: ax, ay, az
 
     ! Determine the mesh ranges for a shorter call to fold_form_factor_reverse
     ix = coul_offset_x + 1
@@ -425,13 +428,16 @@ $REDUZ  coul_offset_z = 0
     ez = coul_offset_z + nz
 
     ! Obtain the folding of the direct Coulomb potential
+    call fold_mesh_axes(sx, sy, sz, ax, ay, az)
     call fold_form_factor_reverse(F%CoulombPotential(ix:ex,iy:ey,iz:ez), &
-    &                             F%FoldedCoul, nx, ny, nz, sx, sy, sz)
+    &                             F%FoldedCoul, ff_neutron, ff_proton, &
+    &                             ax, ay, az, folding_exact_interpolation)
 
     ! If necessary, also obtain the folding of the exchange potential
     if(coultreatment .eq. 1) then
       call fold_form_factor_reverse(F%ExchangePotential(ix:ex,iy:ey,iz:ez), &
-      &                             F%FoldedExchange,nx, ny, nz, sx, sy, sz)
+      &                             F%FoldedExchange, ff_neutron, ff_proton, &
+      &                             ax, ay, az, folding_exact_interpolation)
     elseif(allocated(F%FoldedCoul)) then
       if(.not. allocated(F%FoldedExchange)) then
         allocate (F%FoldedExchange(nx,ny,nz,2))

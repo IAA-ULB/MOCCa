@@ -27,7 +27,9 @@ program test_form_factors
                                  gaussian_difference_terms
   use nucleon_charge_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
                                          gauss_1D, dipole_1D, galster_1D, fw_1D, &
-                                         dipole_gauss_terms, galster_gauss_terms
+                                         dipole_gauss_terms, galster_gauss_terms, &
+                                         FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, &
+                                         nucleon_ff_selection, nucleon_ff_expansions
   use folding, only: fold_form_factor, fold_form_factor_reverse, mesh_axis
 
   implicit none
@@ -362,6 +364,97 @@ program test_form_factors
       call check('3D fold mode '//char(48 + mode_test)//' neutron charge ~0', &
                  charge_out, 0.0_dp, 1.0e-1_dp, n_pass, n_fail)
     end do
+  end block
+
+  print '(A)', ''
+  print '(A)', '============================================================'
+  print '(A)', ' TEST 10: nucleon_form_factor selection keyword and builders'
+  print '(A)', '============================================================'
+
+  block
+    character(len=20) :: sel(9)
+    integer :: ids(9), isel
+    type(gaussian_expansion) :: pexp, nexp
+
+    ! Case-insensitive mapping; unknown selections return -1.
+    sel(1) = 'gaussian';      ids(1) = FF_GAUSSIAN
+    sel(2) = 'GAUSSIAN';      ids(2) = FF_GAUSSIAN
+    sel(3) = '  Gaussian  ';  ids(3) = FF_GAUSSIAN
+    sel(4) = 'galster';       ids(4) = FF_GALSTER
+    sel(5) = 'GALSTER';       ids(5) = FF_GALSTER
+    sel(6) = 'Dipole';        ids(6) = FF_DIPOLE
+    sel(7) = 'fw';            ids(7) = FF_FW
+    sel(8) = 'bogus';         ids(8) = -1
+    sel(9) = '';              ids(9) = -1
+    do isel = 1, 9
+      if (nucleon_ff_selection(sel(isel)) == ids(isel)) then
+        n_pass = n_pass + 1
+      else
+        n_fail = n_fail + 1
+        print '(A)', ' FAIL: selection mapping of "'//trim(sel(isel))//'"'
+      end if
+    end do
+
+    ! FF_GAUSSIAN builder: historical size conventions
+    ! (neutronsize in squared widths, protonsize in widths scaled by sqrt(2/3)).
+    call nucleon_ff_expansions(FF_GAUSSIAN, &
+                               [0.895_dp, 0.0_dp], &
+                               [0.387_dp, 0.467_dp], pexp, nexp)
+    if (allocated(nexp%term) .and. size(nexp%term) == 2) then
+      if (abs(nexp%term(1)%range - sqrt(0.387_dp)) < 1.0e-12_dp .and. &
+          abs(nexp%term(1)%weight - 1.0_dp) < 1.0e-12_dp .and. &
+          abs(nexp%term(2)%range - sqrt(0.467_dp)) < 1.0e-12_dp .and. &
+          abs(nexp%term(2)%weight + 1.0_dp) < 1.0e-12_dp) then
+        n_pass = n_pass + 1
+      else
+        n_fail = n_fail + 1
+        print '(A)', ' FAIL: gaussian neutron expansion terms'
+      end if
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: gaussian neutron expansion has 2 terms'
+    end if
+    if (allocated(pexp%term) .and. size(pexp%term) == 1) then
+      if (abs(pexp%term(1)%range - 0.895_dp*sqrt(2.0_dp/3.0_dp)) < 1.0e-12_dp) then
+        n_pass = n_pass + 1
+      else
+        n_fail = n_fail + 1
+        print '(A)', ' FAIL: gaussian proton expansion range'
+      end if
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: gaussian proton expansion has 1 term'
+    end if
+
+    ! FF_GALSTER builder: dipole protons, Galster neutrons; FF_DIPOLE: both.
+    ! G_galster(0) = 0, G_dipole(0) = 1: the weight sums reproduce G(0).
+    call nucleon_ff_expansions(FF_GALSTER, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], pexp, nexp)
+    if (allocated(pexp%term) .and. allocated(nexp%term) .and. &
+        abs(sum(pexp%term%weight) - 1.0_dp) < 1.0e-12_dp .and. &
+        abs(sum(nexp%term%weight)) < 1.0e-9_dp) then
+      n_pass = n_pass + 1
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: galster selection expansions'
+    end if
+    call nucleon_ff_expansions(FF_DIPOLE, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], pexp, nexp)
+    if (allocated(pexp%term) .and. allocated(nexp%term) .and. &
+        abs(sum(pexp%term%weight) - 1.0_dp) < 1.0e-12_dp .and. &
+        abs(sum(nexp%term%weight) - 1.0_dp) < 1.0e-12_dp) then
+      n_pass = n_pass + 1
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: dipole selection expansions'
+    end if
+
+    ! No user sizes -> no expansion, no folding.
+    call nucleon_ff_expansions(FF_GAUSSIAN, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], pexp, nexp)
+    if (.not. allocated(pexp%term) .and. .not. allocated(nexp%term)) then
+      n_pass = n_pass + 1
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: zero sizes must give no expansion'
+    end if
   end block
 
   print '(A)', ''

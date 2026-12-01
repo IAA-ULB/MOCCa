@@ -35,6 +35,9 @@ module parameterization
  
  use iso_fortran_env
  use pairingcutoffs
+ use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, nucleon_ff_selection, &
+ &                                     nucleon_ff_id, folding_exact_interpolation, &
+ &                                     ff_proton, ff_neutron
  
  implicit none
     
@@ -132,20 +135,36 @@ $PARAMDECL
     !---------------------------------------------------------------------------
     real(KIND=dp) :: neutronsize(2) = 0.0
     !---------------------------------------------------------------------------
-    ! Include (or not) the COM-correction due to the harmonic oscillator basis
-    ! in both the neutron and proton form factors.
-    logical :: HOCOMForm=.false.
-    ! --------------------------------------------------------------------------
-    ! If true, use a modified interpolation function instead of the Gaussians
-    ! that accounts for the fact that dx may be too small to resolve the Gaussian
-    ! peak
+    ! Selection of the nucleon charge form factors used in the folding, read
+    ! from the single string keyword "nucleon_form_factor" of the .param file:
+    !   'gaussian' : Gaussians with the protonsize/neutronsize sizes (default)
+    !   'galster'  : dipole form factor for protons, Galster for neutrons
+    !   'dipole'   : dipole form factor for both species
+    ! The selection is case-insensitive. All other ingredients of the folding
+    ! (expansion accuracy, kernel construction) are determined internally.
+    !---------------------------------------------------------------------------
+    character(len=20) :: nucleon_form_factor = 'gaussian'
+    !---------------------------------------------------------------------------
+    ! Deprecated integer switch of the old .param files (0 = gaussian,
+    ! 1 = galster, 2 = fw). Not a documented keyword: the reader remaps it
+    ! onto the string above with a deprecation notice.
+    !---------------------------------------------------------------------------
+    integer :: nucleon_form_factor_old = -1
+    !---------------------------------------------------------------------------
+    ! Deprecated keyword, retained for backwards compatibility of older .param
+    ! files: when .false., the legacy non-exact gauss_1D folding route is used
+    ! instead of the (default) exact gamma_1D interpolation.
     logical :: exact_coulomb_folding = .true.
     !---------------------------------------------------------------------------
-    !Adding the choice of nucleon form factor
-    !Makes me wonder if something has to be done with the nucleonsize_selfconsistent part, should the parameterization be recalculated? I have to check
-    !For now only gaussian 0, dipole_galster 1
+    ! Deprecated keyword; no longer supported (the harmonic-oscillator COM
+    ! correction is not implemented by the Gaussian-expansion folding). Only
+    ! present so that old .param files with hocomform=.false. still read;
+    ! hocomform=.true. aborts the run.
+    logical :: hocomform_old = .false.
     !---------------------------------------------------------------------------
-    integer :: nucleon_form_factor = 0
+    ! The internal selection and the Gaussian expansions of the form factors
+    ! live in nucleon_charge_form_factors (nucleon_ff_id, folding_exact_
+    ! interpolation, ff_proton, ff_neutron); they are set by the reader below.
     !---------------------------------------------------------------------------
     ! Whether to treat the inclusion of the nucleon form factors in the Coulomb
     ! module selfconsistently or not.
@@ -196,14 +215,12 @@ contains
     !  - folding matrices for dealing with nucleon form factors get allocated 
     !    if needed for this parameterization
     !---------------------------------------------------------------------------
-    use folding, only: construct_folding_matrices
-    use folding, only: form_fact_x_neutron, form_fact_y_neutron, form_fact_z_neutron
-    use folding, only: form_fact_x_proton,  form_fact_y_proton, form_fact_z_proton
+    use nucleon_charge_form_factors, only: nucleon_ff_expansions
 
-    character(len=20) :: name, func_file, toopen
+    character(len=20) :: name, func_file, toopen, toread
     character(len=*), intent(in) :: name_param, func_name
     integer           :: io
-    logical           :: exists
+    logical           :: exists, dep_file
 #if(USE_MPI>0)
     integer                             :: mpi_err
 #endif
@@ -211,7 +228,8 @@ contains
     ! predefined options
     namelist /skf/ name, func_file, hbm, e2, COM1body, COM2body, coultreatment,&
     &              protonsize, nucleonsize_selfconsistent, neutronsize,        &
-    &              hocomform, exact_coulomb_folding, nucleon_form_factor, rotcorr, rotcorrb, rotcorrc,&
+    &              exact_coulomb_folding, nucleon_form_factor,                 &
+    &              nucleon_form_factor_old, hocomform_old, rotcorr, rotcorrb, rotcorrc,&
     &              coulorder,Estabp, Estabn, neutroncoulomberror, cutneutron,  &
     &              cutproton, CutType,  rotcorr_cut, rotcutwindow, rotcutmu,   &
     &              vibcorr, vibcorrb, vibcorrl, vibcorrd, eps, pairingmu,      &
@@ -250,7 +268,18 @@ contains
         endif
       endif  
           
-      open(unit=12, file=toopen,iostat=io)
+      !---------------------------------------------------------------------------
+      ! Deprecation screen: the .param file may still use the retired integer
+      ! nucleon_form_factor switch or hocomform. Those cannot be read into
+      ! the character keyword, so when present the file is copied with the
+      ! deprecated keywords renamed onto their _old placeholders, which the
+      ! namelist below declares as well; a deprecation notice is printed.
+      !---------------------------------------------------------------------------
+      toread = toopen
+      dep_file = .false.
+      call screen_deprecated_ff(toopen, toread, dep_file)
+
+      open(unit=12, file=toread,iostat=io)
 
       if (io.ne.0) then
         call stp("Problem opening the parameterization file!")
@@ -282,6 +311,12 @@ contains
           call resetparameterization()
         endif
       enddo
+      if (dep_file) then
+        ! remove the rewritten temporary copy, never the original file
+        close(12, status='delete', iostat=io)
+      else
+        close(12)
+      endif
       !-------------------------------------------------------------------------
       ! Some sanity checks
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -338,15 +373,72 @@ $CHECKPARAMS
         call stp('')
       endif
 
-      if (exact_coulomb_folding .and. nucleon_form_factor /= 0) then
-                                                                         
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! e) deprecated form-factor keywords and resolution of the selection
+      if (nucleon_form_factor_old >= 0) then
+        print *, 'DEPRECATION WARNING: integer nucleon_form_factor = ', &
+        &        nucleon_form_factor_old, ' in ', adjustl(toopen)
+        print *, '  Use the string keyword instead:                          '
+        print *, '    nucleon_form_factor = ''gaussian'' / ''galster'' / ''dipole'''
+        if (adjustl(to_upper(nucleon_form_factor)) .eq. 'GAUSSIAN') then
+          ! the string keyword was not set explicitly: remap the integer
+          select case (nucleon_form_factor_old)
+          case (0)
+            nucleon_form_factor = 'gaussian'
+          case (1)
+            nucleon_form_factor = 'galster'
+          case (2)
+            nucleon_form_factor = 'fw'
+          case default
+            print *, '============================================================='
+            print *, ' Unknown integer nucleon_form_factor = ', &
+            &        nucleon_form_factor_old
+            print *, '============================================================='
+            call stp('')
+          end select
+        end if
+      end if
+
+      if (hocomform_old) then
         print *, '============================================================='
-        print *, ' The current implementation of the folding does              '
-        print *, ' not allow the exact folding of others form factors that the '
-        print *, ' Gaussian one '
+        print *, ' hocomform is no longer supported: the harmonic-oscillator   '
+        print *, ' COM correction is not implemented by the folding routines.  '
         print *, '============================================================='
         call stp('')
-      endif
+      end if
+
+      if (.not. exact_coulomb_folding) then
+        print *, 'DEPRECATION WARNING: exact_coulomb_folding = .false. selects '
+        print *, ' the legacy, non-exact gauss_1D folding route; this option   '
+        print *, ' will be retired.                                            '
+      end if
+
+      if ((nucleon_ff_id .ne. FF_GAUSSIAN .or. &
+      &    any(abs(protonsize) .gt. 0.0_dp) .or. any(abs(neutronsize) .gt. 0.0_dp)) &
+      &   .and. coultreatment .eq. 1) then
+        print *, 'WARNING: the Slater Coulomb exchange energy is computed as  '
+        print *, ' rho_charge**(4/3); a folded charge density takes negative  '
+        print *, ' values and this energy will be NaN.                        '
+      end if
+
+      folding_exact_interpolation = exact_coulomb_folding
+
+      ! Resolve the string keyword onto the internal selection.
+      nucleon_ff_id = nucleon_ff_selection(nucleon_form_factor)
+      if (nucleon_ff_id < 0) then
+        print *, '============================================================='
+        print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
+        &        '" in parameterization ', adjustl(name), '.'
+        print *, ' Valid selections: gaussian, galster, dipole.               '
+        print *, '============================================================='
+        call stp('')
+      else if (nucleon_ff_id == FF_FW) then
+        print *, '============================================================='
+        print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
+        print *, ' Gaussian expansion and cannot be used for folding.          '
+        print *, '============================================================='
+        call stp('')
+      end if
 
 
 #if(PASTA > 0)
@@ -375,9 +467,9 @@ $CHECKPARAMS
     call MPI_BCAST(coulorder          , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(protonsize         , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(neutronsize        , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(hocomform          , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform_old      , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(exact_coulomb_folding, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(nucleon_form_factor, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(nucleon_ff_id, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     
     call MPI_BCAST(neutroncoulomberror       , 1, MPI_LOGICAL, 0, &
     &                                                MPI_COMM_WORLD, mpi_err)
@@ -395,7 +487,7 @@ $CHECKPARAMS
     call MPI_BCAST(vibcorrl     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(vibcorrd     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 
-    call MPI_BCAST(hocomform    , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform_old, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(rotcorr_cut  , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nucleonsize_selfconsistent, 1, MPI_LOGICAL, 0, &
     &                                                MPI_COMM_WORLD, mpi_err)
@@ -428,12 +520,178 @@ $BCASTPARAMS
     if(any(rotcutmu .lt. 0.0d0)) then
       rotcutmu = pairingmu
     endif
-    ! b) constructing the relevant folding matrices 
-    call construct_folding_matrices(protonsize, neutronsize, hocomform,  exact_coulomb_folding,nucleon_form_factor,hbm, &
-    &                               form_fact_x_neutron, form_fact_y_neutron, form_fact_z_neutron, &
-    &                               form_fact_x_proton,  form_fact_y_proton,  form_fact_z_proton)
+    ! b) building the Gaussian expansions of the nucleon charge form factors
+    !    for the resolved selection; these are handed to the folding routines
+    !    by the callers.
+    call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
+    &                          ff_proton, ff_neutron)
    
   end subroutine readparameterization
+
+  subroutine screen_deprecated_ff(filename, toread, rewritten)
+    !---------------------------------------------------------------------------
+    ! Screen a .param file for deprecated form-factor keywords that cannot be
+    ! read by the current namelist:
+    !   - an integer value for nucleon_form_factor (the keyword is now a
+    !     string; gfortran rejects the integer literal for a character member)
+    !   - hocomform (retired keyword, renamed onto the hocomform_old
+    !     placeholder so that old files keep reading)
+    ! If any of these are found, a rewritten copy "<file>.ffdep" is produced
+    ! in which the offending keyword names are renamed; the caller reads that
+    ! copy instead of the original file (and deletes it afterwards).
+    !---------------------------------------------------------------------------
+    character(len=*), intent(in)  :: filename
+    character(len=*), intent(out) :: toread
+    logical, intent(out)          :: rewritten
+
+    character(len=2048) :: line
+    integer             :: io, iin, iout
+    logical             :: nff_num, hocom
+
+    toread     = filename
+    rewritten  = .false.
+    nff_num    = .false.
+    hocom      = .false.
+
+    open(newunit=iin, file=filename, status='old', action='read', iostat=io)
+    if (io .ne. 0) return
+
+    ! First pass: does the file use any of the deprecated keywords?
+    do
+      read(iin, '(A)', iostat=io) line
+      if (io .ne. 0) exit
+      if (.not. nff_num) nff_num = nff_numeric_value(line)
+      if (.not. hocom)   hocom   = keyword_assigned(line, 'HOCOMFORM')
+    end do
+    rewind(iin)
+
+    if (.not. nff_num .and. .not. hocom) then
+      close(iin)
+      return
+    end if
+
+    ! Second pass: copy the file, renaming the deprecated keywords.
+    open(newunit=iout, file=trim(filename)//'.ffdep', status='replace', &
+    &    action='write', iostat=io)
+    if (io .ne. 0) then
+      close(iin)
+      call stp('Cannot create the deprecation copy of the .param file.')
+    end if
+
+    do
+      read(iin, '(A)', iostat=io) line
+      if (io .ne. 0) exit
+      if (nff_num .and. nff_numeric_value(line)) then
+        call rename_keyword(line, 'NUCLEON_FORM_FACTOR')
+      end if
+      if (hocom .and. keyword_assigned(line, 'HOCOMFORM')) then
+        call rename_keyword(line, 'HOCOMFORM')
+      end if
+      write(iout, '(A)') trim(line)
+    end do
+
+    close(iin)
+    close(iout)
+
+    rewritten = .true.
+    toread    = trim(filename)//'.ffdep'
+
+    print *, 'DEPRECATION WARNING in ', adjustl(filename), ':'
+    if (nff_num) then
+      print *, ' - integer nucleon_form_factor switch found; use the string  '
+      print *, '   keyword nucleon_form_factor = ''gaussian''/''galster''/''dipole'''
+    end if
+    if (hocom) then
+      print *, ' - hocomform found; it is no longer supported and is ignored '
+      print *, '   (the run aborts if it was set to .true.).                  '
+    end if
+
+  end subroutine screen_deprecated_ff
+
+  function nff_numeric_value(line) result(is_num)
+    !---------------------------------------------------------------------------
+    ! True when the line assigns an unquoted, numeric value to the
+    ! nucleon_form_factor keyword (case-insensitive comparison).
+    !---------------------------------------------------------------------------
+    character(len=*), intent(in) :: line
+    logical :: is_num
+    character(len=len(line)) :: upper
+    integer :: p, q
+
+    is_num = .false.
+    upper  = to_upper(line)
+    p = index(upper, 'NUCLEON_FORM_FACTOR')
+    if (p .eq. 0) return
+    q = p + len('NUCLEON_FORM_FACTOR')
+    if (q .le. len(line)) then
+      if (upper(q:q) .eq. '_') return   ! a longer name, e.g. ..._OLD
+    end if
+    q = value_position(upper, q)
+    if (q .eq. 0) return
+    ! quoted values are strings, not the deprecated integer
+    if (upper(q:q) .eq. '''' .or. upper(q:q) .eq. '"') return
+    is_num = scan(upper(q:q), '+-.0123456789') .gt. 0
+  end function nff_numeric_value
+
+  function keyword_assigned(line, keyword) result(found)
+    !---------------------------------------------------------------------------
+    ! True when the (uppercased comparison of the) line contains
+    ! "<keyword> =".
+    !---------------------------------------------------------------------------
+    character(len=*), intent(in) :: line, keyword
+    logical :: found
+    character(len=len(line)) :: upper
+    integer :: p, q
+
+    found = .false.
+    upper = to_upper(line)
+    p = index(upper, trim(keyword))
+    if (p .eq. 0) return
+    q = p + len_trim(keyword)
+    q = value_position(upper, q)
+    found = (q .ne. 0)
+  end function keyword_assigned
+
+  function value_position(upper, from) result(pos)
+    !---------------------------------------------------------------------------
+    ! Position of the first non-blank character following the '=' that comes
+    ! after position "from"; 0 when the '=' is missing or the line runs out.
+    !---------------------------------------------------------------------------
+    character(len=*), intent(in) :: upper
+    integer, intent(in)          :: from
+    integer :: pos, q
+
+    pos = 0
+    q = from
+    do while (q .le. len(upper) .and. upper(q:q) .eq. ' ')
+      q = q + 1
+    end do
+    if (q .gt. len(upper)) return
+    if (upper(q:q) .ne. '=') return
+    q = q + 1
+    do while (q .le. len(upper) .and. &
+    &         (upper(q:q) .eq. ' ' .or. upper(q:q) .eq. achar(9)))
+      q = q + 1
+    end do
+    if (q .gt. len(upper)) return
+    pos = q
+  end function value_position
+
+  subroutine rename_keyword(line, keyword)
+    !---------------------------------------------------------------------------
+    ! Rename the first occurrence of <keyword> in the line to
+    ! <keyword>//'_OLD' (the value is untouched).
+    !---------------------------------------------------------------------------
+    character(len=*), intent(inout) :: line
+    character(len=*), intent(in)    :: keyword
+    character(len=len(line))        :: rest
+    integer :: p
+
+    p = index(to_upper(line), trim(keyword))
+    if (p .eq. 0) return
+    rest = line(p + len_trim(keyword):)
+    line = line(:p-1)//trim(keyword)//'_OLD'//rest
+  end subroutine rename_keyword
     
   subroutine resetparameterization()
     !---------------------------------------------------------------------------
@@ -452,9 +710,14 @@ $BCASTPARAMS
     neutroncoulomberror = .false.
     protonsize = 0.0d0 ; neutronsize= 0.0d0 
     nucleonsize_selfconsistent = .true.
-    hocomform  = .false.
-    exact_coulomb_folding = .false.
-    nucleon_form_factor= 0
+    hocomform_old = .false.
+    exact_coulomb_folding = .true.
+    folding_exact_interpolation = .true.
+    nucleon_form_factor = 'gaussian'
+    nucleon_form_factor_old = -1
+    nucleon_ff_id = FF_GAUSSIAN
+    if (allocated(ff_proton%term))  deallocate(ff_proton%term)
+    if (allocated(ff_neutron%term)) deallocate(ff_neutron%term)
     ! Numerical safeguard
     eps        = 1d-20
     ! Rotational and vibrational corrections
@@ -498,6 +761,7 @@ $RESETPARAMS
     8  format ('   Protonsize  = ', 2f8.3, /,                                  &
     &          '   Neutronsize = ', 2f8.3 )
     ! To be modified with the new form factors but I'm not sure to understant the logic with the different neutron size ... Emilien
+    80 format ('   Nucleon form factor  = ', a)
     81 format ('   Proton form factor  = One Gaussian')
     82 format ('   Proton form factor  = Difference of two Gaussians')
     83 format ('   Neutron form factor = One Gaussian')
@@ -506,8 +770,7 @@ $RESETPARAMS
     85 format ('   Folding included self-consistently.')
     86 format ('   Folding not included self-consistently.')
 
-    87 format ('   Nucleon radii corrected for HO basis size.')
-    88 format ('   Gaussian form factors substituted by special folding functions.')
+    88 format ('   Legacy (non-exact) gauss_1D folding route selected.')
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -    
     9  format (' Center-of-mass options')
     93 format ('   One-body: self-consistent')
@@ -572,6 +835,7 @@ $PRINTPARAMS
     print 73, 2*coulorder+1
     
     print 8, protonsize, neutronsize
+    print 80, adjustl(nucleon_form_factor)
     if(any(protonsize.ne.0.0d0) .or. any(neutronsize.ne.0.0d0)) then
         if(protonsize(2).ne.0.0d0) then
             print 82
@@ -588,10 +852,7 @@ $PRINTPARAMS
       else
         print 86
       endif
-      if(hocomform) then
-          print 87
-      endif
-      if(exact_coulomb_folding) then
+      if(.not. exact_coulomb_folding) then
           print 88
       endif
     endif

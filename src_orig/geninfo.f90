@@ -625,4 +625,23 @@ contains
     end if
 
   end subroutine clean_geninfo
+
+  subroutine fold_mesh_axes(sx, sy, sz, ax, ay, az)
+    !---------------------------------------------------------------------------
+    ! Assemble the mesh_axis descriptions (see gaussian_expansions) of the
+    ! three axes of this symmetry block, for the folding routines of the
+    ! folding module. sx/sy/sz are the reflection signs of the density block
+    ! the folding is applied to; the 1D folding matrices are built with the
+    ! reflection sign s*redu internally.
+    !---------------------------------------------------------------------------
+    use gaussian_expansions, only: mesh_axis
+
+    integer, intent(in)          :: sx, sy, sz
+    type(mesh_axis), intent(out) :: ax, ay, az
+
+    ax%mesh = meshx;  ax%dx = dx;  ax%redu = reduX;  ax%s = sx
+    ay%mesh = meshy;  ay%dx = dx;  ay%redu = reduY;  ay%s = sy
+    az%mesh = meshz;  az%dx = dx;  az%redu = reduZ;  az%s = sz
+
+  end subroutine fold_mesh_axes
 end module GenInfo

@@ -42,7 +42,8 @@ module nucleon_charge_form_factors
   use compilation, only: dp, pi
   use gaussian_expansions, only: gaussian_term, gaussian_expansion, &
                                  laguerre_terms, expansion_q_error, append_terms, &
-                                 n_laguerre_max
+                                 n_laguerre_max, single_gaussian_terms, &
+                                 gaussian_difference_terms
 
   implicit none
 
@@ -50,6 +51,30 @@ module nucleon_charge_form_factors
   public :: fw_proton, fw_neutron
   public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D
   public :: dipole_gauss_terms, galster_gauss_terms
+  public :: FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW
+  public :: nucleon_ff_selection, nucleon_ff_expansions
+  public :: nucleon_ff_id, folding_exact_interpolation, ff_proton, ff_neutron
+
+  !------------------------------------------------------------------------------
+  ! Internal identifiers for the nucleon form factor selection, resolved from
+  ! the user-facing string keyword "nucleon_form_factor" (.param file).
+  !------------------------------------------------------------------------------
+  integer, parameter :: FF_GAUSSIAN = 0 ! user Gaussians (protonsize/neutronsize)
+  integer, parameter :: FF_GALSTER = 1 ! dipole protons, Galster neutrons
+  integer, parameter :: FF_DIPOLE = 2 ! dipole for both species
+  integer, parameter :: FF_FW = 3 ! Friedrich-Walcher (no expansion yet)
+
+  !------------------------------------------------------------------------------
+  ! The currently selected nucleon charge form factors: set by the
+  ! parameterization reader from the nucleon_form_factor keyword of the .param
+  ! file, and handed to the folding routines by the callers (vectors, coulomb).
+  ! They live here rather than in the parameterization module to avoid a
+  ! circular module dependency (parameterization sits above wavefunctions,
+  ! which uses vectors).
+  !------------------------------------------------------------------------------
+  integer :: nucleon_ff_id = FF_GAUSSIAN
+  logical :: folding_exact_interpolation = .true.
+  type(gaussian_expansion) :: ff_proton, ff_neutron
 
   !------------------------------------------------------------------------------
   ! General constants
@@ -113,6 +138,109 @@ module nucleon_charge_form_factors
   real(kind=dp), parameter :: fw_s(2) = fw_sb/hbarc          ! fm^-1
 
 contains
+
+  !==============================================================================
+  ! User-facing form factor selection
+  !==============================================================================
+
+  function nucleon_ff_selection(string) result(id)
+    !-----------------------------------------------------------------------------
+    ! Map the nucleon_form_factor string of the .param file onto an internal
+    ! identifier. Case-insensitive; leading/trailing blanks ignored. Returns
+    ! -1 for unknown selections, so the caller can abort quoting the offending
+    ! value. FF_FW is a valid selection name (kept for the deprecated integer
+    ! switch) but has no Gaussian expansion: nucleon_ff_expansions rejects it.
+    !-----------------------------------------------------------------------------
+    character(len=*), intent(in) :: string
+    integer :: id
+    character(len=len(string)) :: key
+
+    key = adjustl(upper_case(string))
+    select case (trim(key))
+    case ('GAUSSIAN')
+      id = FF_GAUSSIAN
+    case ('GALSTER')
+      id = FF_GALSTER
+    case ('DIPOLE')
+      id = FF_DIPOLE
+    case ('FW')
+      id = FF_FW
+    case default
+      id = -1
+    end select
+  end function nucleon_ff_selection
+
+  subroutine nucleon_ff_expansions(id, proton_size, neutron_size, proton, neutron)
+    !-----------------------------------------------------------------------------
+    ! Build the Gaussian expansions of the proton and neutron charge form
+    ! factors for a given selection. For FF_GAUSSIAN, the user-supplied sizes
+    ! of the .param file are used; note the historical conventions, kept for
+    ! backwards compatibility of older results:
+    !   neutronsize stores squared widths:  r+ = sqrt(neutron_size(1)),
+    !                                       r- = sqrt(neutron_size(2))
+    !   protonsize  stores widths:  r+ = proton_size(1)*sqrt(2/3),
+    !                               r- = proton_size(2)*sqrt(2/3)
+    !-----------------------------------------------------------------------------
+    integer, intent(in)       :: id
+    real(kind=dp), intent(in) :: proton_size(2), neutron_size(2)
+    type(gaussian_expansion), intent(out) :: proton, neutron
+
+    select case (id)
+    case (FF_GAUSSIAN)
+      call gaussian_terms_from_sizes(sqrt(neutron_size(1)), sqrt(neutron_size(2)), &
+      &                              neutron)
+      call gaussian_terms_from_sizes(proton_size(1)*sqrt(2.0_dp/3.0_dp), &
+      &                              proton_size(2)*sqrt(2.0_dp/3.0_dp), proton)
+    case (FF_GALSTER)
+      proton = dipole_gauss_terms()
+      neutron = galster_gauss_terms()
+    case (FF_DIPOLE)
+      proton = dipole_gauss_terms()
+      neutron = dipole_gauss_terms()
+    case (FF_FW)
+      error stop "nucleon_ff_expansions: no Gaussian expansion for the &
+      &Friedrich-Walcher form factor"
+    case default
+      error stop "nucleon_ff_expansions: unknown form factor selection"
+    end select
+  end subroutine nucleon_ff_expansions
+
+  subroutine gaussian_terms_from_sizes(rplus, rminus, expansion)
+    !-----------------------------------------------------------------------------
+    ! Gaussian expansion for the user-supplied Gaussian widths: +G(r+)
+    ! with a subtracted G(r-) when both are present (two-Gaussian neutron
+    ! form factor of Chandra et al.); a single Gaussian when only one width
+    ! is given; no expansion (no folding) when both vanish.
+    !-----------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: rplus, rminus
+    type(gaussian_expansion), intent(out) :: expansion
+
+    if (rplus > 0.0_dp .and. rminus > 0.0_dp) then
+      expansion = gaussian_difference_terms(rplus, rminus)
+    else if (rplus > 0.0_dp) then
+      expansion = single_gaussian_terms(rplus)
+    else if (rminus > 0.0_dp) then
+      expansion = single_gaussian_terms(rminus)
+      expansion%term(1)%weight = -1.0_dp
+    end if
+  end subroutine gaussian_terms_from_sizes
+
+  pure function upper_case(string) result(upper)
+    ! Local, self-contained uppercasing (this module avoids a geninfo
+    ! dependency); only ASCII letters are converted.
+    character(len=*), intent(in) :: string
+    character(len=len(string))   :: upper
+    integer :: i, ic
+
+    do i = 1, len(string)
+      ic = iachar(string(i:i))
+      if (ic >= iachar('a') .and. ic <= iachar('z')) then
+        upper(i:i) = achar(ic - 32)
+      else
+        upper(i:i) = string(i:i)
+      end if
+    end do
+  end function upper_case
 
   !==============================================================================
   ! Gaussian expansions of the nucleon form factors
