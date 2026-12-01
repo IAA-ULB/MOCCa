@@ -1,0 +1,697 @@
+!===============================================================================
+!     __  __  ___   ____ ____
+!    |  \/  |/ _ \ / ___/ ___|__ _
+!    | |\/| | | | | |  | |   / _` |
+!    | |  | | |_| | |__| |__| (_| |
+!    |_|  |_|\___/ \____|____\__,_|
+!
+!    Copyright (C) 2026 W. Ryssens and M. Bender
+!
+!    This program is free software: you can redistribute it and/or modify
+!    it under the terms of the GNU Affero General Public License as published
+!    by the Free Software Foundation, either version 3 of the License, or
+!    (at your option) any later version.
+!
+!    This program is distributed in the hope that it will be useful,
+!    but WITHOUT ANY WARRANTY; without even the implied warranty of
+!    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+!    GNU Affero General Public License for more details.
+!
+!    You should have received a copy of the GNU Affero General Public License
+!    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+!
+!===============================================================================
+module folding_testing
+  !------------------------------------------------------------------------------
+  ! Unit tests of the folding module (item 035), in the style of run_FAM_tests.
+  ! Compiled on the fly by testing/unit/folding_unit_tests.sh together with
+  ! compilation.f90, nucleons_form_factors.f90 and folding.f90; no MOCCa
+  ! executable and no Hephaestos processing involved.
+  !
+  ! All tests use a half-wedge mesh x_i = (i-1/2)*dx (redu = 1) unless stated
+  ! otherwise; the reflection signs follow the MOCCa convention
+  ! psi(-x) = sx*psi(x) (sx=-1 odd, sx=+1 even), folded with p = sx*redu.
+  !------------------------------------------------------------------------------
+  use compilation, only: dp
+  use form_factors
+  use folding
+
+  implicit none(type, external)
+
+  integer, parameter :: mx_t = 24, my_t = 24, mz_t = 24
+  real(kind=dp), parameter :: dx_t = 0.8_dp
+
+  ! Width handed to the reference Gaussian kernel gref (set per term by the
+  ! tests; build_reflection_kernel takes a parameterless procedure).
+  real(kind=dp) :: gref_width = 0.9_dp
+
+  ! Expansion without terms: exercises the "no folding needed" early return.
+  type(gaussian_expansion) :: noexp_n
+
+  real(kind=dp), parameter :: pi_t3 = 3.14159265358979323846_dp
+
+  abstract interface
+    real(kind=dp) pure function qkernel_i(q)
+      import :: dp
+      real(kind=dp), intent(in) :: q
+    end function qkernel_i
+  end interface
+
+contains
+
+  subroutine run_folding_tests()
+    !------------------------------------------------------------------------------
+    ! Run all folding unit tests; exit status 0 (all passed) or 1 (failure).
+    !------------------------------------------------------------------------------
+    integer :: ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
+    &          ifail_galster, ifail_octupole, ifail_complex, ifail
+
+1   format("Test = ", a40, " Success = ", i4)
+9   format(" ----------------- Start of the folding testing routines -------------------")
+10  format(" ----------------- End of the folding testing routines ---------------------")
+11  format(" Summary of results ")
+12  format(" All tests passed! ")
+13  format(" Some tests failed! ")
+
+    print 9
+    print *
+
+    call test_laguerre(ifail_laguerre)
+    print 1, 'Gauss-Laguerre nodes/weights', ifail_laguerre
+    call test_expansion_q(ifail_expansion)
+    print 1, 'Gaussian expansions reproduce G(q)', ifail_expansion
+    call test_gaussian_exactness(ifail_exact)
+    print 1, 'Gaussian/Gaussian exactness (gamma_1D)', ifail_exact
+    call test_dipole_folding(ifail_dipole)
+    print 1, 'Dipole expansion folding', ifail_dipole
+    call test_galster_folding(ifail_galster)
+    print 1, 'Galster expansion folding', ifail_galster
+    call test_octupole_signs(ifail_octupole)
+    print 1, 'Reflection-broken octupole signs', ifail_octupole
+    call test_complex_plumbing(ifail_complex)
+    print 1, 'Complex entry points', ifail_complex
+
+    print *
+    print 10
+    print 11
+
+    ifail = max(ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
+    &           ifail_galster, ifail_octupole, ifail_complex)
+    if (ifail == 0) print 12
+    if (ifail /= 0) print 13
+    call exit(ifail)
+
+  end subroutine run_folding_tests
+
+  !------------------------------------------------------------------------------
+  ! Mesh and reference-folding helpers shared by the tests
+  !------------------------------------------------------------------------------
+
+  function convolution_reference(x, y, z, rf, gq) result(rho)
+    !------------------------------------------------------------------------------
+    ! Exact 3D convolution of the Gaussian density prod_i gauss_bell(r_i, rf)
+    ! with a form factor given in momentum space by gq(q), by radial quadrature:
+    !
+    !   rho(r) = (1/2 pi^2) int_0^infty q^2 F_G(q) gq(q) sinc(qr) dq,
+    !   F_G(q) = exp(-(q rf/2)^2),  sinc(qr) = sin(qr)/(qr).
+    !------------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: x, y, z, rf
+    procedure(qkernel_i)      :: gq
+    real(kind=dp)             :: rho
+    integer, parameter  :: nq = 8001
+    real(kind=dp), parameter :: qmax_q = 40.0_dp
+    real(kind=dp) :: q, dq, r, sinc, integ, w
+    integer :: iq
+
+    r = sqrt(x**2 + y**2 + z**2)
+    dq = qmax_q/(nq - 1)
+    integ = 0.0_dp
+    do iq = 1, nq
+      q = (iq - 1)*dq
+      w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+      if (r > 1.0e-10_dp) then
+        sinc = sin(q*r)/(q*r)
+      else
+        sinc = 1.0_dp
+      end if
+      integ = integ + w*q**2*exp(-(0.5_dp*q*rf)**2)*gq(q)*sinc
+    end do
+    rho = integ*dq/(2.0_dp*pi_t3)
+  end function convolution_reference
+
+  !------------------------------------------------------------------------------
+
+  function halfmesh(m) result(x)
+    ! Coordinates of the half-wedge mesh, as inimesh builds them for redu = 1.
+    integer, intent(in)  :: m
+    real(kind=dp)        :: x(m)
+    integer :: i
+
+    do i = 1, m
+      x(i) = (i - 0.5_dp)*dx_t
+    end do
+  end function halfmesh
+
+  pure function gauss_bell(x, r0) result(g)
+    ! Normalized 1D Gaussian exp[-(x/r0)^2]/(r0 sqrt(pi)).
+    real(kind=dp), intent(in) :: x, r0
+    real(kind=dp), parameter :: pi_t = 3.14159265358979323846_dp
+    real(kind=dp) :: g
+
+    g = exp(-(x/r0)**2)/(r0*sqrt(pi_t))
+  end function gauss_bell
+
+  subroutine fold_axis_loops(f, Kx, Ky, Kz, mx, my, mz, out)
+    ! Reference fold: per-line matmuls along the three axes (the pre-035
+    ! algorithm), deliberately independent of the DGEMM/reshape machinery.
+    integer, intent(in)       :: mx, my, mz
+    real(kind=dp), intent(in) :: f(mx, my, mz), Kx(mx, mx), Ky(my, my), Kz(mz, mz)
+    real(kind=dp), intent(out):: out(mx, my, mz)
+    real(kind=dp)             :: tmp1(mx, my, mz), tmp2(mx, my, mz)
+    integer :: i, j, k
+
+    do k = 1, mz
+      do j = 1, my
+        tmp1(:, j, k) = matmul(Kx, f(:, j, k))*dx_t
+      end do
+    end do
+    do k = 1, mz
+      do i = 1, mx
+        tmp2(i, :, k) = matmul(Ky, tmp1(i, :, k))*dx_t
+      end do
+    end do
+    do j = 1, my
+      do i = 1, mx
+        out(i, j, :) = matmul(Kz, tmp2(i, j, :))*dx_t
+      end do
+    end do
+  end subroutine fold_axis_loops
+
+  subroutine build_reflection_kernel(K, mesh, m, p, kernel)
+    ! Reference 1D folding matrix with reflection sign p, built pointwise from
+    ! a kernel function K(r1,r2) (even in |r1-r2|): K(x_i,x_j) + p*K(-x_i,x_j).
+    integer, intent(in)       :: m, p
+    real(kind=dp), intent(in) :: mesh(m)
+    real(kind=dp), intent(out):: K(m, m)
+    interface
+      real(kind=dp) function kernel(r1, r2)
+        import :: dp
+        real(kind=dp), intent(in) :: r1, r2
+      end function
+    end interface
+    integer :: i, j
+
+    do j = 1, m
+      do i = 1, m
+        K(i, j) = kernel(mesh(i), mesh(j)) + p*kernel(-mesh(i), mesh(j))
+      end do
+    end do
+  end subroutine build_reflection_kernel
+
+  !------------------------------------------------------------------------------
+  ! Tests
+  !------------------------------------------------------------------------------
+
+  subroutine test_laguerre(ifail)
+    !------------------------------------------------------------------------------
+    ! The Gauss-Laguerre quadrature must reproduce the moments
+    !   sum_i w_i = Gamma(alpha+1)   and   sum_i w_i x_i = Gamma(alpha+2).
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    real(kind=dp) :: x(64), w(64), alpha, e0, e1
+    integer :: n, a
+
+    ifail = 0
+    do a = 0, 2
+      alpha = real(a, dp)
+      do n = 4, 64, 12
+        call gauss_laguerre(n, alpha, x, w)
+        e0 = abs(sum(w(1:n)) - exp(lgamma(alpha + 1.0_dp)))
+        e1 = abs(sum(w(1:n)*x(1:n)) - exp(lgamma(alpha + 2.0_dp)))
+        if (e0 > 1.0e-12_dp .or. e1 > 1.0e-11_dp) then
+          print *, '  laguerre moments wrong: alpha=', alpha, ' n=', n, e0, e1
+          ifail = 1
+        end if
+      end do
+    end do
+  end subroutine test_laguerre
+
+  subroutine test_expansion_q(ifail)
+    !------------------------------------------------------------------------------
+    ! The dipole and Galster Gaussian expansions must reproduce their form
+    ! factors in momentum space below the requested tolerance, and their 1D
+    ! marginals (sum of Gaussians of width range_i) must reproduce the
+    ! position-space kernels dipole/galster of this module.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: ed, en
+    real(kind=dp) :: tol, q, gsum, x, dev
+    integer :: i, iq
+
+    ifail = 0
+    tol = 1.0e-13_dp
+
+    ed = dipole_gauss_terms(tol)
+    dev = 0.0_dp
+    do iq = 1, 1001
+      q = 10.0_dp*(iq - 1)/1000.0_dp
+      gsum = 0.0_dp
+      do i = 1, size(ed%term)
+        gsum = gsum + ed%term(i)%weight*exp(-(0.5_dp*ed%term(i)%range*q)**2)
+      end do
+      dev = max(dev, abs(gsum - dipole_q(q)))
+    end do
+    if (dev > 10.0_dp*tol) then
+      print *, '  dipole expansion deviates in q-space:', dev
+      ifail = 1
+    end if
+
+    en = galster_gauss_terms(tol)
+    dev = 0.0_dp
+    do iq = 1, 1001
+      q = 10.0_dp*(iq - 1)/1000.0_dp
+      gsum = 0.0_dp
+      do i = 1, size(en%term)
+        gsum = gsum + en%term(i)%weight*exp(-(0.5_dp*en%term(i)%range*q)**2)
+      end do
+      dev = max(dev, abs(gsum - galster_q(q)))
+    end do
+    if (dev > 10.0_dp*tol) then
+      print *, '  galster expansion deviates in q-space:', dev
+      ifail = 1
+    end if
+
+    ! Position-space marginals: sum_i w_i * gaussian(x, 0, range_i) against
+    ! the marginal of the form factor, truncated to the same q interval the
+    ! expansion models, K(x) = (1/pi) int_0^qexp_max G(q) cos(qx) dq. The
+    ! truncation is essential: the expansion only reproduces G on
+    ! [0, qexp_max], so comparison with the full analytic marginal is
+    ! dominated by the neglected high-q tail (several 1e-3 at x=0).
+    block
+      integer, parameter :: nq = 20001
+      real(kind=dp), parameter :: pi_t = 3.14159265358979323846_dp
+      real(kind=dp) :: qgrid(nq), gvals_d(nq), gvals_n(nq), dq, kref, kexp, w
+      integer :: ix
+      dq = qexp_max/(nq - 1)
+      do iq = 1, nq
+        qgrid(iq) = (iq - 1)*dq
+        gvals_d(iq) = dipole_q(qgrid(iq))
+        gvals_n(iq) = galster_q(qgrid(iq))
+      end do
+      do ix = 0, 400
+        x = 10.0_dp*ix/400.0_dp
+        kref = 0.0_dp
+        kexp = 0.0_dp
+        do iq = 1, nq
+          w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+          kref = kref + w*gvals_d(iq)*cos(qgrid(iq)*x)
+        end do
+        kref = kref*dq/pi_t
+        do i = 1, size(ed%term)
+          do iq = 1, nq
+            w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+            kexp = kexp + w*ed%term(i)%weight &
+                  &      *exp(-(0.5_dp*ed%term(i)%range*qgrid(iq))**2)*cos(qgrid(iq)*x)
+          end do
+        end do
+        kexp = kexp*dq/pi_t
+        if (abs(kexp - kref) > 1.0e-8_dp*max(abs(kref), 1.0e-3_dp)) then
+          print *, '  dipole marginal mismatch at x=', x, kexp, kref
+          ifail = 1
+          exit
+        end if
+      end do
+      ! Galster marginal, same truncated quadrature
+      do ix = 0, 400
+        x = 10.0_dp*ix/400.0_dp
+        kref = 0.0_dp
+        do iq = 1, nq
+          w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+          kref = kref + w*gvals_n(iq)*cos(qgrid(iq)*x)
+        end do
+        kref = kref*dq/pi_t
+        kexp = 0.0_dp
+        do i = 1, size(en%term)
+          do iq = 1, nq
+            w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+            kexp = kexp + w*en%term(i)%weight &
+                  &      *exp(-(0.5_dp*en%term(i)%range*qgrid(iq))**2)*cos(qgrid(iq)*x)
+          end do
+        end do
+        kexp = kexp*dq/pi_t
+        if (abs(kexp - kref) > 1.0e-8_dp*max(abs(kref), 1.0e-3_dp)) then
+          print *, '  galster marginal mismatch at x=', x, kexp, kref
+          ifail = 1
+          exit
+        end if
+      end do
+    end block
+  end subroutine test_expansion_q
+
+  subroutine test_gaussian_exactness(ifail)
+    !------------------------------------------------------------------------------
+    ! Folding a Gaussian density with a single Gaussian term through the
+    ! gamma_1D (exact interpolation) route must reproduce the analytic
+    ! convolution, a Gaussian of width sqrt(rf^2 + R^2), exactly on the
+    ! Lagrange mesh. Even source: sx = +1, p = sx*redu = +1.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: ek
+    real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
+    real(kind=dp) :: rf, rk, rout, dev
+    integer :: i, j, k
+
+    ifail = 0
+    rf = 2.0_dp
+    rk = 0.9_dp
+    rout = sqrt(rf**2 + rk**2)
+    meshx = halfmesh(mx_t)
+
+    ek = single_gaussian_terms(rk)
+
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          f(i, j, k) = gauss_bell(meshx(i), rf)*gauss_bell(meshx(j), rf) &
+                      &                              *gauss_bell(meshx(k), rf)
+        end do
+      end do
+    end do
+
+    folded = fold_gaussian_terms(f, ek, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+
+    dev = 0.0_dp
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          dev = max(dev, abs(folded(i, j, k) - gauss_bell(meshx(i), rout) &
+                            &                                  *gauss_bell(meshx(j), rout) &
+                            &                                  *gauss_bell(meshx(k), rout)))
+        end do
+      end do
+    end do
+    print *, '  exactness deviation:', dev
+    if (dev > 1.0e-10_dp) ifail = 1
+  end subroutine test_gaussian_exactness
+
+  subroutine test_dipole_folding(ifail)
+    !------------------------------------------------------------------------------
+    ! Folding an even Gaussian density with the dipole Gaussian expansion
+    ! (gauss_1D route) against direct 3D quadrature with the analytic dipole
+    ! marginal. Two references:
+    !  - per-term normalized discrete Gaussian matrices (machinery check,
+    !    must agree to rounding);
+    !  - unnormalized analytic dipole kernel (total discretization +
+    !    truncation error, reported and bounded loosely).
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: ed
+    real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
+    real(kind=dp) :: ref(mx_t, my_t, mz_t), Kx(mx_t, mx_t), Ky(my_t, my_t), Kz(mz_t, mz_t)
+    real(kind=dp) :: dev, rf, Ktmp3d(mx_t, my_t, mz_t)
+    integer :: i, j, k, it
+
+    ifail = 0
+    rf = 2.0_dp
+    meshx = halfmesh(mx_t)
+
+    ed = dipole_gauss_terms(1.0e-13_dp)
+    print *, '  dipole expansion terms:', size(ed%term)
+
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          f(i, j, k) = gauss_bell(meshx(i), rf)*gauss_bell(meshx(j), rf) &
+                      &                              *gauss_bell(meshx(k), rf)
+        end do
+      end do
+    end do
+
+    folded = fold_gaussian_terms(f, ed, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &        dx_t, 1, 1, 1, 1, 1, 1, .false.)
+
+    ! Machinery reference: same per-term normalized matrices, loop folding
+    ref = 0.0_dp
+    do it = 1, size(ed%term)
+      gref_width = ed%term(it)%range
+
+      ! Machinery reference (continued): normalize and fold per term
+      call build_reflection_kernel(Kx, meshx, mx_t, 1, gref)
+      call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
+      call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+      call normalize_center(Kx, mx_t)
+      call normalize_center(Ky, my_t)
+      call normalize_center(Kz, mz_t)
+      call fold_axis_loops(f, Kx, Ky, Kz, mx_t, my_t, mz_t, Ktmp3d)
+      ref = ref + ed%term(it)%weight*Ktmp3d
+    end do
+    dev = maxval(abs(folded - ref))
+    print *, '  dipole machinery deviation:', dev
+    if (dev > 1.0e-12_dp*maxval(abs(ref))) ifail = 1
+
+    ! Exact-interpolation reference: gamma_1D is exact on the Lagrange mesh
+    ! for Gaussian terms, so the exact-route fold must reproduce the
+    ! continuous convolution of the Gaussian density with the analytic
+    ! dipole density (radial q-space quadrature), up to the expansion
+    ! truncation and the quadrature error.
+    folded = fold_gaussian_terms(f, ed, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+
+    dev = 0.0_dp
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          dev = max(dev, abs(folded(i, j, k) - &
+          &       convolution_reference(meshx(i), meshx(j), meshx(k), rf, dipole_q)))
+        end do
+      end do
+    end do
+    dev = dev/maxval(abs(folded))
+    print *, '  dipole exact-route deviation (rel):', dev
+    if (dev > 1.0e-7_dp) ifail = 1
+
+  end subroutine test_dipole_folding
+
+  subroutine test_galster_folding(ifail)
+    !------------------------------------------------------------------------------
+    ! As test_dipole_folding, with the Galster (neutron) expansion: not
+    ! normalized, G_n(0)=0. The exact-interpolation route must reproduce the
+    ! continuous convolution with the analytic Galster density.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: en
+    real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
+    real(kind=dp) :: dev, rf
+    integer :: i, j, k
+
+    ifail = 0
+    rf = 2.0_dp
+    meshx = halfmesh(mx_t)
+
+    en = galster_gauss_terms(1.0e-13_dp)
+    print *, '  galster expansion terms:', size(en%term), ' normalized=', en%normalized
+
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          f(i, j, k) = gauss_bell(meshx(i), rf)*gauss_bell(meshx(j), rf) &
+                      &                              *gauss_bell(meshx(k), rf)
+        end do
+      end do
+    end do
+
+    folded = fold_gaussian_terms(f, en, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &        dx_t, 1, 1, 1, 1, 1, 1, .true.)
+
+    dev = 0.0_dp
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          dev = max(dev, abs(folded(i, j, k) - &
+          &       convolution_reference(meshx(i), meshx(j), meshx(k), rf, galster_q)))
+        end do
+      end do
+    end do
+    dev = dev/maxval(abs(folded))
+    print *, '  galster exact-route deviation (rel):', dev
+    if (dev > 1.0e-6_dp) ifail = 1
+
+  end subroutine test_galster_folding
+
+  subroutine test_octupole_signs(ifail)
+    !------------------------------------------------------------------------------
+    ! Reflection-broken test: octupole-like density f = x*exp(-r^2/rf^2),
+    ! odd under x reflection (sx = -1, p = -1), even in y/z (sy = sz = +1).
+    ! Folded with the two-Gaussian (difference) expansion against per-term
+    ! loop folding with manually built reflected matrices.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: en
+    real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
+    real(kind=dp) :: ref(mx_t, my_t, mz_t), Kx(mx_t, mx_t), Ky(my_t, my_t), Kz(mz_t, mz_t)
+    real(kind=dp) :: dev, rf, rp, rm, Ktmp3d(mx_t, my_t, mz_t)
+    integer :: i, j, k, it
+
+    ifail = 0
+    rf = 2.0_dp
+    rp = 1.7_dp
+    rm = 0.9_dp
+    meshx = halfmesh(mx_t)
+
+    en = gaussian_difference_terms(rp, rm)
+
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          f(i, j, k) = meshx(i)*exp(-(meshx(i)**2 + meshx(j)**2 + meshx(k)**2)/rf**2)
+        end do
+      end do
+    end do
+
+    folded = fold_gaussian_terms(f, en, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &        dx_t, 1, 1, 1, -1, 1, 1, .false.)
+
+    ref = 0.0_dp
+    do it = 1, size(en%term)
+      gref_width = en%term(it)%range
+      call build_reflection_kernel(Kx, meshx, mx_t, -1, gref)
+      call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
+      call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+      call normalize_center(Kx, mx_t)
+      call normalize_center(Ky, my_t)
+      call normalize_center(Kz, mz_t)
+      call fold_axis_loops(f, Kx, Ky, Kz, mx_t, my_t, mz_t, Ktmp3d)
+      ref = ref + en%term(it)%weight*Ktmp3d
+    end do
+    dev = maxval(abs(folded - ref))
+    print *, '  octupole machinery deviation:', dev
+    if (dev > 1.0e-12_dp*maxval(abs(ref))) ifail = 1
+
+    ! Sanity of the sign handling itself: folding the odd density with the
+    ! odd (p=-1) x-matrix must differ from using the even one.
+    gref_width = rp
+    call build_reflection_kernel(Kx, meshx, mx_t, 1, gref)
+    call build_reflection_kernel(Ky, meshx, my_t, 1, gref)
+    call build_reflection_kernel(Kz, meshx, mz_t, 1, gref)
+    call normalize_center(Kx, mx_t)
+    call normalize_center(Ky, my_t)
+    call normalize_center(Kz, mz_t)
+    call fold_axis_loops(f, Kx, Ky, Kz, mx_t, my_t, mz_t, ref)
+    dev = maxval(abs(folded - ref))
+    print *, '  octupole p=+1 vs p=-1 separation:', dev
+    if (dev < 1.0e-6_dp*maxval(abs(folded))) ifail = 1
+  end subroutine test_octupole_signs
+
+  subroutine test_complex_plumbing(ifail)
+    !------------------------------------------------------------------------------
+    ! The complex entry points must fold real and imaginary parts
+    ! independently: fold(f_re + i f_im) = fold(f_re) + i fold(f_im), for
+    ! both fold_form_factor and fold_form_factor_reverse, and the output
+    ! must not be allocated when neither species carries an expansion.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: ek
+    real(kind=dp) :: meshx(mx_t)
+    real(kind=dp), allocatable :: fr(:, :, :, :)
+    real(kind=dp), allocatable :: out_r(:, :, :, :), out_rr(:, :, :, :)
+    complex(kind=dp), allocatable :: fc(:, :, :, :), fout(:, :, :)
+    complex(kind=dp), allocatable :: fout_a(:, :, :), fout_b(:, :, :), out_c(:, :, :, :)
+    real(kind=dp) :: dev
+    integer :: i, j, k, s
+
+    ifail = 0
+    meshx = halfmesh(mx_t)
+    ek = single_gaussian_terms(0.9_dp)
+
+    allocate (fr(mx_t, my_t, mz_t, 2), fc(mx_t, my_t, mz_t, 2))
+    do s = 1, 2
+      do k = 1, mz_t
+        do j = 1, my_t
+          do i = 1, mx_t
+            fr(i, j, k, s) = gauss_bell(meshx(i), 2.0_dp)*gauss_bell(meshx(j), 2.0_dp) &
+                            &                           *gauss_bell(meshx(k), 2.0_dp)*(s - 1.5_dp)
+          end do
+        end do
+      end do
+    end do
+    fc = 0.0_dp
+    fc(:, :, :, 1) = CMPLX(fr(:, :, :, 1), fr(:, :, :, 2), dp)
+    fc(:, :, :, 2) = CMPLX(fr(:, :, :, 1), fr(:, :, :, 2), dp)
+
+    ! fold_form_factor: species-summed complex fold must equal the sum of the
+    ! species-summed folds of the real and imaginary parts, i.e.
+    !   fold(f_re + i f_im) = fold(f_re) + i fold(f_im)
+    ! with the same f_re = fr(:,:,:,1) and f_im = fr(:,:,:,2) as in fc.
+    call fold_form_factor(fc, fout, ek, ek, meshx, meshx, meshx, mx_t, my_t, mz_t, &
+    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor(spread(CMPLX(fr(:, :, :, 1), 0.0_dp, dp), 4, 2), fout_a, ek, ek, &
+    &                     meshx, meshx, meshx, mx_t, my_t, mz_t,                  &
+    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor(spread(CMPLX(0.0_dp, fr(:, :, :, 2), dp), 4, 2), fout_b, ek, ek, &
+    &                     meshx, meshx, meshx, mx_t, my_t, mz_t,                  &
+    &                     dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    ! (fold of a purely imaginary input is itself imaginary, so no extra
+    ! imaginary unit is needed in the recombination)
+    dev = maxval(abs(fout - (fout_a + fout_b)))
+    print *, '  complex fold_form_factor deviation:', dev
+    if (dev > 1.0e-12_dp) ifail = 1
+
+    ! fold_form_factor_reverse on a complex function
+    call fold_form_factor_reverse(fc(:, :, :, 1), out_c, ek, ek, meshx, meshx, meshx, &
+    &                            mx_t, my_t, mz_t, dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    call fold_form_factor_reverse(fr(:, :, :, 1), out_rr, ek, ek,  &
+    &                            meshx, meshx, meshx, mx_t, my_t, mz_t,            &
+    &                            dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    ! (compare the real parts only: the imaginary part of out_c carries the
+    ! fold of fr(:,:,:,2), checked implicitly by the linearity test above)
+    dev = maxval(abs(DBLE(out_c(:, :, :, 1)) - out_rr(:, :, :, 1)))
+    print *, '  complex reverse deviation:', dev
+    if (dev > 1.0e-12_dp) ifail = 1
+
+    ! No-folding semantics: unallocated expansions -> unallocated output
+    if (allocated(noexp_n%term)) then
+      print *, '  noexp_n unexpectedly allocated'
+      ifail = 1
+    end if
+    call fold_form_factor_reverse(fr(:, :, :, 1), out_r, noexp_n, noexp_n, meshx, meshx, meshx, &
+    &                            mx_t, my_t, mz_t, dx_t, 1, 1, 1, 1, 1, 1, .true.)
+    if (allocated(out_r)) then
+      print *, '  fold allocated output without expansions'
+      ifail = 1
+    end if
+  end subroutine test_complex_plumbing
+
+  !------------------------------------------------------------------------------
+  ! Helpers of the tests
+  !------------------------------------------------------------------------------
+
+  subroutine normalize_center(K, m)
+    ! Central-column normalization applied by gauss_1D (mesh discretization
+    ! correction), replicated for the manually built reference matrices.
+    integer, intent(in)       :: m
+    real(kind=dp), intent(inout) :: K(m, m)
+    integer :: ind
+
+    ind = m/2 + 1
+    K = K/(sum(K(:, ind)*dx_t))
+  end subroutine normalize_center
+
+  function gref(r1, r2)
+    ! Reference Gaussian kernel with the width set in gref_width; the
+    ! reflected term of build_reflection_kernel evaluates it at -r1.
+    real(kind=dp), intent(in) :: r1, r2
+    real(kind=dp) :: gref
+
+    gref = gauss_bell(abs(r1 - r2), gref_width)
+  end function gref
+
+end module folding_testing
+
+!===============================================================================
+program folding_unit_tests
+  use folding_testing
+  implicit none(type, external)
+
+  call run_folding_tests()
+end program folding_unit_tests

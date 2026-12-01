@@ -39,6 +39,6 @@ gfortran -cpp -c -ffree-line-length-none src/nucleons_form_factors.f90 -o ff.o  
 gfortran -cpp -c -ffree-line-length-none src/folding.f90                -o folding.o -J. -I.
 gfortran -cpp -ffree-line-length-none \
     "$SCRIPT_DIR/test_form_factors.f90" folding.o ff.o geninfo.o \
-    -o test_ff -J. -I.
+    -o test_ff -J. -I. -llapack -lblas
 
 ./test_ff
