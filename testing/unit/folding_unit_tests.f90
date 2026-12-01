@@ -151,42 +151,6 @@ contains
 
   !------------------------------------------------------------------------------
 
-  function ws_gaussian_convolution(r, Rws, a_ws, rk) result(v)
-    !------------------------------------------------------------------------------
-    ! 3D convolution of the Woods-Saxon density rho(a) = 1/(1 + exp((a-Rws)/a_ws))
-    ! with the normalized 3D Gaussian exp(-s^2/rk^2)/(rk sqrt(pi))^3, by radial
-    ! quadrature. The angular integral of the Gaussian over a sphere of radius
-    ! a around a point at distance r is
-    !   int dOmega exp(-|r e_z - a e_r|^2/rk^2)
-    !     = (pi rk^2/(r a)) exp(-(r^2 + a^2)/rk^2) sinh(2 r a/rk^2)
-    !     = (pi rk^2/(r a)) (e^{-(r-a)^2/rk^2} - e^{-(r+a)^2/rk^2}),
-    ! so
-    !   v(r) = int a^2 rho(a) (pi rk^2/r) (e^{-(r-a)^2/rk^2} - e^{-(r+a)^2/rk^2})
-    !          / (rk sqrt(pi))^3 da.
-    ! The r -> 0 limit is not implemented; the half-wedge test mesh has no
-    ! r = 0 point.
-    !------------------------------------------------------------------------------
-    real(kind=dp), intent(in) :: r, Rws, a_ws, rk
-    real(kind=dp) :: v
-    integer, parameter :: nq = 8001
-    real(kind=dp), parameter :: amax = 12.0_dp
-    real(kind=dp) :: a, da, rho, w
-    integer :: iq
-
-    da = amax/(nq - 1)
-    v = 0.0_dp
-    do iq = 1, nq
-      a = (iq - 1)*da
-      w = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
-      rho = 1.0_dp/(1.0_dp + exp((a - Rws)/a_ws))
-      v = v + w*a*rho*(pi*rk**2/r) &
-         &  *(exp(-((r - a)/rk)**2) - exp(-((r + a)/rk)**2))
-    end do
-    v = v*da/(rk*sqrt(pi))**3
-  end function ws_gaussian_convolution
-
-  !------------------------------------------------------------------------------
-
   function halfmesh(m) result(x)
     ! Coordinates of the half-wedge mesh, as inimesh builds them for redu = 1.
     integer, intent(in)  :: m
@@ -637,26 +601,46 @@ contains
 
   subroutine test_spherical_density(ifail)
     !------------------------------------------------------------------------------
-    ! Spherical Woods-Saxon density rho(r) = 1/(1 + exp((r-R)/a)) folded with
-    ! a single Gaussian (gamma_1D route, even axes p = +1). The folded result
-    ! must be spherical:
+    ! Spherical Woods-Saxon density rho(r) = 1/(1 + exp((r-Rws)/a_ws))
+    ! (Rws = 4 fm, a_ws = 0.8 fm) folded on the half-wedge mesh (gamma_1D
+    ! route, even axes p = +1) with three form factors: a single Gaussian,
+    ! the dipole expansion and the Galster expansion. The folded result must
+    ! be spherical:
     !  - invariant under permutation of the axes (isotropy of the machinery);
-    !  - equal to the analytic 3D convolution of the continuous WS density
-    !    with the 3D Gaussian of the same width (radial quadrature), up to
+    !  - equal to the radial convolution of the continuous WS density with
+    !    the form factor,
+    !      F(r) = (1/2 pi^2) int q^2 F_WS(q) G(q) sinc(qr) dq,
+    !    with F_WS the 3D Fourier transform of the WS density and G(q) the
+    !    Gaussian expansion of the form factor (radial quadrature), up to
     !    the interpolation error of the WS surface sampled on the mesh --
     !    exactness of the machinery itself is covered by
     !    test_gaussian_exactness, so this bound is loose.
+    ! The WS transform suppresses the integrand far above q ~ 1/a_ws, so the
+    ! quadrature cutoff (40 fm^-1) is safe even though the Galster expansion
+    ! is only constrained on [0, qexp_max] = [0, 10] fm^-1.
     !------------------------------------------------------------------------------
     integer, intent(out) :: ifail
+    type(gaussian_expansion) :: exps(3)
     real(kind=dp) :: meshx(mx_t), f(mx_t, my_t, mz_t), folded(mx_t, my_t, mz_t)
     real(kind=dp) :: dev, rel, r, Rws, a_ws, rk
-    integer :: i, j, k
+    real(kind=dp) :: q, sinc, v, integ, a, rho
+    real(kind=dp), allocatable :: qgrid(:), wq(:), fws(:), gq(:)
+    character(len=6) :: names(3)
+    integer, parameter :: nq = 8001, na = 8001
+    real(kind=dp), parameter :: qmax_q = 40.0_dp, amax = 20.0_dp
+    real(kind=dp) :: dq, da
+    integer :: e, i, j, k, it, iq, ia
 
     ifail = 0
     Rws = 4.0_dp
     a_ws = 0.8_dp
     rk = 0.9_dp
     meshx = halfmesh(mx_t)
+
+    exps(1) = single_gaussian_terms(rk)
+    exps(2) = dipole_gauss_terms()
+    exps(3) = galster_gauss_terms()
+    names = ['gauss ', 'dipole', 'galstr']
 
     do k = 1, mz_t
       do j = 1, my_t
@@ -667,40 +651,90 @@ contains
       end do
     end do
 
-    folded = fold_gaussian_terms(f, single_gaussian_terms(rk), make_axis(meshx, 1, 1), &
-    &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1))
+    ! q-space quadrature: grid, trapezoid weights, and F_WS(q)
+    dq = qmax_q/(nq - 1)
+    da = amax/(na - 1)
+    allocate (qgrid(nq), wq(nq), fws(nq))
+    do iq = 1, nq
+      qgrid(iq) = (iq - 1)*dq
+      wq(iq) = merge(0.5_dp, 1.0_dp, iq == 1 .or. iq == nq)
+    end do
+    do iq = 1, nq
+      q = qgrid(iq)
+      integ = 0.0_dp
+      do ia = 1, na
+        a = (ia - 1)*da
+        rho = 1.0_dp/(1.0_dp + exp((a - Rws)/a_ws))
+        if (q*a > 1.0e-10_dp) then
+          integ = integ + wq(ia)*a**2*rho*sin(q*a)/(q*a)
+        else
+          integ = integ + wq(ia)*a**2*rho
+        end if
+      end do
+      fws(iq) = 4.0_dp*pi*integ*da
+    end do
 
-    ! Isotropy: identical axes give identical matrices, so the fold must be
-    ! invariant under permutation of the indices (up to DGEMM rounding).
-    dev = 0.0_dp
-    do k = 1, mz_t
-      do j = 1, my_t
-        do i = 1, mx_t
-          dev = max(dev, abs(folded(i, j, k) - folded(j, i, k)))
-          dev = max(dev, abs(folded(i, j, k) - folded(i, k, j)))
+    do e = 1, 3
+      folded = fold_gaussian_terms(f, exps(e), make_axis(meshx, 1, 1), &
+      &        make_axis(meshx, 1, 1), make_axis(meshx, 1, 1))
+
+      ! G(q) of the expansion on the quadrature grid
+      allocate (gq(nq))
+      do iq = 1, nq
+        gq(iq) = 0.0_dp
+        do it = 1, size(exps(e)%term)
+          gq(iq) = gq(iq) + exps(e)%term(it)%weight &
+                  &      *exp(-(0.5_dp*exps(e)%term(it)%range*qgrid(iq))**2)
         end do
       end do
-    end do
-    rel = dev/maxval(abs(folded))
-    print *, '  spherical axis-permutation deviation (rel):', rel
-    if (rel > 1.0e-12_dp) ifail = 1
 
-    ! Radial reference: the convolution of the continuous WS density with the
-    ! 3D Gaussian of width rk (see ws_gaussian_convolution).
-    dev = 0.0_dp
-    do k = 1, mz_t
-      do j = 1, my_t
-        do i = 1, mx_t
-          r = sqrt(meshx(i)**2 + meshx(j)**2 + meshx(k)**2)
-          dev = max(dev, abs(folded(i, j, k) - ws_gaussian_convolution(r, Rws, a_ws, rk)))
+      ! Isotropy: identical axes give identical matrices, so the fold must be
+      ! invariant under permutation of the indices (up to DGEMM rounding).
+      dev = 0.0_dp
+      do k = 1, mz_t
+        do j = 1, my_t
+          do i = 1, mx_t
+            dev = max(dev, abs(folded(i, j, k) - folded(j, i, k)))
+            dev = max(dev, abs(folded(i, j, k) - folded(i, k, j)))
+          end do
         end do
       end do
+      rel = dev/maxval(abs(folded))
+      print *, '  spherical '//trim(names(e))//' axis-permutation deviation (rel):', rel
+      ! Single term: DGEMM rounding ~1e-15. The 192-term signed Galster sum
+      ! amplifies it to ~2e-12 by cancellation.
+      if (rel > 1.0e-10_dp) ifail = 1
+
+      ! Radial reference: convolution of the continuous WS density with the
+      ! form factor (see the subroutine header).
+      dev = 0.0_dp
+      do k = 1, mz_t
+        do j = 1, my_t
+          do i = 1, mx_t
+            r = sqrt(meshx(i)**2 + meshx(j)**2 + meshx(k)**2)
+            v = 0.0_dp
+            do iq = 1, nq
+              q = qgrid(iq)
+              if (q*r > 1.0e-10_dp) then
+                sinc = sin(q*r)/(q*r)
+              else
+                sinc = 1.0_dp
+              end if
+              v = v + wq(iq)*q**2*fws(iq)*gq(iq)*sinc
+            end do
+            v = v*dq/(2.0_dp*pi**2)
+            dev = max(dev, abs(folded(i, j, k) - v))
+          end do
+        end do
+      end do
+      rel = dev/maxval(abs(folded))
+      print *, '  spherical '//trim(names(e))//' convolution deviation (rel):', rel
+      ! Sampling-limited: the WS surface (a_ws = 0.8 fm on dx = 0.8 fm) gives
+      ! ~3e-5 on this mesh; the bound pins that order of magnitude.
+      if (rel > 1.0e-3_dp) ifail = 1
+
+      deallocate (gq)
     end do
-    rel = dev/maxval(abs(folded))
-    print *, '  spherical analytic-convolution deviation (rel):', rel
-    ! Sampling-limited: the WS surface (a_ws = 0.8 fm on dx = 0.8 fm) gives
-    ! ~3e-5 on this mesh; the bound pins that order of magnitude.
-    if (rel > 1.0e-3_dp) ifail = 1
 
   end subroutine test_spherical_density
 
