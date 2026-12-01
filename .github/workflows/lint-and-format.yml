@@ -10,11 +10,19 @@ name: Lint and Format
 on:
   workflow_call:
 
+env:
+  # Single definition point for the pinned CI container images and the
+  # global job timeout; referenced from all jobs below.
+  TIMEOUT_MINUTES: '45'
+  CONTAINER_GCC: 'ghcr.io/iaa-ulb/mocca-ci@sha256:f244f3191ca1cd60bca6439dd4e9434b3119482413141490d714c80dc2a53d54'
+  CONTAINER_ONEAPI: 'ghcr.io/iaa-ulb/mocca-ci-oneapi@sha256:5a9c9aca290f5d4da865af5421ed7a9e8470b8571d6bf9b97a81e89da4a8e275'
+
 jobs:
   lint-and-format:
     name: Lint and Format Check
     runs-on: ubuntu-latest
-    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    timeout-minutes: ${{ env.TIMEOUT_MINUTES }}
+    container: ${{ env.CONTAINER_GCC }}
 
     steps:
       - name: Checkout code
