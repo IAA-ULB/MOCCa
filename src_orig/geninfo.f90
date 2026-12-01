@@ -518,7 +518,8 @@ contains
     call MPI_ABORT(MPI_COMM_WORLD, 1, mpi_err) ! force all MPI ranks to stop
     ! with error code 1
 #endif
-    stop
+    stop 1 ! serial builds: a bare stop exits with status 0, which would
+           ! hide fatal errors from the exit-status checks in the test scripts
   end subroutine stp
 
   function transform_memory(N) result(mem)
