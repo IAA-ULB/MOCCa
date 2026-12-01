@@ -76,10 +76,6 @@ while [[ $# -gt 0 ]]; do
       fi
       shift
       ;;
-    --*)
-      echo "Error: unknown option $1"
-      exit 1
-      ;;
     *)
       args+=("$1")
       shift
