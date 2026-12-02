@@ -2,13 +2,10 @@
 # Magic-formula validation: at convergence, the energy computed from the
 # functional (E_fu) must coincide with the energy reconstructed from the
 # single-particle wavefunctions (E_sp) to within a tight tolerance.
-# This is a strong internal consistency check of the solver: it fails if
-# the energy build-up, the densities, or the spwf bookkeeping disagree.
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# Run for the well-deformed open-shell nucleus 162Dy (Z=66, N=96),
-# initialized from anisotropic Nilsson orbitals; not part of CI (realistic
-# battery, minutes per functional). By default the battery covers all five
-# BSkG functionals; a single case can be selected through arguments.
+# Run for the well-deformed open-shell nucleus 162Dy (Z=66, N=96).
+# By default the battery covers all five BSkG functionals; a single case can be
+# selected through arguments.
 #
 # Useage
 # ------
