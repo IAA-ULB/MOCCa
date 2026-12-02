@@ -18,6 +18,9 @@
 !  - preconditioning: the same solve with a kinetic CG preconditioner
 !    M^{-1} = (b_k + T)^{-1} (per state, b_k = |theta_k| exact, T the
 !    kinetic stencil) must converge in fewer iterations
+!  - the two-tier criterion (item 034): with a cutoff in a spectral gap
+!    and a loose tail tolerance for the states above it, the strict
+!    states converge to tol, the tail states to the loose tier
 !
 ! Tier: the 8^3 smoke test (seconds, suitable for CI); a 16^3 tier would
 ! stress the level spacing near the cutoff like a real run - run it locally
@@ -33,13 +36,19 @@ program spectrum_lobpcg_unit_tests
 
   integer               :: nx, mv, n, i, j, k, c, idim, s, lwork, info
   integer               :: dim
-  integer               :: iters_plain, iters_precond
+  integer               :: iters_plain, iters_precond, nwarm
   real(dp), allocatable :: mat(:,:), work(:), eigenvalues(:)
   real(dp), allocatable :: x(:,:,:), thetas(:), residuals(:)
   real(dp), allocatable :: x0(:,:,:), thetas2(:), residuals2(:)
-  real(dp)              :: dx, tol, err, dev, dv
+  real(dp), allocatable :: xw(:,:,:), xjunk(:,:,:)
+  real(dp), allocatable :: tolerances2(:)
+  real(dp)              :: dx, tol, err, dev, dv, tail_tol
   real(dp)              :: comp_shift(4) = (/ 0.0_dp, 0.7_dp, 1.3_dp, 2.1_dp /)
   integer, allocatable  :: seed(:)
+  ! Constant added to the whole spectrum for the deep-spectrum test (large
+  ! |theta| exercises the catastrophic-cancellation zone of the residual
+  ! identity); 0 for the base tests.
+  real(dp)              :: deep_shift = 0.0_dp
   character(len=16)     :: arg
 
   nx = 8
@@ -56,7 +65,8 @@ program spectrum_lobpcg_unit_tests
   dx  = 0.8_dp
   dv  = dx**3
   tol = 1.0e-4_dp
-  n   = 12
+  tail_tol = 1.0e-2_dp
+  n   = 15
   dim = 4*mv
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -71,7 +81,7 @@ program spectrum_lobpcg_unit_tests
   do j=1,nx
   do i=1,nx
      idim = gid(i, j, k, c)
-     mat(idim,idim) = 6.0_dp/(dx*dx) + comp_shift(c)
+     mat(idim,idim) = 6.0_dp/(dx*dx) + comp_shift(c) + deep_shift
      mat(idim, gid(mod(i,nx)+1, j, k, c)) = -1.0_dp/(dx*dx)
      mat(idim, gid(mod(i+nx-2, nx)+1, j, k, c)) = -1.0_dp/(dx*dx)
      mat(idim, gid(i, mod(j,nx)+1, k, c)) = -1.0_dp/(dx*dx)
@@ -83,12 +93,14 @@ program spectrum_lobpcg_unit_tests
   enddo
   enddo
 
-  ! Exact spectrum from a dense diagonalization.
+  ! Exact spectrum from a dense diagonalization, WITH eigenvectors: the
+  ! warm-start tests below need exact eigenpairs, and jobz='V' stores them
+  ! in mat itself - no extra memory.
   allocate(eigenvalues(dim), work(1))
-  call DSYEV('N', 'U', dim, mat, dim, eigenvalues, work, -1, info)
+  call DSYEV('V', 'U', dim, mat, dim, eigenvalues, work, -1, info)
   lwork = int(work(1)); deallocate(work); allocate(work(lwork))
-  call DSYEV('N', 'U', dim, mat, dim, eigenvalues, work, lwork, info)
-  deallocate(mat, work)
+  call DSYEV('V', 'U', dim, mat, dim, eigenvalues, work, lwork, info)
+  deallocate(work)
 
   allocate(x(mv,4,n), thetas(n), residuals(n))
   allocate(x0(mv,4,n), thetas2(n), residuals2(n))
@@ -104,8 +116,13 @@ program spectrum_lobpcg_unit_tests
      x(:,:,i) = x(:,:,i) / sqrt(dv*sum(x(:,:,i)**2))
   enddo
 
-  ! Unpreconditioned solve.
+  ! Unpreconditioned solve; x0 keeps the pristine random guess so every
+  ! later solve starts from the SAME initial guesses, not from the
+  ! previous solve's converged vectors.
   x0 = x
+  ! Pristine junk vectors for the warm-start tests: the warm-restart rounds
+  ! below overwrite x0 with converged vectors, which are NOT junk.
+  allocate(xjunk(mv,4,n)) ; xjunk = x0
   call lobpcg_solve(apply_test_h, mv, n, dv, x, tol, thetas, residuals,      &
        &            iterations = iters_plain)
 
@@ -136,8 +153,8 @@ program spectrum_lobpcg_unit_tests
   ! Preconditioned solve: same initial guesses (x0 saved before the first
   ! call), M^{-1} = (b_k + T)^{-1} per state, b_k = |theta_k| exact. Must
   ! converge to the same spectrum, in strictly fewer iterations.
-  x0 = x
-  call lobpcg_solve(apply_test_h, mv, n, dv, x0, tol, thetas2, residuals2,   &
+  x = x0
+  call lobpcg_solve(apply_test_h, mv, n, dv, x, tol, thetas2, residuals2,    &
        &            apply_m = apply_test_m, iterations = iters_precond)
   do i=1,n
      err = abs(thetas2(i) - eigenvalues(i))
@@ -163,6 +180,179 @@ program spectrum_lobpcg_unit_tests
   endif
   print '(a,i0,a,i0,a)', ' Preconditioned solve: ', iters_precond,           &
        &   ' iterations vs ', iters_plain, ' without (same spectrum, tol ok)'
+
+  ! Two-tier solve (item 034): the cutoff sits in the gap between the 1.3
+  ! and 1.6153 levels, so the sixfold-degenerate 0.9153 multiplet is
+  ! strict and an exactly-degenerate triplet is tail. Strict states
+  ! converge to tol, tail states to the loose tier. Checks: strict thetas
+  ! match the exact eigenvalues, strict residuals below tol, tail
+  ! residuals below the loose tier, the whole set orthonormal.
+  x = x0
+  allocate(tolerances2(n))
+  do i=1,n
+     tolerances2(i) = merge(tol, tail_tol, eigenvalues(i) < 1.45_dp)
+  enddo
+  call lobpcg_solve(apply_test_h, mv, n, dv, x0, tol, thetas2, residuals2,   &
+       &            tolerances = tolerances2)
+  do i=1,n
+     if(thetas2(i) < 1.45_dp) then
+        err = abs(thetas2(i) - eigenvalues(i))
+        if(err > 10.0_dp*tol) then
+           print '(a,i0,a,es10.2,a,es10.2)', ' FAIL: strict Ritz ', i,      &
+                &                ' deviates from the exact eigenvalue by ', &
+                &                err
+           stop 1
+        endif
+        if(residuals2(i) > tol) then
+           print *, 'FAIL: strict residual ', i, ' above the tolerance'
+           stop 1
+        endif
+     else if(residuals2(i) > 1.0_dp) then
+        print *, 'FAIL: tail residual ', i, ' above the tail tolerance'
+        stop 1
+     endif
+     dev = abs(sum(x0(:,:,i)**2) - 1.0_dp/dv)
+     if(dev > 1.0e-10_dp) then
+        print *, 'FAIL: two-tier eigenvectors are not orthonormal'
+        stop 1
+     endif
+  enddo
+  print '(a)', ' Two-tier solve: strict states at tol, tail at loose tier'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Warm-restart regression (item 034): re-solving warm from the previous
+  ! solve's output, the caller's reclassification-round pattern. Warm
+  ! starts contain eigenvector-quality states whose residual columns are
+  ! round-off; the solver must converge again, with the same spectrum, and
+  ! never report a Ritz value below the true minimum (the signature of the
+  ! broken non-orthonormal-basis solve). Three back-to-back restarts also
+  ! regression-test the cluster chatter near the cutoff: the 1.6153
+  ! sixfold multiplet sits at the strict-state edge and must not prevent
+  ! any round from converging.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  do i=1,3
+     call lobpcg_solve(apply_test_h, mv, n, dv, x0, tol, thetas2, residuals2)
+     do k=1,n
+        err = abs(thetas2(k) - eigenvalues(k))
+        if(err > 10.0_dp*tol) then
+           print '(a,i0,a,i0,a,es10.2)', ' FAIL: warm-restart round ', i,     &
+                &             ', Ritz value ', k, ' deviates by ', err
+           stop 1
+        endif
+        if(residuals2(k) > tol) then
+           print '(a,i0,a,i0)', ' FAIL: warm-restart round ', i,              &
+                &             ', residual ', k, ' above the tolerance'
+           stop 1
+        endif
+        if(thetas2(k) < eigenvalues(1) - 1.0e-6_dp) then
+           print '(a,i0,a,es10.2)', ' FAIL: warm-restart round ', i,          &
+                &             ': Ritz value below lambda_min, theta ',        &
+                &             thetas2(k)
+           stop 1
+        endif
+     enddo
+  enddo
+  print '(a)', ' Warm restarts: three rounds re-converge, spectrum stable'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Warm start with FP-exact eigenvectors mixed with junk states (item 034,
+  ! the primary trigger): the exact vectors' hX columns are parallel to
+  ! their own X columns to round-off, and the surviving post-orthogonal-
+  ! ization remainder has norm ~ eps*|theta|. The solver must repair those
+  ! columns (not renormalize round-off into the basis) and converge.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  nwarm = 8
+  xw = xjunk
+  do i=1,nwarm
+     do c=1,4
+        xw(:,c,i) = mat((c-1)*mv+1 : c*mv, i)
+     enddo
+     xw(:,:,i) = xw(:,:,i) / sqrt(dv*sum(xw(:,:,i)**2))
+  enddo
+  call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2)
+  do k=1,n
+     err = abs(thetas2(k) - eigenvalues(k))
+     if(err > 10.0_dp*tol) then
+        print '(a,i0,a,es10.2)', ' FAIL: warm exact+junk start, Ritz ', k,    &
+             &                ' deviates by ', err
+        stop 1
+     endif
+     if(residuals2(k) > tol) then
+        print *, 'FAIL: warm exact+junk start, residual above the tolerance'
+        stop 1
+     endif
+     if(thetas2(k) < eigenvalues(1) - 1.0e-6_dp) then
+        print '(a,es10.2)', ' FAIL: warm exact+junk start, Ritz value '//     &
+             &              'below lambda_min: ', thetas2(k)
+        stop 1
+     endif
+  enddo
+  print '(a)', ' Warm exact+junk start: converges, spectrum correct'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Per-state tolerances with states crossing the cutoff between rounds
+  ! (item 034): warm start from the two-tier solve's output, reclassify
+  ! strict/tail from the CONVERGED Ritz values (the caller's
+  ! reclassification loop), and re-solve. States that moved from tail to
+  ! strict now carry the strict tolerance.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  xw = x0
+  do i=1,n
+     tolerances2(i) = merge(tol, tail_tol, thetas2(i) < 1.45_dp)
+  enddo
+  call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2,   &
+       &            tolerances = tolerances2)
+  do k=1,n
+     if(thetas2(k) < 1.45_dp .and. residuals2(k) > tol) then
+        print *, 'FAIL: reclassified strict residual above the tolerance'
+        stop 1
+     endif
+     err = abs(thetas2(k) - eigenvalues(k))
+     if(err > 10.0_dp*tol) then
+        print '(a,i0,a,es10.2)', ' FAIL: reclassified Ritz ', k,              &
+             &                ' deviates by ', err
+        stop 1
+     endif
+  enddo
+  print '(a)', ' Reclassification round: warm solve with crossed states green'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Deep spectrum (item 034): h shifted by -300 MeV so |theta| ~ 300, warm
+  ! start at residual ~ 1e-7 - the input-quality band where the residual
+  ! identity sqrt(||hX||^2 - theta^2) cancels catastrophically and its
+  ! clip reported spurious exact-zero residuals (silent false convergence).
+  ! The direct residual must keep the solve honest: convergence, thetas at
+  ! the shifted eigenvalues, residuals below tol.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  deep_shift = -300.0_dp
+  xw = xjunk
+  do i=1,nwarm
+     do c=1,4
+        xw(:,c,i) = mat((c-1)*mv+1 : c*mv, i)
+     enddo
+     xw(:,:,i) = xw(:,:,i) + 1.0e-7_dp*x0(:,:,i)
+     xw(:,:,i) = xw(:,:,i) / sqrt(dv*sum(xw(:,:,i)**2))
+  enddo
+  call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2)
+  do k=1,n
+     err = abs(thetas2(k) - (eigenvalues(k) + deep_shift))
+     if(err > 10.0_dp*tol) then
+        print '(a,i0,a,es10.2)', ' FAIL: deep spectrum, Ritz ', k,            &
+             &                ' deviates by ', err
+        stop 1
+     endif
+     if(residuals2(k) > tol) then
+        print '(a,i0,es10.2)', ' FAIL: deep spectrum, residual ', k,          &
+             &                 residuals2(k)
+        stop 1
+     endif
+     if(thetas2(k) < eigenvalues(1) + deep_shift - 1.0e-6_dp) then
+        print '(a,es10.2)', ' FAIL: deep spectrum, Ritz value below '//       &
+             &              'lambda_min: ', thetas2(k)
+        stop 1
+     endif
+  enddo
+  print '(a)', ' Deep spectrum warm start: direct residuals honest, converged'
 
 contains
 
@@ -190,7 +380,7 @@ contains
             &                       - x(lidx(i, mod(j+nx-2, nx)+1, k),c)     &
             &                       - x(lidx(i, j, mod(k,nx)+1),c)           &
             &                       - x(lidx(i, j, mod(k+nx-2, nx)+1),c)     &
-            &              ) / (dx*dx) + comp_shift(c)*x(l,c)
+            &              ) / (dx*dx) + (comp_shift(c) + deep_shift)*x(l,c)
     enddo
     enddo
     enddo
@@ -199,9 +389,11 @@ contains
 
   !---------------------------------------------------------------------------
   ! M^{-1} acting on one residual column: per state k, a conjugate-gradient
-  ! solve of (b_k I + T) p = r, b_k = |theta_k| (the exact eigenvalue of that
-  ! state, known here), T the shift-free kinetic stencil of apply_test_h.
-  ! The operator is positive definite (T >= 0, b_k > 0); the solve damps the
+  ! solve of (b_k I + T) p = r, b_k = |theta_k| floored at 2.0 like the
+  ! caller's spectrum_precond_shift_floor (a zero shift, as for the lowest
+  ! state here, would make M = T singular and the CG direction break down),
+  ! T the shift-free kinetic stencil of apply_test_h. The operator is
+  ! positive definite (T >= 0, b_k > 0); the solve damps the
   ! high-mesh-frequency content of the residual.
   !---------------------------------------------------------------------------
   subroutine apply_test_m(mvv, r, k, p)
@@ -214,7 +406,7 @@ contains
     real(dp) :: initnorm, newnorm, oldnorm, acg, bcg, b_k
     integer  :: c, iter
 
-    b_k = abs(eigenvalues(k))
+    b_k = max(abs(eigenvalues(k)), 2.0_dp)
     p = 0.0_dp
     do c=1,4
        res      = r(:,c)
