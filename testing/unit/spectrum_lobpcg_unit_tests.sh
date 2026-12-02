@@ -19,6 +19,10 @@ fi
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
 
+# The solver is serial; the dense reference eigensolve and the DGEMMs thread
+# through the linked BLAS. Cap the threads like the integration tests do.
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
+
 # Transient work directory, destroyed at teardown; stdout goes to the
 # logs/ tree, per the testing conventions.
 WORK=$PWD/work/spectrum_lobpcg.$MESH

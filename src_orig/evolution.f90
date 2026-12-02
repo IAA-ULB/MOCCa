@@ -2014,7 +2014,7 @@ $N3    &                              dddpr,                                  &
       !   F      - the frozen mean-field potentials
       !   cutoff - FermiEnergy + spectrum_ecut per isospin (neutron, proton)
       !-----------------------------------------------------------------------
-      use geninfo, only : mv, stp, dv, neutrons, protons
+      use geninfo, only : mv, stp, dv, neutrons, protons, maxiter
       use derivatives, only : Derive_lap
       use parameterization, only : COM1body, nucleonmass, hbm
 
@@ -2104,7 +2104,7 @@ $N3   allocate(dddpr(mv,10,4))
             call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,                   &
                  &            sqrt(locking_treshold), thetas, resids,         &
                  &            apply_m = lobpcg_apply_m,                       &
-                 &            tolerances = tolerances)
+                 &            tolerances = tolerances, itmax = maxiter)
             if(all(strict .eqv. (thetas < cutoff(it))))                       &
                  &   exit
             if(nround == 6)                                                   &
