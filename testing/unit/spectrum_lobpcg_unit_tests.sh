@@ -29,16 +29,17 @@ rm -rf $WORK ; mkdir -p $WORK/src $LOGDIR
 # marker-free but goes through the same pass for uniformity. Hephaestos
 # resolves configs/ relative to the repository root.
 cd $ROOT
-for f in compilation geninfo spectrum_lobpcg_module; do
+for f in compilation geninfo timing spectrum_lobpcg_module; do
   python3 Hephaestos.py default mf 1 $WORK/src src_orig/$f.f90 > /dev/null || exit 1
 done
 
 cd $WORK
 gfortran -O2 -cpp -DUSE_MPI=0 -J . -c src/compilation.f90
 gfortran -O2 -cpp -DUSE_MPI=0 -J . -c src/geninfo.f90
+gfortran -O2 -cpp -DUSE_MPI=0 -J . -c src/timing.f90
 gfortran -O2 -cpp -DUSE_MPI=0 -J . -c src/spectrum_lobpcg_module.f90
 gfortran -O2 -J . -o spectrum_lobpcg_unit_tests \
-         ../../spectrum_lobpcg_unit_tests.f90 compilation.o geninfo.o spectrum_lobpcg_module.o -llapack -lblas
+         ../../spectrum_lobpcg_unit_tests.f90 compilation.o geninfo.o timing.o spectrum_lobpcg_module.o -llapack -lblas
 
 ./spectrum_lobpcg_unit_tests $MESH 2>&1 | tee $LOGDIR/spectrum_lobpcg_unit_tests.$MESH.out
 rc=${PIPESTATUS[0]}
