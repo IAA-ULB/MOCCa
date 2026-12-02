@@ -45,7 +45,7 @@ module Coulombmod
  !   (2) => Only direct
  !==============================================================================
 
- use geninfo,          only: nx, ny, nz, dx, dp, stp, fold_mesh_axes
+ use geninfo,          only: nx, ny, nz, dx, dp, stp, fold_mesh_axes, meshindex
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, dv, coulorder, coultreatment
  use compilation,      only: pi
@@ -137,8 +137,9 @@ contains
     call setup_coulomb(F)
     ! Solve Poissons equation for the charge density
     call solve_coulomb_worker(R%chargedensity,                         &
-    &                        F%CoulombPotential, F%ExchangePotential, &
-    &                        sx, sy, sz)
+    &                        F%CoulombPotential, sx, sy, sz)
+    ! The exchange potential, dressed with the nucleon form factors
+    call calculate_coulomb_exchange(R, F)
     ! Perform a folding of the potentials if needed
     call Obtain_folded_potentials(F, sx, sy, sz)
 
@@ -171,14 +172,11 @@ contains
     call setup_coulomb(F)
     ! Solve Poissons equation for the charge density
     call solve_coulomb_worker(dR%chargedensity,                        &
-    &                        F%CoulombPotential, F%ExchangePotential, &
-    &                        sx, sy, sz)
-    ! NOTE: at this point F%ExchangePotential contains the formula
-    !       of the Slater approximation applied to the perturbation
-    !       of the charge density; this of course makes no sense
-    !       and we correct it in the next call.
-    call calculate_linear_response_coulomb_exchange( &
-    &           R%chargedensity, dR%chargedensity, F%ExchangePotential)
+    &                        F%CoulombPotential, sx, sy, sz)
+    ! Linear response of the exchange potential, in the Slater approximation
+    ! applied to the point densities (and dressed with the form factors,
+    ! org item 038).
+    call calculate_linear_response_coulomb_exchange(R, dR, F)
 
     ! Perform a folding of the potentials if needed
     call Obtain_folded_potentials(F, sx, sy, sz)
@@ -186,10 +184,12 @@ contains
  end subroutine solve_coulomb_linear_response
 #endif
 
- subroutine solve_coulomb_worker_real(charge_density, coulomb_potential, exchange_potential, &
+ subroutine solve_coulomb_worker_real(charge_density, coulomb_potential, &
  &                                    sx, sy, sz)
     !-------------------------------------------------------------------------------------
-    ! Call the coulomb_solver for real charge densities.
+    ! Call the coulomb_solver for real charge densities. Only the direct
+    ! potential is solved here; the exchange potential is calculated in the
+    ! master routines (Slater approximation on the point densities).
     !
     ! Input:
     !   chargedensity   : the source charge density
@@ -197,19 +197,17 @@ contains
     !
     ! Output:
     !   coulomb_potential : the direct Coulomb potential
-    !   exchange_potential: the exchange Coulomb potential
     !
     !-------------------------------------------------------------------------------------
     real(KIND=dp), allocatable, intent(in)    :: charge_density(:,:,:)
     real(KIND=dp), allocatable, intent(inout) :: coulomb_potential(:,:,:)
-    real(KIND=dp), allocatable, intent(inout) :: exchange_potential(:,:,:)
     integer, intent(in)                       :: sx, sy, sz
 
-    call coulomb_solver(charge_density, coulomb_potential, exchange_potential,sx,sy,sz)
+    call coulomb_solver(charge_density, coulomb_potential, sx,sy,sz)
 
  end subroutine solve_coulomb_worker_real
 
-  subroutine solve_coulomb_worker_complex(charge_density, coulomb_potential, exchange_potential, &
+  subroutine solve_coulomb_worker_complex(charge_density, coulomb_potential, &
  &                               sx, sy, sz)
     !-------------------------------------------------------------------------------------
     ! Separate the solution of the Coulomb problem for complex charge densities into two
@@ -221,38 +219,33 @@ contains
     !
     ! Output:
     !   coulomb_potential : the direct Coulomb potential
-    !   exchange_potential: the exchange Coulomb potential
     !
     !-------------------------------------------------------------------------------------
     complex(KIND=dp), allocatable, intent(in)    :: charge_density(:,:,:)
     complex(KIND=dp), allocatable, intent(inout) :: coulomb_potential(:,:,:)
-    complex(KIND=dp), allocatable, intent(inout) :: exchange_potential(:,:,:)
     integer, intent(in)                          :: sx, sy, sz
 
     real(KIND=dp), allocatable :: Re_CD(:,:,:), Im_CD(:,:,:)
     real(KIND=dp), allocatable :: Re_CP(:,:,:), Im_CP(:,:,:)
-    real(KIND=dp), allocatable :: Re_EX(:,:,:), Im_EX(:,:,:)
 
     Re_CD = DBLE(charge_density)    ; Im_CD = AIMAG(charge_density)
     ! These potentials should not have values yet, but this is the same as an allocation with correct sizes...
     Re_CP = DBLE(coulomb_potential) ; Im_CP = AIMAG(coulomb_potential)
-    Re_EX = DBLE(exchange_potential); Im_EX = AIMAG(exchange_potential)
 
     ! Solve the real part ...
-    call coulomb_solver(Re_CD, Re_CP, Re_Ex, sx, sy, sz)
+    call coulomb_solver(Re_CD, Re_CP, sx, sy, sz)
     ! ... and the imaginary part of the Coulomb equation
-    call coulomb_solver(Im_CD, Im_CP, Im_Ex, sx, sy, sz)
+    call coulomb_solver(Im_CD, Im_CP, sx, sy, sz)
 
     ! ... and sum the results
     coulomb_potential  = DCMPLX(Re_CP, Im_CP)
-    exchange_potential = DCMPLX(Re_EX, Im_EX)
 
  end subroutine solve_coulomb_worker_complex
 
- subroutine coulomb_solver(charge_density, coulomb_potential, exchange_potential, &
+ subroutine coulomb_solver(charge_density, coulomb_potential, &
  &                               sx, sy, sz)
     !----------------------------------------------------------------------------------------
-    ! Solve the Coulomb problem for a given (real) charge density.
+    ! Solve the (direct) Coulomb problem for a given (real) charge density.
     !
     ! Input:
     !   chargedensity   : the source charge density
@@ -260,12 +253,10 @@ contains
     !
     ! Output:
     !   coulomb_potential : the direct Coulomb potential
-    !   exchange_potential: the exchange Coulomb potential
     !
     !----------------------------------------------------------------------------------------
     real(KIND=dp), allocatable, intent(in)    :: charge_density(:,:,:)
     real(KIND=dp), allocatable, intent(inout) :: coulomb_potential(:,:,:)
-    real(KIND=dp), allocatable, intent(inout) :: exchange_potential(:,:,:)
     integer, intent(in)                       :: sx, sy, sz
 
     real(KIND=dp), allocatable      :: source(:,:,:)
@@ -347,55 +338,122 @@ $REDUZ  coul_offset_z = 0
     ! Hephaestos modifies directly the Coulomb_Laplacian routine when necessary
     call conjug_grad (coulomb_potential,Source, sx,sy,sz,1000,.false.,prec)
 
-    ! Calculate the exchange potential
-    call calculate_coulomb_exchange_potential(charge_density, exchange_potential)
-
     call stop_timer(T_coulomb)
     deallocate(source)
  end subroutine coulomb_solver
 
- subroutine calculate_coulomb_exchange_potential(rho, Ep)
+ subroutine calculate_coulomb_exchange(R, F)
   !-----------------------------------------------------------------------------
-  ! This routine calculates the Coulomb exchange potential.
+  ! This routine calculates the Coulomb exchange potential, in the Slater
+  ! approximation, from the POINT proton and neutron densities. When the
+  ! charge densities are folded with Gaussian form factors, the exchange is
+  ! not folded but dressed with the density-dependent renormalisation built
+  ! from the form factors (org item 038): the proton and neutron blocks
+  ! receive
+  !     U_s = -(3/pi)^(1/3) e2 rho_s^(1/3) mu_s(rho_s) .
   !
   ! Input:
-  !    rho : the charge density
+  !    R : the density vector with the point proton/neutron densities
   ! Output:
-  !    Ep  : the exchange potential
+  !    F : F%ExchangePotential carries the proton (charge) exchange;
+  !        when the charge densities are folded, F%FoldedExchange carries
+  !        the unfolded dressed exchange of the proton and neutron blocks.
   !-----------------------------------------------------------------------------
-  real(KIND=dp), intent(in)  :: rho(:,:,:)
-  real(KIND=dp), intent(out) :: Ep(:,:,:)
+  use geninfo, only: meshindex
+  use coulomb_exchange_dressing, only: slater_potential_factor, exchange_dressing_active, &
+  &                                    proton_species, neutron_species
 
-  if(Coultreatment.eq.1) then
-    ! Exchange potential in Slater approximation
-    Ep = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2*(rho**(1.0_dp/3.0_dp))
-  else
-    ! No Coulomb Exchange
-    Ep = 0.0d0
+  type(DensityVector), intent(in)      :: R
+  type(PotentialVector), intent(inout) :: F
+  real(KIND=dp) :: rho_p, rho_n
+  integer       :: i,j,k, mi
+
+  if(Coultreatment.ne.1) then
+    F%ExchangePotential = 0.0d0
+    return
   endif
- end subroutine calculate_coulomb_exchange_potential
+
+  if(.not. allocated(F%FoldedExchange) .and. exchange_dressing_active()) then
+    allocate (F%FoldedExchange(nx,ny,nz,2))
+  endif
+
+  do k=1,nz
+    do j=1,ny
+      do i=1,nx
+        mi = meshindex(i,j,k)
+        rho_p = DBLE(R%D_I_I(mi, proton_species))
+        rho_n = DBLE(R%D_I_I(mi, neutron_species))
+        F%ExchangePotential(i,j,k) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2             &
+        &   * slater_potential_factor(rho_p, proton_species)                    &
+        &   * rho_p**(1.0_dp/3.0_dp)
+        if(allocated(F%FoldedExchange)) then
+          F%FoldedExchange(i,j,k,proton_species) = F%ExchangePotential(i,j,k)
+          F%FoldedExchange(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
+          &   * slater_potential_factor(rho_n, neutron_species)                 &
+          &   * rho_n**(1.0_dp/3.0_dp)
+        endif
+      enddo
+    enddo
+  enddo
+ end subroutine calculate_coulomb_exchange
 
 #if($FAM == 1)
- subroutine calculate_linear_response_coulomb_exchange(rho, drho, dEp)
+ subroutine calculate_linear_response_coulomb_exchange(R, dR, F)
   !-----------------------------------------------------------------------------
-  ! This routine calculates the linear response of the Coulomb exchange potential.
+  ! Linear response of the Coulomb exchange potential, in the Slater
+  ! approximation applied to the point densities. With folded charge
+  ! densities the exchange is dressed (org item 038): the response of
+  ! zeta(rho) e_Slater(rho) contains the extra (zeta + rho dzeta/drho) term
+  ! through slater_response_factor.
   !
   ! Input:
-  !    rho : the - unperturbed - charge density
-  !   drho : the perturbation to the charge density
+  !    R, dR : density vectors; the point proton/neutron densities of R and
+  !            their perturbations in dR
   ! Output:
-  !    Ep  : the linear response of the exchange potential
+  !    F : F%ExchangePotential carries the proton (charge) response;
+  !        when the charge densities are folded, F%FoldedExchange carries
+  !        the unfolded response of the proton and neutron blocks.
   !-----------------------------------------------------------------------------
-  complex(KIND=dp), intent(in)  :: rho(:,:,:), drho(:,:,:)
-  complex(KIND=dp), intent(out) :: dEp(:,:,:)
+  use geninfo, only: meshindex
+  use coulomb_exchange_dressing, only: slater_potential_factor, slater_response_factor, &
+  &                                    proton_species, neutron_species
 
-  if(Coultreatment.eq.1) then
-    ! Linear response of the exchange potential in Slater approximation
-    dEp = -(3.0d0/pi)**(1.0d0/3.0d0)*e2* (1.0d0/3.0d0)* rho**(-2.0d0/3.0d0) * drho
-  else
-    ! No Coulomb Exchange
-    dEp = 0.0d0
+  type(DensityVector), intent(in)      :: R, dR
+  type(PotentialVector), intent(inout) :: F
+  real(KIND=dp)    :: rho_p, rho_n
+  complex(KIND=dp) :: drho_p, drho_n
+  integer          :: i,j,k, mi
+
+  if(Coultreatment.ne.1) then
+    F%ExchangePotential = 0.0d0
+    return
   endif
+
+  if(.not. allocated(F%FoldedExchange) .and. exchange_dressing_active()) then
+    allocate (F%FoldedExchange(nx,ny,nz,2))
+  endif
+
+  do k=1,nz
+    do j=1,ny
+      do i=1,nx
+        mi = meshindex(i,j,k)
+        rho_p  = DBLE(R%D_I_I(mi, proton_species))
+        rho_n  = DBLE(R%D_I_I(mi, neutron_species))
+        drho_p = dR%D_I_I(mi, proton_species)
+        drho_n = dR%D_I_I(mi, neutron_species)
+        F%ExchangePotential(i,j,k) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2*(1.0_dp/3.0_dp) &
+        &     * slater_response_factor(rho_p, proton_species)                       &
+        &     * rho_p**(-2.0_dp/3.0_dp) * drho_p
+        if(allocated(F%FoldedExchange)) then
+          F%FoldedExchange(i,j,k,proton_species) = F%ExchangePotential(i,j,k)
+          F%FoldedExchange(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
+          &   * (1.0_dp/3.0_dp)                                                 &
+          &   * slater_response_factor(rho_n, neutron_species)                  &
+          &   * rho_n**(-2.0_dp/3.0_dp) * drho_n
+        endif
+      enddo
+    enddo
+  enddo
  end subroutine calculate_linear_response_coulomb_exchange
 #endif
 
@@ -434,12 +492,12 @@ $REDUZ  coul_offset_z = 0
     &                             F%FoldedCoul, ff_neutron, ff_proton, &
     &                             ax, ay, az, folding_exact_interpolation)
 
-    ! If necessary, also obtain the folding of the exchange potential
-    if(coultreatment .eq. 1) then
-      call fold_form_factor_reverse(F%ExchangePotential(ix:ex,iy:ey,iz:ez), &
-      &                             F%FoldedExchange, ff_neutron, ff_proton, &
-      &                             ax, ay, az, folding_exact_interpolation)
-    elseif(allocated(F%FoldedCoul)) then
+    ! The exchange potential is NOT folded (org item 038): with folded charge
+    ! densities it is dressed with the form factors, and the per-species
+    ! unfolded exchange was stored in F%FoldedExchange by
+    ! calculate_coulomb_exchange. Ensure it exists when the direct potential
+    ! is folded.
+    if(coultreatment .ne. 1 .and. allocated(F%FoldedCoul)) then
       if(.not. allocated(F%FoldedExchange)) then
         allocate (F%FoldedExchange(nx,ny,nz,2))
       endif
@@ -732,23 +790,47 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
  function coulomb_energy_exchange(R) result(CEnergy)
     !---------------------------------------------------------------------------
     ! Calculate the (exchange) electrostatic energy of the system in the Slater
-    ! approximation.
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! approximation. With folded charge densities (Gaussian form factors) the
+    ! exchange energy density is the dressed one (org item 038):
+    !     E_x = Sum_s Int zeta_s(rho_s) e_Slater(rho_s) d^3r ,
+    ! evaluated on the POINT densities; zeta = 1 recovers the Slater value.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !    R :  a set of mean-field densities
     !---------------------------------------------------------------------------
     use vectors, only: DensityVector
+    use coulomb_exchange_dressing, only: zeta_exchange, exchange_dressing_active, &
+    &                                    proton_species, neutron_species
 
     type(DensityVector), intent(in) ::R
     real(KIND=dp) :: factor, Cenergy
+    real(KIND=dp) :: rho_p, rho_n
+    integer       :: i,j,k, mi
 
     Cenergy = 0.0_dp
     if(coultreatment.ne.1) return
 
-    factor  = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*dv
-    ! The call to DBLE is superfluous for mean-field calculations but
-    ! takes care of FAM calculations.
-    Cenergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
+    if(.not. exchange_dressing_active()) then
+      factor  = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*dv
+      ! The call to DBLE is superfluous for mean-field calculations but
+      ! takes care of FAM calculations.
+      Cenergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
+      return
+    endif
+
+    ! Dressed: Sum_s Int zeta_s(rho_s) e_Slater(rho_s) d^3r on the POINT densities
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          rho_p = DBLE(R%D_I_I(meshindex(i,j,k), proton_species))
+          rho_n = DBLE(R%D_I_I(meshindex(i,j,k), neutron_species))
+          Cenergy = Cenergy + dv*(                                              &
+          &   zeta_exchange(rho_p, proton_species)*DBLE(rho_p**(4.0d0/3.0d0))   &
+          & + zeta_exchange(rho_n, neutron_species)*DBLE(rho_n**(4.0d0/3.0d0)))
+        enddo
+      enddo
+    enddo
+    Cenergy = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*Cenergy
  end function coulomb_energy_exchange
 
  subroutine conjug_grad (Solution,SourceTerm,sx,sy,sz,MaxIteration,iprint,Precis)

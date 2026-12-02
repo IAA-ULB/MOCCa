@@ -37,6 +37,7 @@ FORTRANFILES=['compilation.f90'   , 'geninfo.f90'      , 'sphericalharmonics.f90
               'constants.f90'     , 'printing.f90'     , 'HFB.f90',
               'HFB_gradient.f90'  , 'HFB_direct.f90'   , 'nucleons_form_factors.f90',
               'folding.f90' ,
+              'coulomb_exchange_dressing.f90',
               'nil8.f90'          , 'coulomb.f90'      , 'derivatives.f90'   ,
               'precondition.f90'  , 'wavefunctions.f90', 'basis_transform.f90',
               'hartree-fock.f90'  , 'BCS.f90'          , 'pairingcutoffs.f90',

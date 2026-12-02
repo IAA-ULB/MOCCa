@@ -210,7 +210,8 @@ contains
     !  - folding matrices for dealing with nucleon form factors get allocated 
     !    if needed for this parameterization
     !---------------------------------------------------------------------------
-    use nucleon_charge_form_factors, only: nucleon_ff_expansions
+    use nucleon_charge_form_factors, only: nucleon_ff_expansions, FF_GAUSSIAN
+    use coulomb_exchange_dressing, only: build_exchange_dressing
 
     character(len=20) :: name, func_file, toopen
     character(len=*), intent(in) :: name_param, func_name
@@ -342,15 +343,6 @@ $CHECKPARAMS
       endif
 #endif
 #endif
-
-      if((any(protonsize.ne.0.0d0) .or. any(neutronsize.ne.0.0d0)).and. &
-      &                                                 coultreatment.eq.1) then
-        print *, '============================================================='
-        print *, ' The current implementation of the Slater Coulomb exchange   '
-        print *, ' is incorrect when the finite size of the nucleonic charge   '
-        print *, ' densities are included.'
-        print *, '============================================================='
-        call stp('')
       endif
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -385,14 +377,6 @@ $CHECKPARAMS
         print *, ' will be retired.                                            '
       end if
 
-      if ((nucleon_ff_id .ne. FF_GAUSSIAN .or. &
-      &    any(abs(protonsize) .gt. 0.0_dp) .or. any(abs(neutronsize) .gt. 0.0_dp)) &
-      &   .and. coultreatment .eq. 1) then
-        print *, 'WARNING: the Slater Coulomb exchange energy is computed as  '
-        print *, ' rho_charge**(4/3); a folded charge density takes negative  '
-        print *, ' values and this energy will be NaN.                        '
-      end if
-
       folding_exact_interpolation = exact_coulomb_folding
 
       ! Resolve the string keyword onto the internal selection.
@@ -408,6 +392,24 @@ $CHECKPARAMS
         print *, '============================================================='
         print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
         print *, ' Gaussian expansion and cannot be used for folding.          '
+        print *, '============================================================='
+        call stp('')
+      if (nucleon_ff_id /= FF_GAUSSIAN .and. coultreatment == 1) then
+        print *, '============================================================='
+        print *, ' The dressed Slater Coulomb exchange (org item 038) is only  '
+        print *, ' implemented for the gaussian selection of nucleon_form_     '
+        print *, ' factor; the dipole/galster selections with coultreatment=1  '
+        print *, ' take a folded charge density that takes negative values and '
+        print *, ' produce NaN exchange energies.                              '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+      if (.not. exact_coulomb_folding .and. coultreatment == 1) then
+        print *, '============================================================='
+        print *, ' The dressed Slater Coulomb exchange (org item 038) requires '
+        print *, ' exact_coulomb_folding = .true.; the legacy gauss_1D route   '
+        print *, ' folds the exchange with coultreatment = 2.                  '
         print *, '============================================================='
         call stp('')
       end if
@@ -504,6 +506,12 @@ $BCASTPARAMS
     else
       call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
       &                          ff_proton, ff_neutron)
+    end if
+
+    ! Pair tables of the Coulomb exchange dressing (org item 038): built for
+    ! the gaussian selection only, on the exact-interpolation expansions.
+    if (nucleon_ff_id == FF_GAUSSIAN .and. exact_coulomb_folding) then
+      call build_exchange_dressing(ff_proton, ff_neutron)
     end if
 
   end subroutine readparameterization

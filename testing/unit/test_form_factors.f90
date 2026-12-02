@@ -31,6 +31,9 @@ program test_form_factors
                                          FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, &
                                          nucleon_ff_selection, nucleon_ff_expansions
   use folding, only: fold_form_factor, fold_form_factor_reverse, mesh_axis
+  use coulomb_exchange_dressing, only: build_exchange_dressing, zeta_exchange, &
+                                       slater_potential_factor, slater_response_factor, &
+                                       proton_species, neutron_species
 
   implicit none
 
@@ -455,6 +458,48 @@ program test_form_factors
       n_fail = n_fail + 1
       print '(A)', ' FAIL: zero sizes must give no expansion'
     end if
+  end block
+
+  !============================================================================
+  print '(A)', '============================================================'
+  print '(A)', ' TEST 11: Coulomb exchange dressing (Gaussian form factor)'
+  print '(A)', '============================================================'
+
+  block
+    real(kind=dp), parameter :: e2 = 1.439964_dp
+    real(kind=dp)            :: rho
+    type(gaussian_expansion) :: pexp
+    integer                  :: itest
+
+    ! r_ch = 0.84 fm Gaussian: the demo form factor G(q) = exp(-q^2/(4 beta^2))
+    ! with beta = sqrt(3/2)/r_ch; the expansion range r0 = 1/beta
+    ! (derivation file coulomb-exchange-energy-density-lda-*.py).
+    pexp = single_gaussian_terms(0.84_dp/sqrt(1.5_dp))
+    call build_exchange_dressing(pexp, pexp)
+
+    do itest = 1, 3
+      select case (itest)
+      case (1); rho = 0.04_dp
+      case (2); rho = 0.08_dp
+      case (3); rho = 0.16_dp
+      end select
+      ! energy density factor: python F/(3/4), Simpson in [0,2]
+      select case (itest)
+      case (1); rho = 0.04_dp
+        call check('11a: zeta (rho=0.04)', zeta_exchange(rho, proton_species), &
+                   0.8990264049_dp, 1.0e-8_dp, n_pass, n_fail)
+      case (2); rho = 0.08_dp
+        call check('11b: zeta (rho=0.08)', zeta_exchange(rho, proton_species), &
+                   0.8517163068_dp, 1.0e-8_dp, n_pass, n_fail)
+      case (3); rho = 0.16_dp
+        call check('11c: zeta (rho=0.16)', zeta_exchange(rho, proton_species), &
+                   0.7896325106_dp, 1.0e-8_dp, n_pass, n_fail)
+      end select
+    end do
+
+    ! Slater limit: zeta -> 1 as rho -> 0
+    call check('11d: zeta -> 1 (rho -> 0)', zeta_exchange(1.0e-15_dp, proton_species), &
+               1.0_dp, 1.0e-8_dp, n_pass, n_fail)
   end block
 
   print '(A)', ''

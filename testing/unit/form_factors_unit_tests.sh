@@ -27,7 +27,7 @@ mkdir -p "$TMP/src"
 
 # --- Preprocess the needed source files with Hephaestos (real geninfo) ---
 cd "$ROOT"
-for f in compilation.f90 gaussian_expansions.f90 geninfo.f90 nucleon_charge_form_factors.f90 folding.f90; do
+for f in compilation.f90 gaussian_expansions.f90 geninfo.f90 nucleon_charge_form_factors.f90 folding.f90 coulomb_exchange_dressing.f90; do
     python3 Hephaestos.py "$CONFIG" mf 0 "$TMP/src" "$SRC_ORIG/$f" > /dev/null
 done
 
@@ -38,8 +38,9 @@ gfortran -cpp -c -ffree-line-length-none src/gaussian_expansions.f90   -o ge.o -
 gfortran -cpp -c -ffree-line-length-none src/geninfo.f90               -o geninfo.o -J. -I.
 gfortran -cpp -c -ffree-line-length-none src/nucleon_charge_form_factors.f90 -o ff.o      -J. -I.
 gfortran -cpp -c -ffree-line-length-none src/folding.f90                -o folding.o -J. -I.
+gfortran -cpp -c -ffree-line-length-none src/coulomb_exchange_dressing.f90 -o dressing.o -J. -I.
 gfortran -cpp -ffree-line-length-none \
-    "$SCRIPT_DIR/test_form_factors.f90" folding.o ff.o ge.o geninfo.o \
+    "$SCRIPT_DIR/test_form_factors.f90" folding.o ff.o ge.o dressing.o geninfo.o \
     -o test_ff -J. -I. -llapack -lblas
 
 ./test_ff
