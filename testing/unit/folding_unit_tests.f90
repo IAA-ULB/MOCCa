@@ -72,7 +72,8 @@ contains
     ! Run all folding unit tests; exit status 0 (all passed) or 1 (failure).
     !------------------------------------------------------------------------------
     integer :: ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
-    &          ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, ifail
+    &          ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, &
+    &          ifail_hocom, ifail
 
 1   format("Test = ", a40, " Success = ", i4)
 9   format(" ----------------- Start of the folding testing routines -------------------")
@@ -90,6 +91,8 @@ contains
     print 1, 'Gaussian expansions reproduce G(q)', ifail_expansion
     call test_gaussian_exactness(ifail_exact)
     print 1, 'Gaussian/Gaussian exactness (gamma_1D)', ifail_exact
+    call test_hocom_shrink(ifail_hocom)
+    print 1, 'hocomform width shrink', ifail_hocom
     call test_dipole_folding(ifail_dipole)
     print 1, 'Dipole expansion folding', ifail_dipole
     call test_galster_folding(ifail_galster)
@@ -106,7 +109,8 @@ contains
     print 11
 
     ifail = max(ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
-    &           ifail_galster, ifail_octupole, ifail_spherical, ifail_complex)
+    &           ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, &
+    &           ifail_hocom)
     if (ifail == 0) print 12
     if (ifail /= 0) print 13
     call exit(ifail)
@@ -413,6 +417,58 @@ contains
     print *, '  exactness deviation:', dev
     if (dev > 1.0e-10_dp) ifail = 1
   end subroutine test_gaussian_exactness
+
+  subroutine test_hocom_shrink(ifail)
+    !------------------------------------------------------------------------------
+    ! The hocomform width shrink: nucleon_ff_expansions with hocom_width = w
+    ! builds the same Gaussian terms as with the .param sizes pre-shrunk by
+    ! r -> sqrt(r^2 - w^2) in each species' own convention, and w = 0 leaves
+    ! the sizes untouched.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: p_hoc, n_hoc, p_pre, n_pre, p_raw, n_raw
+    real(kind=dp) :: w, psize(2), nsize(2), ps(2), ns(2), dev
+    integer :: t
+
+    ifail = 0
+    w = 0.4_dp
+    ! neutronsize stores squared widths; protonsize stores widths
+    nsize = (/1.44_dp, 0.36_dp/)  ! physical r+ = 1.2, r- = 0.6
+    psize = (/1.5_dp, 0.6_dp/)    ! physical r+ = 1.0, r- = 0.632
+
+    call nucleon_ff_expansions(FF_GAUSSIAN, psize, nsize, p_hoc, n_hoc, &
+    &                          hocom_width=w)
+    ! Manually pre-shrunk .param sizes
+    ns(1) = nsize(1) - w**2
+    ns(2) = nsize(2) - w**2
+    do t = 1, 2
+      ps(t) = sqrt(psize(t)**2*(2.0_dp/3.0_dp) - w**2)*sqrt(3.0_dp/2.0_dp)
+    end do
+    call nucleon_ff_expansions(FF_GAUSSIAN, ps, ns, p_pre, n_pre)
+    call nucleon_ff_expansions(FF_GAUSSIAN, psize, nsize, p_raw, n_raw)
+
+    ! hocom expansion == expansion of the pre-shrunk sizes
+    dev = 0.0_dp
+    do t = 1, size(n_pre%term)
+      dev = max(dev, abs(n_hoc%term(t)%weight - n_pre%term(t)%weight), &
+      &             abs(n_hoc%term(t)%range - n_pre%term(t)%range))
+    end do
+    do t = 1, size(p_pre%term)
+      dev = max(dev, abs(p_hoc%term(t)%weight - p_pre%term(t)%weight), &
+      &             abs(p_hoc%term(t)%range - p_pre%term(t)%range))
+    end do
+    print *, '  hocom vs pre-shrunk widths deviation:', dev
+    if (dev > 1.0e-14_dp) ifail = 1
+
+    ! Shrink formula on the physical widths, and w = 0 leaves them alone
+    dev = max(abs(n_hoc%term(1)%range - sqrt(nsize(1) - w**2)), &
+    &         abs(p_hoc%term(1)%range - sqrt(psize(1)**2*(2.0_dp/3.0_dp) &
+    &                                          - w**2)), &
+    &         abs(n_raw%term(1)%range - sqrt(nsize(1))), &
+    &         abs(p_raw%term(1)%range - psize(1)*sqrt(2.0_dp/3.0_dp)))
+    print *, '  hocom shrink formula deviation:', dev
+    if (dev > 1.0e-14_dp) ifail = 1
+  end subroutine test_hocom_shrink
 
   subroutine test_dipole_folding(ifail)
     !------------------------------------------------------------------------------

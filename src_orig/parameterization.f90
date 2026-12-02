@@ -35,6 +35,7 @@ module parameterization
  
  use iso_fortran_env
  use pairingcutoffs
+ use geninfo, only: neutrons, protons
  use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, nucleon_ff_selection, &
  &                                     nucleon_ff_id, folding_exact_interpolation, &
  &                                     ff_proton, ff_neutron
@@ -150,8 +151,10 @@ $PARAMDECL
     ! instead of the (default) exact gamma_1D interpolation.
     logical :: exact_coulomb_folding = .true.
     !---------------------------------------------------------------------------
-    ! Retired keyword; only present so that old .param files with
-    ! hocomform=.false. still read. hocomform=.true. aborts the run.
+    ! Reproduction-only option for the BSkG1/2 mass-table runs: the harmonic-
+    ! oscillator centre-of-mass correction to the nucleon size of the folded
+    ! Gaussians. Requires nucleon_form_factor='gaussian' and the legacy
+    ! non-exact folding route (exact_coulomb_folding=.false.); aborts otherwise.
     logical :: hocomform = .false.
     !---------------------------------------------------------------------------
     ! The internal selection and the Gaussian expansions of the form factors
@@ -213,6 +216,7 @@ contains
     character(len=*), intent(in) :: name_param, func_name
     integer           :: io
     logical           :: exists
+    real(KIND=dp)     :: hocomw
 #if(USE_MPI>0)
     integer                             :: mpi_err
 #endif
@@ -351,12 +355,28 @@ $CHECKPARAMS
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! e) deprecated form-factor keywords and resolution of the selection
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Reproduction-only option: the HO-COM nucleon-size correction of the
+      ! BSkG1/2 mass-table runs. Defined only for the user Gaussians folded
+      ! with the legacy route; the correction has no old run to reproduce for
+      ! the analytic form factors or the exact interpolation.
       if (hocomform) then
-        print *, '============================================================='
-        print *, ' hocomform is no longer supported: the harmonic-oscillator   '
-        print *, ' COM correction is not implemented by the folding routines.  '
-        print *, '============================================================='
-        call stp('')
+        if (nucleon_ff_id /= FF_GAUSSIAN) then
+          print *, '============================================================='
+          print *, ' hocomform=.true. is a reproduction-only option for the      '
+          print *, ' BSkG1/2 mass-table runs and requires the gaussian selection '
+          print *, ' of nucleon_form_factor.                                     '
+          print *, '============================================================='
+          call stp('')
+        end if
+        if (exact_coulomb_folding) then
+          print *, '============================================================='
+          print *, ' hocomform=.true. is a reproduction-only option for the      '
+          print *, ' BSkG1/2 mass-table runs and requires exact_coulomb_folding  '
+          print *, ' = .false. (the legacy folding route).                       '
+          print *, '============================================================='
+          call stp('')
+        end if
       end if
 
       if (.not. exact_coulomb_folding) then
@@ -474,11 +494,42 @@ $BCASTPARAMS
     endif
     ! b) building the Gaussian expansions of the nucleon charge form factors
     !    for the resolved selection; these are handed to the folding routines
-    !    by the callers.
-    call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
-    &                          ff_proton, ff_neutron)
+    !    by the callers. The hocomform option shrinks the Gaussian widths by
+    !    the harmonic-oscillator centre-of-mass width B before the expansion
+    !    is built (reproduction of the BSkG1/2 mass tables).
+    if (hocomform) then
+      call hocomform_width(neutrons, protons, hbm, hocomw)
+      call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
+      &                          ff_proton, ff_neutron, hocom_width=hocomw)
+    else
+      call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
+      &                          ff_proton, ff_neutron)
+    end if
 
   end subroutine readparameterization
+
+  subroutine hocomform_width(n, z, hbm, w)
+    !---------------------------------------------------------------------------
+    ! Width of the harmonic-oscillator centre-of-mass motion whose variance is
+    ! removed from the folded Gaussian widths by the hocomform option
+    ! (reproduction of the BSkG1/2 mass tables):
+    !   w^2 = 1/(0.5*(hbar*omega/mbar)*A)
+    ! with hbar*omega = 41 MeV * A^{-1/3} and mbar the reduced 2 m/hbar^2 of
+    ! the neutron and proton hbm values.
+    !---------------------------------------------------------------------------
+    ! Input:  n, z - neutron and proton numbers of the nucleus
+    !         hbm  - hbar^2/m of both species [MeV fm^2]
+    ! Output: w    - the HO-COM width [fm]
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in)  :: n, z, hbm(2)
+    real(KIND=dp), intent(out) :: w
+    real(KIND=dp)              :: hbaromega, mbar
+
+    hbaromega = 41.0_dp*(n + z)**(-1.0_dp/3.0_dp)
+    mbar = 2.0_dp/(1.0_dp/hbm(1) + 1.0_dp/hbm(2))
+    w = sqrt(1.0_dp/(0.5_dp*hbaromega/mbar*(n + z)))
+
+  end subroutine hocomform_width
 
   subroutine resetparameterization()
     !---------------------------------------------------------------------------

@@ -62,8 +62,13 @@ conventions, kept for reproducibility of older results:
 - `exact_coulomb_folding = .false.` selects the legacy, non-exact
   `gauss_1D` folding route instead of the (default) exact interpolation;
   deprecated, kept to reproduce older results.
-- `hocomform` is no longer supported; `hocomform = .true.` aborts the
-  run, `.false.` is accepted silently for backwards compatibility.
+- `hocomform = .true.` is a reproduction-only option for the BSkG1/2
+  mass-table runs: it removes the harmonic-oscillator centre-of-mass
+  variance from the squared widths of the folded Gaussians,
+  `r -> sqrt(r^2 - w^2)` with `w^2 = 1/(0.5*(hbar*omega/mbar)*A)`,
+  `hbar*omega = 41 MeV * A^{-1/3}`. It requires the `gaussian` selection
+  and `exact_coulomb_folding = .false.` (the legacy route the tables were
+  produced with); any other combination aborts the run.
 
 ### Coulomb exchange
 

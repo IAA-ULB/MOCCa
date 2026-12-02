@@ -166,7 +166,8 @@ contains
     end select
   end function nucleon_ff_selection
 
-  subroutine nucleon_ff_expansions(id, proton_size, neutron_size, proton, neutron)
+  subroutine nucleon_ff_expansions(id, proton_size, neutron_size, proton, &
+  &                                neutron, hocom_width)
     !-----------------------------------------------------------------------------
     ! Build the Gaussian expansions of the proton and neutron charge form
     ! factors for a given selection. For FF_GAUSSIAN, the user-supplied sizes
@@ -176,22 +177,36 @@ contains
     !                                       r- = sqrt(neutron_size(2))
     !   protonsize  stores widths:  r+ = proton_size(1)*sqrt(2/3),
     !                               r- = proton_size(2)*sqrt(2/3)
+    !   When hocom_width is present, its variance w^2 is removed from every
+    !   nonzero width (the harmonic-oscillator COM correction of the BSkG1/2
+    !   mass-table runs, hocomform in the .param file).
     !
     ! Input:  id            - internal identifier (FF_*)
     !         proton_size   - the protonsize entries of the .param file
     !         neutron_size  - the neutronsize entries of the .param file
+    !         hocom_width   - optional, the HO-COM width w [fm]
     ! Output: proton/neutron - Gaussian expansions of the charge form factors
     !-----------------------------------------------------------------------------
     integer, intent(in)       :: id
     real(kind=dp), intent(in) :: proton_size(2), neutron_size(2)
     type(gaussian_expansion), intent(out) :: proton, neutron
+    real(kind=dp), intent(in), optional :: hocom_width
+    real(kind=dp) :: rplus_n, rminus_n, rplus_p, rminus_p
 
     select case (id)
     case (FF_GAUSSIAN)
-      call gaussian_terms_from_sizes(sqrt(neutron_size(1)), sqrt(neutron_size(2)), &
-      &                              neutron)
-      call gaussian_terms_from_sizes(proton_size(1)*sqrt(2.0_dp/3.0_dp), &
-      &                              proton_size(2)*sqrt(2.0_dp/3.0_dp), proton)
+      rplus_n  = sqrt(neutron_size(1))
+      rminus_n = sqrt(neutron_size(2))
+      rplus_p  = proton_size(1)*sqrt(2.0_dp/3.0_dp)
+      rminus_p = proton_size(2)*sqrt(2.0_dp/3.0_dp)
+      if (present(hocom_width)) then
+        rplus_n  = hocom_shrink_width(rplus_n,  hocom_width)
+        rminus_n = hocom_shrink_width(rminus_n, hocom_width)
+        rplus_p  = hocom_shrink_width(rplus_p,  hocom_width)
+        rminus_p = hocom_shrink_width(rminus_p, hocom_width)
+      end if
+      call gaussian_terms_from_sizes(rplus_n, rminus_n, neutron)
+      call gaussian_terms_from_sizes(rplus_p, rminus_p, proton)
     case (FF_GALSTER)
       proton = dipole_gauss_terms()
       neutron = galster_gauss_terms()
@@ -229,6 +244,26 @@ contains
       expansion%term(1)%weight = -1.0_dp
     end if
   end subroutine gaussian_terms_from_sizes
+
+  pure function hocom_shrink_width(r, w) result(rs)
+    !---------------------------------------------------------------------------
+    ! Remove the HO-COM variance w^2 from the Gaussian width r:
+    ! r -> sqrt(r^2 - w^2). Zero widths (unused sizes) are left alone;
+    ! a width smaller than the HO-COM width is rejected: the old code
+    ! silently produced NaN there.
+    !---------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: r, w
+    real(kind=dp) :: rs
+
+    if (r <= 0.0_dp) then
+      rs = r
+    else if (r <= w) then
+      error stop "nucleon_ff_expansions: hocomform removes the full width &
+      &of a folding Gaussian (r <= w); check the nucleon sizes."
+    else
+      rs = sqrt(r**2 - w**2)
+    end if
+  end function hocom_shrink_width
 
   pure function upper_case(string) result(upper)
     ! Local, self-contained uppercasing (this module avoids a geninfo
