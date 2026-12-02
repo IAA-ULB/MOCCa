@@ -5,23 +5,38 @@
 ! The subspace has dimension exactly n (the block's spwf count, from the
 ! Chebyshev count) with the basis {X, R, P}: X the current eigenvector
 ! approximations, R = hX - X Theta the residuals, P the previous step
-! directions. One dense projected eigensolve per iteration (DGEMM + DSYEV);
-! the preconditioner M enters through an optional procedure argument applying
-! M^{-1} to one residual column (column index passed along, so the caller can
-! use per-state parameters). Without it the residual block carries raw R and
+! directions (state-local: each state's own residual and previous step
+! carried through the same Ritz columns that rotate X). One dense
+! projected eigensolve per iteration (DGEMM + DSYEV); the preconditioner M
+! enters through an optional procedure argument applying M^{-1} to one
+! residual column (column index passed along, so the caller can use
+! per-state parameters). Without it the residual block carries raw R and
 ! convergence is locally linear (Knyazev 2001); with it, the block carries
-! M^{-1} R and the rate improves accordingly. Convergence when all
-! residuals ||h x - theta x|| are below the tolerance, uniformly over the
-! block.
+! M^{-1} R and the rate improves accordingly.
 !
 ! The basis is orthonormalized (modified Gram-Schmidt over all its columns,
 ! in the dv-weighted mesh metric) BEFORE h acts on it, so the Ritz rotation
-! keeps the new X dv-orthonormal and the residual identity
-! ||hX||^2_dv - theta^2 is exact.
+! keeps the new X dv-orthonormal and the projected problem is the standard
+! one. A column whose post-orthogonalization norm falls below
+! orthonormalize_drop_tol is replaced by a fresh random spinor: this covers
+! the residual of a converged state (round-off noise) AND the hX column of
+! a warm start that already contains eigenvector-quality states, where
+! h x_k is parallel to x_k to round-off and the surviving remainder has
+! norm ~ eps*|theta|. Without the repair such a column is renormalized
+! from its round-off component along x_k, the basis is non-orthonormal by
+! construction, and the standard eigensolve on it returns Ritz values
+! outside the true spectrum - one broken iteration poisons the solve.
 !
-! A residual already below the tolerance contributes a nearly degenerate R
-! column that MGS would renormalize from round-off noise; such a column is
-! replaced by a fresh random spinor to keep the basis full rank.
+! The X-block shortcut hy = hx_store (h on the new X comes from the Ritz
+! rotation of hY by the same coefficient matrix) is valid only while X
+! stays orthonormal through the MGS pass; the basis repair and the
+! X-orthonormality check guard exactly that condition, and h is recomputed
+! on the X block whenever it is violated.
+!
+! Residuals are computed directly as ||h x - theta x||: the equivalent
+! identity sqrt(||hX||^2 - theta^2) cancels catastrophically for deep
+! states (|theta| >> 1) and its max(0,...) clip can report a spurious
+! exact-zero residual, i.e. silent false convergence.
 !
 ! The application of h is supplied as a procedure argument, so this module
 ! is self-contained: the spectrum driver passes apply_sphamil with the
@@ -44,6 +59,17 @@ module spectrum_lobpcg_module
   public :: lobpcg_solve
 
   integer, parameter :: lobpcg_max_iter = 200   ! Iteration ceiling of the solve
+  ! Post-orthogonalization norm below which a basis column is replaced by a
+  ! fresh random spinor; eps*|theta| of a round-off-parallel hX column sits
+  ! orders of magnitude below it for any physically reachable |theta|.
+  real(dp), parameter :: orthonormalize_drop_tol = 1.0e-10_dp
+  ! X-block orthonormality defect above which the hy = hx_store shortcut is
+  ! refused and h is recomputed on the X block.
+  real(dp), parameter :: x_orth_defect_tol = 1.0e-10_dp
+
+  ! Distinct seed per random_state call: the same column index must draw a
+  ! different vector in every iteration and warm-restart round.
+  integer, save :: random_state_calls = 0
 
   abstract interface
      !-------------------------------------------------------------------------
@@ -87,11 +113,12 @@ contains
   !   n         - subspace dimension: the block's spwf count
   !   dv        - mesh integration weight
   !   x         - initial guesses, (mv,4,n)
-  !   tolerance - uniform residual criterion on sqrt(||r||^2)
+  !   tolerance - residual criterion on sqrt(||r||^2) for states without
+  !               their own entry in tolerances
   ! Output:
   !   x         - the lowest-n eigenvectors, orthonormal, ascending theta
   !   thetas    - the Ritz eigenvalues
-  !   residuals - the residual norms sqrt(dv ||h x||^2 - theta^2)
+  !   residuals - the residual norms ||h x - theta x||
   !   iterations - optional: the iteration count at convergence
   ! Errors out (stp) at the iteration ceiling: the caller's overallocation
   ! covers the count, so non-convergence means the solve failed - no silent
@@ -107,17 +134,22 @@ contains
     real(dp), intent(inout)      :: x(mv,4,n)
     real(dp), intent(in)         :: tolerance
     real(dp), intent(out)        :: thetas(n), residuals(n)
-    ! Per-state tolerances: states the caller does not need converged (the
-    ! overallocated block tail above the cutoff) get a loose one, so their
-    ! slow tail convergence cannot stall the uniform criterion.
+    ! Per-state residual criteria: states the caller does not need converged
+    ! (the overallocated block tail above the cutoff) get a loose one, so
+    ! their slow tail convergence cannot stall the block; the same value
+    ! decides when the state's residual column counts as noise and is
+    ! replaced by a fresh random spinor.
     real(dp), intent(in), optional :: tolerances(n)
     integer, intent(out), optional :: iterations
 
     real(dp), allocatable :: y(:,:,:), hy(:,:,:), g(:,:), c(:,:), work(:)
-    real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), residual(:)
-    real(dp), allocatable :: ynew(:,:)
-    real(dp), allocatable :: w(:)
-    integer               :: m, k, j, it, lwork, info
+    real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
+    real(dp), allocatable :: ynew(:,:), xov(:,:)
+    real(dp), allocatable :: w(:), tolv(:)
+    logical, allocatable  :: replaced(:)
+    real(dp)              :: defect
+    integer               :: m, k, it, lwork, info
+    logical               :: x_broken
 
     external :: DSYEV
 
@@ -125,26 +157,36 @@ contains
          &               'lobpcg_solve')
     if(n  <= 0) call stp('lobpcg_solve: empty block.', 'lobpcg_solve')
 
+    allocate(tolv(n))
+    if(present(tolerances)) then
+       tolv = tolerances
+    else
+       tolv = tolerance
+    endif
+
     ! Allocatable locals persist across calls (one call per symmetry block);
     ! reallocate for this block's mv and n.
-    if(allocated(y)) deallocate(y, hy, hx_store, p_store, residual)
+    if(allocated(y)) deallocate(y, hy, hx_store, p_store, r_store)
     allocate(y(mv,4,3*n), hy(mv,4,3*n), hx_store(mv,4,n),                    &
-         &   p_store(mv,4,n), residual(n), ynew(mv,4))
+         &   p_store(mv,4,n), r_store(mv,4,n), ynew(mv,4), xov(n,n),         &
+         &   replaced(3*n))
     y = 0.0_dp
 
     do it=1, lobpcg_max_iter
 
-       m = 2*n ; if(it > 1) m = 3*n
+       m = merge(3*n, 2*n, it > 2)
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        ! The basis: {X, hX} cold, {X, R} at it = 2 (no P exists yet), and
        ! {X, R, P} from it = 3 on - P = R would duplicate the R block,
        ! since R is recomputed from the same x and thetas. With a
-       ! preconditioner the residual block carries M^{-1} R. A residual
-       ! already below the tolerance is replaced by a fresh random spinor
-       ! to keep the basis full rank. Orthonormalized before h acts on it.
+       ! preconditioner the residual block carries M^{-1} R. A state whose
+       ! residual already meets its own criterion contributes a round-off
+       ! residual column; it is replaced by a fresh random spinor, while its
+       ! state-local P column is kept (it still carries direction).
+       ! Orthonormalized before h acts on it; degenerate columns are
+       ! repaired inside the orthonormalization.
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       m = merge(3*n, 2*n, it > 2)
        if(it == 1) then
           y(:,:,1:n) = x
           do k=1,n
@@ -152,57 +194,52 @@ contains
           enddo
        else
           y(:,:,1:n)     = x
-          y(:,:,n+1:2*n) = hx_store - state_times_theta(mv, n, x, thetas)
+          y(:,:,n+1:2*n) = r_store
           if(it > 2) y(:,:,2*n+1:3*n) = p_store
           do k=1,n
-             if(residuals(k) < tolerance) then
-                ! The state meets the criterion: its residual column is
-                ! round-off noise and its conjugation direction is stale,
-                ! both destabilizing the projected solve. Fresh random
-                ! columns keep the basis full rank for the others.
-                y(:,:,n+k)   = random_state(mv, k)
-                ! E1 experiment: keep the P column (state-local direction)
-             endif
+             if(residuals(k) < tolv(k)) y(:,:,n+k) = random_state(mv, k)
           enddo
           if(present(apply_m)) then
-             do k=1,n
-                call apply_m(mv, y(:,:,n+k), k, ynew)
-                y(:,:,n+k) = ynew
+             do k=n+1,2*n
+                call apply_m(mv, y(:,:,k), k-n, ynew)
+                y(:,:,k) = ynew
              enddo
           endif
        endif
-       call orthonormalize_block(mv, m, dv, y)
+
+       ! Is the X block orthonormal before the MGS pass? If not, the pass
+       ! modifies the X columns and the hx_store shortcut below is invalid
+       ! (its h belongs to the pre-MGS x) - h must be recomputed on them.
+       ! The same holds when the MGS repair replaces an X column.
+       call block_overlap(mv, n, dv, y, xov)
+       do k=1,n
+          xov(k,k) = xov(k,k) - 1.0_dp
+       enddo
+       defect = maxval(abs(xov))
+       x_broken = defect > x_orth_defect_tol
+
+       call orthonormalize_block(mv, m, dv, y, replaced)
+       x_broken = x_broken .or. any(replaced(1:n))
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! The action of h on the whole basis. The X block is free: x is a
-       ! rotation of the previous orthonormal basis and hx_store of the
-       ! previous hY by the SAME coefficient matrix, so h x = hx_store;
-       ! only the R and P columns (m - n of them) need applications.
+       ! The action of h on the whole basis. The X block is free while x is
+       ! a rotation of the previous orthonormal basis and hx_store of the
+       ! previous hY by the SAME coefficient matrix: h x = hx_store. If the
+       ! MGS pass modified the X block, that identity is broken and h is
+       ! recomputed on it - a stale hx_store here is self-sustaining (it is
+       ! rotated forward forever) and turns one bad iteration into
+       ! permanent garbage.
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       if(it == 1) then
-          do k=1,m
+       if(it > 1 .and. x_broken) then
+          do k=1,n
              hy(:,:,k) = apply_h(mv, y(:,:,k))
           enddo
-       else
+       else if(it > 1) then
           hy(:,:,1:n) = hx_store
-          do k=n+1,m
-             hy(:,:,k) = apply_h(mv, y(:,:,k))
-          enddo
        endif
-       if(it == 3) then
-          ! TEMP: which basis column's hy is not its h?
-          do k=1,m
-             ynew = apply_h(mv, y(:,:,k)) - hy(:,:,k)
-             print '(a,i6,es12.3)', ' DBGhy ', k, sqrt(dv*sum(ynew**2))
-          enddo
-          do k=1,m
-             do j=1,k-1
-                if(abs(dv*sum(y(:,:,k)*y(:,:,j))) > 1.0e-10_dp)                &
-                     &   print '(a,2i6,es12.3)', ' DBGorth ', k, j,            &
-                     &                   abs(dv*sum(y(:,:,k)*y(:,:,j)))
-             enddo
-          enddo
-       endif
+       do k=merge(n+1, 1, it > 1 .and. .not. x_broken), m
+          hy(:,:,k) = apply_h(mv, y(:,:,k))
+       enddo
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        ! The projected matrix G = Y^T hY and its lowest 2n Ritz pairs: the
@@ -212,14 +249,6 @@ contains
        allocate(g(m,m), c(m,n), w(m))
        call DGEMM('t','n', m, m, 4*mv, dv, y, 4*mv, hy, 4*mv,                   &
             &      0.0_dp, g, m)
-       ! TEMP instrumentation (item 034): projected matrix asymmetry.
-       do k=1,m
-          do j=k+1,m
-             if(abs(g(k,j) - g(j,k)) > 1.0e-10_dp*max(1.0_dp,abs(g(k,j))))      &
-                  &   print '(a,2i6,es12.3)', ' DBG asym ', k, j,               &
-                  &                               abs(g(k,j) - g(j,k))
-          enddo
-       enddo
        lwork = -1 ; allocate(work(1))
        call DSYEV('V', 'U', m, g, m, w, work, lwork, info)
        lwork = int(work(1)) ; deallocate(work) ; allocate(work(lwork))
@@ -228,73 +257,41 @@ contains
        if(info /= 0) call stp('lobpcg_solve: projected eigensolve '//           &
             &                 'failed.', 'lobpcg_solve')
 
-       c = g
+       c(1:m,1:n) = g(1:m,1:n)
        call rotate_basis(mv, m, n, y, c, x)
        thetas = w(1:n)
-       ! h on the new X comes from the rotation of hY, so the residual
-       ! identity ||hX||^2 - theta^2 is exact; it also seeds the next R.
+       ! h on the new X comes from the rotation of hY, so hx_store is h x
+       ! to round-off; it seeds the next residual block.
        call rotate_basis(mv, m, n, hy, c, hx_store)
-       ! State-local conjugate directions (item 034): each state's P is
-       ! its own residual and previous step carried forward through the
-       ! SAME Ritz columns that rotate X, p = R C_R + P C_P. Never a
-       ! Ritz-position assignment: the position-indexed vectors rotate
-       ! arbitrarily inside near-degenerate clusters, and the iteration
-       ! map chatters instead of contracting there.
+
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! Residuals of the new X, computed directly as r = h x - theta x:
+       ! the identity sqrt(||hX||^2 - theta^2) cancels catastrophically for
+       ! deep states and its clip can report a spurious zero. r_store is
+       ! the next iteration's R block, so this is the only place the
+       ! residual is ever formed.
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       do k=1,n
+          r_store(:,:,k) = hx_store(:,:,k) - thetas(k)*x(:,:,k)
+          residuals(k)   = sqrt(dv*sum(r_store(:,:,k)**2))
+       enddo
+       ! State-local conjugate directions: each state's P is its own
+       ! residual and previous step carried forward through the SAME Ritz
+       ! columns that rotate X, p = R C_R + P C_P. Never a Ritz-position
+       ! assignment: the position-indexed vectors rotate arbitrarily inside
+       ! near-degenerate clusters, and the iteration map chatters instead
+       ! of contracting there. At it = 1 there is no previous step: P is
+       ! the state's own residual.
        if(it == 1) then
-          do k=1,n
-             p_store(:,:,k) = hx_store(:,:,k) - thetas(k)*x(:,:,k)
-          enddo
+          p_store = r_store
        else
-          call rotate_basis(mv, m-n, n, y(:,:,n+1:m), c(n+1:m,1:n),         &
+          call rotate_basis(mv, m-n, n, y(:,:,n+1:m), c(n+1:m,1:n),             &
                &            p_store)
        endif
 
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! Residuals of the new X, and the convergence measure.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       do k=1,n
-          residuals(k) = sqrt(max(0.0_dp, dv*sum(hx_store(:,:,k)**2)            &
-           &                                      - thetas(k)**2))
-       enddo
-
        print '(a,i0,a,es10.2)', ' LOBPCG iteration ', it,                       &
             &                  ', max residual ', maxval(residuals)
-       ! TEMP instrumentation (item 034): per-state thetas/residuals.
-       if(it <= 6) then
-          ! Residual identity check: direct ||h x - theta x|| against the
-          ! stored-rotation value. A disagreement means hx_store is stale.
-          do k=1,n
-             ynew = apply_h(mv, x(:,:,k)) - thetas(k)*x(:,:,k)
-             print '(a,i6,4es12.3)', ' DBGid ', k, residuals(k),              &
-                  &                  sqrt(dv*sum(ynew**2)),                       &
-                  &                  sqrt(dv*sum(hx_store(:,:,k)**2)),            &
-                  &                  thetas(k)
-          enddo
-          ! Rayleigh quotient of the new x against its stored h x: must
-          ! equal thetas(k) if the pair (w, c) from DSYEV is consistent.
-          do k=1,3
-             print '(a,i6,2es12.3)', ' DBGcq ', k,                             &
-                  &   dv*sum(x(:,:,k)*hx_store(:,:,k)), thetas(k)
-          enddo
-          print '(a,i0,es12.3)', ' DBGc max |c| it ', it, maxval(abs(c))
-       endif
-       if(present(tolerances)) then
-          do k=1,n
-             print '(a,i6,3es12.3)', ' DBG ', k, thetas(k), residuals(k),      &
-                  &                  tolerances(k)
-          enddo
-       else
-          do k=1,n
-             print '(a,i6,3es12.3)', ' DBG ', k, thetas(k), residuals(k),      &
-                  &                  tolerance
-          enddo
-       endif
-       if(present(tolerances)) then
-          if(all(residuals < tolerances)) then
-             if(present(iterations)) iterations = it
-             return
-          endif
-       elseif(all(residuals < tolerance)) then
+       if(all(residuals < tolv)) then
           if(present(iterations)) iterations = it
           return
        endif
@@ -302,7 +299,7 @@ contains
     enddo
 
     call stp('lobpcg_solve: the solve did not converge within the '//           &
-         &   'iteration ceiling; the spwf set does not span the cutoff.',       &
+         &   'iteration ceiling; the block solve failed numerically.',          &
          &   'lobpcg_solve')
 
   end subroutine lobpcg_solve
@@ -320,24 +317,21 @@ contains
   end subroutine rotate_basis
 
   !-----------------------------------------------------------------------------
-  ! X Theta as mesh-spinor columns.
+  ! The dv-weighted Gram matrix of the first n basis columns.
   !-----------------------------------------------------------------------------
-  function state_times_theta(mv, n, x, thetas) result(xt)
+  subroutine block_overlap(mv, n, dv, y, s)
     integer, intent(in)  :: mv, n
-    real(dp), intent(in)  :: x(mv,4,n), thetas(n)
-    real(dp)              :: xt(mv,4,n)
+    real(dp), intent(in) :: dv, y(mv,4,n)
+    real(dp), intent(out):: s(n,n)
 
-    integer :: k
+    call DGEMM('t','n', n, n, 4*mv, dv, y, 4*mv, y, 4*mv, 0.0_dp, s, n)
 
-    do k=1,n
-       xt(:,:,k) = thetas(k)*x(:,:,k)
-    enddo
-
-  end function state_times_theta
+  end subroutine block_overlap
 
   !-----------------------------------------------------------------------------
-  ! A fresh random mesh spinor, seeded per column after the house pattern:
-  ! reproducible, golden_diff-safe.
+  ! A fresh random mesh spinor: reproducible per call (a module counter
+  ! advances the seed), golden_diff-safe, and distinct across the
+  ! iterations and warm-restart rounds that hit the same column.
   !-----------------------------------------------------------------------------
   function random_state(mv, k) result(v)
     integer, intent(in)  :: mv, k
@@ -347,8 +341,9 @@ contains
     integer, allocatable  :: seed(:)
     real(dp)              :: u(mv,4)
 
+    random_state_calls = random_state_calls + 1
     call random_seed(size=s)
-    allocate(seed(s)) ; seed = 961 + k
+    allocate(seed(s)) ; seed = 961 + 7919*random_state_calls + k
     call random_seed(put=seed) ; deallocate(seed)
     call random_number(u)
     v = u / sqrt(sum(u*u))
@@ -357,12 +352,19 @@ contains
 
   !-----------------------------------------------------------------------------
   ! Modified Gram-Schmidt orthonormalization of m mesh-spinor columns in the
-  ! dv-weighted mesh metric: y_i^T dv y_j = delta_ij.
+  ! dv-weighted mesh metric: y_i^T dv y_j = delta_ij. A column whose
+  ! post-orthogonalization norm falls below orthonormalize_drop_tol carries
+  ! no direction of its own (round-off remainder of a converged state's
+  ! residual, or of an hX parallel to its own X in a warm start); it is
+  ! replaced by a fresh random spinor, orthogonalized against the columns
+  ! before it. replaced(k) flags each such repair, so the caller knows the
+  ! basis columns are not the ones h acted on.
   !-----------------------------------------------------------------------------
-  subroutine orthonormalize_block(mv, m, dv, y)
+  subroutine orthonormalize_block(mv, m, dv, y, replaced)
     integer, intent(in)     :: mv, m
     real(dp), intent(in)    :: dv
     real(dp), intent(inout) :: y(mv,4,m)
+    logical, intent(out)    :: replaced(m)
 
     real(dp) :: hn
     integer  :: k, j
@@ -372,9 +374,20 @@ contains
           y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
        enddo
        hn = sqrt(dv*sum(y(:,:,k)**2))
-       if(hn < tiny(1.0_dp))                                                  &
-            &   call stp('orthonormalize_block: degenerate basis column.',    &
-            &                'orthonormalize_block')
+       if(hn < orthonormalize_drop_tol) then
+          y(:,:,k) = random_state(mv, k)
+          do j=1,k-1
+             y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
+          enddo
+          hn = sqrt(dv*sum(y(:,:,k)**2))
+          if(hn < orthonormalize_drop_tol)                                 &
+               &   call stp('orthonormalize_block: degenerate basis '//    &
+               &                'column cannot be repaired.',              &
+               &                'orthonormalize_block')
+          replaced(k) = .true.
+       else
+          replaced(k) = .false.
+       endif
        y(:,:,k) = y(:,:,k) / hn
     enddo
 
