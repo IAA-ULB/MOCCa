@@ -60,6 +60,8 @@ module spectrum_lobpcg_module
 
   use compilation, only : dp
   use geninfo,     only : stp, dv
+  use timing,      only : start_timer, stop_timer, T_lobpcg_ortho, T_lobpcg_proj, &
+                          T_lobpcg_precon
 
   implicit none
 
@@ -238,10 +240,12 @@ contains
        ! index, so the caller's per-state parameters survive the active-set
        ! compaction.
        if(present(apply_m)) then
+          call start_timer(T_lobpcg_precon)
           do j=1,na
              call apply_m(mv, y(:,:,na+j), act(j), ynew)
              y(:,:,na+j) = ynew
           enddo
+          call stop_timer(T_lobpcg_precon)
        endif
 
        ! Is the X block orthonormal before the MGS pass? If not, the pass
@@ -255,7 +259,9 @@ contains
        defect = maxval(abs(xov))
        x_broken = defect > x_orth_defect_tol
 
+       call start_timer(T_lobpcg_ortho)
        call orthonormalize_block(mv, ma, nc, dv, yc, y, replaced)
+       call stop_timer(T_lobpcg_ortho)
        x_broken = x_broken .or. any(replaced(1:na))
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -288,6 +294,7 @@ contains
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        if(allocated(g)) deallocate(g, c, w)
        allocate(g(ma,ma), c(ma,na), w(ma))
+       call start_timer(T_lobpcg_proj)
        call DGEMM('t','n', ma, ma, 4*mv, dv, y, 4*mv, hy, 4*mv,                 &
             &      0.0_dp, g, ma)
        lwork = -1 ; allocate(work(1))
@@ -304,6 +311,7 @@ contains
        ! h on the new X comes from the rotation of hY, so hx_store is h x
        ! to round-off; it seeds the next residual block.
        call rotate_basis(mv, ma, na, hy, c, hxt)
+       call stop_timer(T_lobpcg_proj)
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        ! Residuals of the new X, computed directly as r = h x - theta x:

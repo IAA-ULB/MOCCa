@@ -597,6 +597,8 @@ contains
      use evolution,     only: spectrum_ritz, spectrum_count_blocks
      use evolution,     only: spectrum_lobpcg_blocks
      use evolution,     only: apply_subspace_rotation
+     use timing,        only: start_timer, stop_timer, T_spectrum_count,       &
+          &                   T_spectrum_solve, T_spectrum_ritz
      use functional,    only: potentials, calcenergy, update_E_history
      use moments,       only: calculatemoments
 
@@ -632,9 +634,11 @@ contains
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      if (spectrum_ecut > 0) then
         old_nwt = nwt
+        call start_timer(T_spectrum_count)
         call spectrum_count_blocks(potentials,                               &
              &              (/ FermiEnergy(1) + spectrum_ecut,               &
              &                 FermiEnergy(2) + spectrum_ecut /), counts)
+        call stop_timer(T_spectrum_count)
         extra_blocks = max(0, counts + spectrum_batch - HFBlocks)
         where(HFBlocks == 0) extra_blocks = 0
 $NTR      do b=1,8,2
@@ -658,9 +662,11 @@ $NTR      enddo
          ! heavy-ball ladder. It either converges - every residual below
          ! sqrt(locking_treshold), uniformly - or errors out, so one pass
          ! through the loop suffices.
+         call start_timer(T_spectrum_solve)
          call spectrum_lobpcg_blocks(potentials,                            &
             &              (/ FermiEnergy(1) + spectrum_ecut,              &
             &                 FermiEnergy(2) + spectrum_ecut /))
+         call stop_timer(T_spectrum_solve)
          if (store_derivatives) call deriveHF() ! and update derivatives
 
          call print_summary_spectrum(iter)
@@ -686,7 +692,9 @@ $NTR      enddo
             ! The single joint Rayleigh-Ritz: overwrite spenergies and
             ! dispersions with the honest spectrum before the final
             ! printout, and report the sorted spectrum tables.
+            call start_timer(T_spectrum_ritz)
             call spectrum_ritz(potentials)
+            call stop_timer(T_spectrum_ritz)
 
             call update_spwf_properties_HF()
             if (PairingType == 2) call update_spwf_properties_CAN()

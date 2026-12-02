@@ -34,6 +34,7 @@ program spectrum_lobpcg_unit_tests
 
   use compilation, only : dp
   use geninfo,               only : stp
+  use timing,                only : initialize_all_timers
   use spectrum_lobpcg_module, only : lobpcg_solve
 
   implicit none
@@ -74,6 +75,9 @@ program spectrum_lobpcg_unit_tests
   tail_tol = 1.0e-2_dp
   n   = 15
   dim = 4*mv
+
+  ! The solver carries its own sub-timers; register them.
+  call initialize_all_timers()
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! Dense reference: 3-point periodic Laplacian stencil acting on the 4 spinor
