@@ -5,7 +5,8 @@
 # This is a strong internal consistency check of the solver: it fails if
 # the energy build-up, the densities, or the spwf bookkeeping disagree.
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# Run for all five BSkG functionals on the spherical Pb208 grid; not part
+# Run for all five BSkG functionals on the well-deformed open-shell nucleus
+# 162Dy (Z=66, N=96), initialized from anisotropic Nilsson orbitals; not part
 # of CI (realistic battery, minutes per functional).
 #
 # Useage
@@ -36,7 +37,7 @@ run_test () {
 
   cat << EOF > mocca.data
 &nucleus
-neutrons=126, protons=82
+neutrons=96, protons=66
 energy_prec=1e-06
 moment_prec=0.0001
 /
@@ -47,13 +48,17 @@ nx=18, ny=18, nz=18, dx=0.8
 name_param='$1'
 /
 &pairing
-Type='HF'
+Type='HFB'
 /
-&evolution
+&scfiteration
 maxiter=200
 gradient_safety=1
 /
-&scfiteration
+&wfs
+nwp=130
+nwn=220
+ini_strategy='Nilsson'
+osc_freq = 0.2, 0.2, 0.1
 /
 &IO
 InputFilename='init'
