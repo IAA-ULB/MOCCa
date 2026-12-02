@@ -41,6 +41,7 @@ set -e
 # Basic starting point of all testing scripts
 source ../functions.sh
 
+export OMP_NUM_THREADS=1
 #- - - - - - - - - - - - - - -  -- - - - - - - - - - - - - - - - - - - - - - - -
 # Tolerance on |E(dx) - E(dx=0)| for dx = 0.8 and 1.0, in MeV
 TOL=0.1
@@ -56,6 +57,7 @@ run_test () {
   cat << EOF > mocca.data
 &nucleus
 neutrons=146, protons=94
+energy_prec=1e-6
 /
 &mesh
 nx=$4, ny=$5, nz=$6, dx=$3
