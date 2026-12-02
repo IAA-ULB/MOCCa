@@ -24,7 +24,11 @@
 !
 ! Tier: the 8^3 smoke test (seconds, suitable for CI); a 16^3 tier would
 ! stress the level spacing near the cutoff like a real run - run it locally
-! before committing.
+! before committing. The warm-start regression tests (warm restarts,
+! FP-exact+junk, reclassification, deep spectrum) run on the smoke tier
+! only: the mechanism they probe is mesh-independent, and skipping them
+! at 16^3 keeps the reference solve in eigenvector-free mode, which
+! dominates the 16^3 wall time otherwise.
 !===============================================================================
 program spectrum_lobpcg_unit_tests
 
@@ -49,6 +53,8 @@ program spectrum_lobpcg_unit_tests
   ! |theta| exercises the catastrophic-cancellation zone of the residual
   ! identity); 0 for the base tests.
   real(dp)              :: deep_shift = 0.0_dp
+  logical               :: full_tier
+  character(len=1)      :: jz
   character(len=16)     :: arg
 
   nx = 8
@@ -93,13 +99,21 @@ program spectrum_lobpcg_unit_tests
   enddo
   enddo
 
-  ! Exact spectrum from a dense diagonalization, WITH eigenvectors: the
-  ! warm-start tests below need exact eigenpairs, and jobz='V' stores them
-  ! in mat itself - no extra memory.
+  ! Exact spectrum from a dense diagonalization. The warm-start tests need
+  ! eigenvectors; jobz='V' stores them in mat itself - no extra memory. On
+  ! the reference tier (16^3) the eigenvector mode dominates the wall time,
+  ! and the warm-start mechanism is mesh-independent, so the reference
+  ! solves values only (jobz='N') and skips the warm-start tests.
+  full_tier = (nx == 8)
+  if(full_tier) then
+     jz = 'V'
+  else
+     jz = 'N'
+  endif
   allocate(eigenvalues(dim), work(1))
-  call DSYEV('V', 'U', dim, mat, dim, eigenvalues, work, -1, info)
+  call DSYEV(jz, 'U', dim, mat, dim, eigenvalues, work, -1, info)
   lwork = int(work(1)); deallocate(work); allocate(work(lwork))
-  call DSYEV('V', 'U', dim, mat, dim, eigenvalues, work, lwork, info)
+  call DSYEV(jz, 'U', dim, mat, dim, eigenvalues, work, lwork, info)
   deallocate(work)
 
   allocate(x(mv,4,n), thetas(n), residuals(n))
@@ -218,6 +232,13 @@ program spectrum_lobpcg_unit_tests
      endif
   enddo
   print '(a)', ' Two-tier solve: strict states at tol, tail at loose tier'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! The warm-start regressions run on the smoke tier only: the mechanisms
+  ! they probe are mesh-independent, and they need the eigenvector-mode
+  ! dense solve, which dominates the reference tier's wall time.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  if(full_tier) then
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! Warm-restart regression (item 034): re-solving warm from the previous
@@ -353,6 +374,8 @@ program spectrum_lobpcg_unit_tests
      endif
   enddo
   print '(a)', ' Deep spectrum warm start: direct residuals honest, converged'
+
+  endif
 
 contains
 

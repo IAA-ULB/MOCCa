@@ -31,7 +31,7 @@
 source ../functions.sh
 
 # ENSURE small number of THREADS
-export OMP_NUM_THREADS=4
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
 
 # Set up
 setup_test_env "spectrum_ca40" "$1" "SLy4"
