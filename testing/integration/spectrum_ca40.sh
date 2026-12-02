@@ -7,10 +7,17 @@
 # This script tests:
 #  Quantity                              Target                     Tolerance
 #  --------                              ------                     ---------
+#  - HF energy (run 1)                   -344.255841 MeV            1 keV
 #  - Chebyshev sizing runs               SPECTRUM SIZING banner     present
 #  - certified straddle check            no error at end of run     pass
 #  - trim to the cutoff                  Trimming output spectrum   present
 #  - total energy (trimmed Ritz set)     = HF energy of run 1       1 keV
+#
+# The HF reference energy is the TR-conserved Ca40 solution (12^3, SLy4).
+# With a time-reversal-broken executable (e.g. NLO-T) the NIL8 start is
+# transformed into the T-broken block structure (allowtransform), but the
+# converged solution conserves time reversal and must give the identical
+# result: the reference check enforces that identity.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
@@ -32,6 +39,10 @@ source ../functions.sh
 
 # ENSURE small number of THREADS
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
+
+# Hard-coded reference: HF energy of the TR-conserved Ca40 solution
+# (12^3 mesh, SLy4)
+refE=-344.255841
 
 # Set up
 setup_test_env "spectrum_ca40" "$1" "SLy4"
@@ -64,6 +75,7 @@ osc_freq = 0.2, 0.2, 0.2
 &IO
 InputFilename='init'
 OutputFilename='hf'
+allowtransform=.true.
 /
 &MomentParam
 /
@@ -102,6 +114,7 @@ osc_freq = 0.2, 0.2, 0.2
 &IO
 InputFilename='hf'
 OutputFilename='trash'
+allowtransform=.true.
 /
 &MomentParam
 /
@@ -119,14 +132,18 @@ mocca_spectrum_check=$?
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Checking
-# a) The spectrum run went through the Chebyshev sizing
+# a) The HF run reproduces the TR-conserved reference energy (identical
+#    results in the TR-broken configuration)
+Ehf=$(get_total_energy_stdout $outfile.a)
+compare_floats $Ehf $refE 0.001
+check_ref=$?
+# b) The spectrum run went through the Chebyshev sizing
 grep -q 'SPECTRUM SIZING' $outfile.b
 check_sizing=$?
-# b) It reached the certified straddle check and trimmed to the cutoff
+# c) It reached the certified straddle check and trimmed to the cutoff
 grep -q 'Trimming output spectrum' $outfile.b
 check_trim=$?
-# c) The trimmed Ritz spectrum reproduces the HF total energy of run 1
-Ehf=$(get_total_energy_stdout $outfile.a)
+# d) The trimmed Ritz spectrum reproduces the HF total energy of run 1
 Espectrum=$(get_total_energy_stdout $outfile.b)
 compare_floats $Espectrum $Ehf 0.001
 check_energy=$?
@@ -135,4 +152,4 @@ check_energy=$?
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $mocca_spectrum_check || $check_sizing || $check_trim || $check_energy ))
+exit $(($mocca_check || $mocca_spectrum_check || $check_ref || $check_sizing || $check_trim || $check_energy ))
