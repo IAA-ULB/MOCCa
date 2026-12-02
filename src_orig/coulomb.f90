@@ -416,7 +416,7 @@ $REDUZ  coul_offset_z = 0
   !-----------------------------------------------------------------------------
   use geninfo, only: meshindex
   use coulomb_exchange_dressing, only: slater_potential_factor, slater_response_factor, &
-  &                                    proton_species, neutron_species
+  &                                    exchange_dressing_active, proton_species, neutron_species
 
   type(DensityVector), intent(in)      :: R, dR
   type(PotentialVector), intent(inout) :: F
