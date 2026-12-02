@@ -101,7 +101,7 @@ EOF
 
   E=$(get_total_energy_stdout $outfile)
   rmsarr=(`grep "RMS radius" $outfile | tail -1`)
-  rc=${rmsarr[3]}
+  rc=${rmsarr[4]}
 
   echo "$1/$2: E = $E MeV (target $3), rc = $rc fm (target $4)"
   if compare_floats $E $3 0.001 && compare_floats $rc $4 0.005; then
