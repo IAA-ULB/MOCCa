@@ -24,7 +24,7 @@ source ../functions.sh
 
 #- - - - - - - - - - - - - - -  -- - - - - - - - - - - - - - - - - - - - - - - -
 # Tolerance on |E_fu - E_sp| at convergence, in MeV
-TOL=1e-4
+TOL=1e-8
 
 run_test () {
 # $1 => functional (parameterization name)
@@ -38,8 +38,6 @@ run_test () {
   cat << EOF > mocca.data
 &nucleus
 neutrons=96, protons=66
-energy_prec=1e-06
-moment_prec=0.0001
 /
 &mesh
 nx=18, ny=18, nz=18, dx=0.8
@@ -58,7 +56,7 @@ gradient_safety=1
 nwp=130
 nwn=220
 ini_strategy='Nilsson'
-osc_freq = 0.2, 0.2, 0.1
+osc_freq = 0.2, 0.2, 0.18
 /
 &IO
 InputFilename='init'
