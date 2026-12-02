@@ -26,7 +26,11 @@
 #
 # Useage
 # ------
-#   bash pu240_dx_convergence.sh
+#   bash pu240_dx_convergence.sh                # full battery: BSkG1-5
+#   bash pu240_dx_convergence.sh BSkG3 BXL      # single case
+#
+#   $1 => parameterization name (X of X.param),   default: full battery
+#   $2 => configuration name (X of MOCCa.X.exe)
 #
 # Dependencies: none
 # Owner                : W. Ryssens [wouter.ryssens@ulb.be]
@@ -48,9 +52,6 @@ run_test () {
 # $4,$5,$6 => nx, ny, nz of the reduced mesh
   setup_test_env "pu240_dx$3_$1" "$2" "$1"
 
-  # The folding routines do not implement the hocomform correction yet
-  # (item 042): disable it in the work copy so the run can proceed.
-  sed -i 's/^\(hocomform\s*=\s*\)\.\(true\|True\|T\)/\1.false./i' "$1.param"
 
   cat << EOF > mocca.data
 &nucleus
@@ -65,18 +66,23 @@ name_param='$1'
 &pairing
 Type='HFB'
 /
-&scfiteration
+&evolution
 maxiter=200
+/
+&scfiteration
 /
 &wfs
 nwp=130
 nwn=220
-ini_strategy='Nilsson'
 osc_freq = 0.2, 0.2, 0.1
 /
 &IO
 InputFilename='init'
 OutputFilename='trash'
+/
+&MomentParam
+/
+&Cranking
 /
 EOF
 
@@ -125,22 +131,19 @@ extrapolate_and_check () {
   fi
 }
 
-# Each run lives in a subshell: setup_test_env cds into work/, and the
-# relative paths of the next call must resolve from testing/validation again.
-FAILED=0
-for FUNC in BSkG1 BSkG2 BSkG3 BSkG4 BSkG5 ; do
-  rm -f logs/$FUNC.dxscan
-  case $FUNC in
-    BSkG5) CFG=BXL-N2LO ;;
-    *)     CFG=BXL ;;
-  esac
-  (run_test $FUNC $CFG 0.8 16 16 20) || FAILED=$((FAILED+1))
-  (run_test $FUNC $CFG 1.0 13 13 16) || FAILED=$((FAILED+1))
-  (run_test $FUNC $CFG 1.2 11 11 13) || FAILED=$((FAILED+1))
-  if [ -f logs/$FUNC.dxscan ] && [ $(wc -l < logs/$FUNC.dxscan) -eq 3 ] ; then
-    extrapolate_and_check $FUNC || FAILED=$((FAILED+1))
+if [ $# -gt 0 ] ; then
+  if [ $# -ne 2 ] ; then
+    echo "Usage: bash pu240_dx_convergence.sh [parameterization config]"
+    exit 1
   fi
-done
+  rm -f logs/$1.dxscan
+  (run_test "$1" "$2" 0.8 16 16 20) || FAILED=$((FAILED+1))
+  (run_test "$1" "$2" 1.0 13 13 16) || FAILED=$((FAILED+1))
+  (run_test "$1" "$2" 1.2 11 11 13) || FAILED=$((FAILED+1))
+  if [ -f logs/$1.dxscan ] && [ $(wc -l < logs/$1.dxscan) -eq 3 ] ; then
+    extrapolate_and_check "$1" || FAILED=$((FAILED+1))
+  fi
+fi
 
 if [ $FAILED -gt 0 ]; then
   echo "pu240_dx_convergence: $FAILED check(s) failed"
