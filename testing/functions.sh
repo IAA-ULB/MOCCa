@@ -374,15 +374,7 @@ compare_floats (){
 #   0      : comparison is true
 #   1      : comparison is false
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# Calculate the difference between both floats with the basic calculator
-difference=$(echo "$1 - $2" | bc )
-# Take the absolute value =  remove the first occurence of "-"
-difference=${difference#-}
-# Use the bc calculator again to compare the difference to a tolerance
-if [ 1 -eq "$(echo "$difference < $3 " | bc)" ]
-then
- return 0 # explicit returns instead of exits to hand control back
-else
- return 1
-fi
+# Calculate the difference with awk: bc does not understand scientific
+# notation such as the Fortran 1.0E-06 format, awk does.
+awk -v a="$1" -v b="$2" -v tol="$3" 'BEGIN{d=a-b; if(d<0) d=-d; exit (d<tol)?0:1}'
 }
