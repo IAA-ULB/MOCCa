@@ -623,19 +623,28 @@ contains
     standardized_input = trim(to_upper(inputfilename))
     lenchar=len(standardized_input)
 
+    ! Extension checks need at least the extension characters: shorter
+    ! names cannot carry .POT/.HDF5 and fall through to the .wf reader.
+    ! Nested ifs, not .and.: gfortran evaluates both operands, so a
+    ! guarded slice in one expression still traps on the short name.
+    inputoption = 3
     if(standardized_input.eq.'INIT') then
       ! option 1a : starting completely from scratch
-      inputoption = 0 
-    else if( standardized_input(lenchar-3:lenchar) .eq. '.POT') then
-      ! option 1b : reading potentials
-      inputoption = 1 
-    else if( standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
-      ! option 2a : reading complete .hdf5 file
-      inputoption = 2 
+      inputoption = 0
     else
-      ! option 2b : reading complete .wf file
-      inputoption = 3        
-    endif   
+      if(lenchar >= 4) then
+         if(standardized_input(lenchar-3:lenchar) .eq. '.POT') then
+            ! option 1b : reading potentials
+            inputoption = 1
+         endif
+      endif
+      if(lenchar >= 5) then
+         if(standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
+            ! option 2a : reading complete .hdf5 file
+            inputoption = 2
+         endif
+      endif
+    endif
     !---------------------------------------------------------------------------
     ! Input options 
     if( inputoption.eq.0  .or. inputoption .eq. 1) then
