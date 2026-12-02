@@ -52,10 +52,6 @@ run_test () {
 # $4 => published charge radius (fm)
   setup_test_env "pb208_spherical_$1" "$2" "$1"
 
-  # The folding routines do not implement the hocomform correction yet
-  # (item 042): disable it in the work copy so the run can proceed.
-  sed -i 's/^\(hocomform\s*=\s*\)\.\(true\|True\|T\)/\1.false./i' "$1.param"
-
   cat << EOF > mocca.data
 &nucleus
 neutrons=126, protons=82
