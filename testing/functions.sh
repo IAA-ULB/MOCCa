@@ -3,6 +3,12 @@
 #
 ################################################################################
 
+# Locale pin: all numeric parsing below assumes dot decimals regardless of
+# the user's environment (mawk truncates at ',' under e.g. nl_BE.UTF-8,
+# bash printf is LC_NUMERIC-aware). Exported so every child process of
+# every script sourcing this file inherits it.
+export LC_NUMERIC=C
+
 # Hard-coded variables that guarantee the correct working of the functions below
 # TODO: find some way to not hardcode this
 EXECDIR=../../exec/
@@ -267,7 +273,7 @@ get_strength (){
 # decimal indicators get accepted on all systems!
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     local file="$1"
-    local omega=$(LC_NUMERIC="en_US.UTF-8" printf "%.3f" "$2")
+    local omega=$(printf "%.3f" "$2")
 
     local strength_value=$(awk -v omega="$omega" '
     $1 == omega {
@@ -276,7 +282,7 @@ get_strength (){
     }
     ' "$file")
 
-    LC_NUMERIC="en_US.UTF-8" printf "%.20f" "$strength_value"
+printf "%.20f" "$strength_value"
 }
 
 get_Belyaev_stdout (){
@@ -308,7 +314,6 @@ get_inertia_components() {
 #   $1 -> filename of MOCCa STDOUT
 # Outputs the inertia tensor components 2020, 2030, 3030
 
-    LC_NUMERIC="en_US.UTF-8" # Ensure decimal points are correctly treated
     # Extract the components from the table
     I_2020=$(grep "I_Q20 |" $1 | awk '{printf "%.8f", $3}') # printf with specific format string to transform scientific notation to standard one
     I_2030=$(grep "I_Q20 |" $1 | awk '{printf "%.8f", $5}')
@@ -332,7 +337,7 @@ extract_strength_components() {
     # Extract S_complex_re (4th column) and S_complex_im (5th column)
     # Use LC_NUMERIC to ensure proper handling of scientific notation
     # Print both real and imaginary parts separated by space
-    LC_NUMERIC="en_US.UTF-8" awk 'NR>0 {if($1 ~ /^[+-]?[0-9]/) {printf "%.8f %.8f", $4, $5; exit}}' "$file"
+awk 'NR>0 {if($1 ~ /^[+-]?[0-9]/) {printf "%.8f %.8f", $4, $5; exit}}' "$file"
 }
 
 check_convergence() {

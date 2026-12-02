@@ -37,6 +37,7 @@
 #-------------------------------------------------------------------------------
 
 set -e
+FAILED=0
 #- - - - - - - - - - - - - - -  -- - - - - - - - - - - - - - - - - - - - - - - -
 # Basic starting point of all testing scripts
 source ../functions.sh
@@ -114,12 +115,16 @@ extrapolate_and_check () {
 # Linear least-squares fit of E(dx) = E0 + a dx^2 through the three
 # (dx^2, E) points collected in logs/$1.dxscan; then require the
 # dx = 0.8 and dx = 1.0 energies within TOL of the intercept E0.
-  awk '{x=$1*$1 ; S+=$1 ; Sxx+=x ; Sy+=$2 ; Sxy+=x*$2 ; n++}
-       END{ d=n*Sxx-S*S ;
+  E0=$(awk '{x=$1*$1 ; S+=$1 ; Sxx+=x ; Sy+=$2 ; Sxy+=x*$2 ; n++}
+       END{ if(n!=3 || n*Sxx-S*S==0) exit 1 ;
+            d=n*Sxx-S*S ;
             a=(n*Sxy-S*Sy)/d ;
-            E0=(Sxx*Sy-S*Sxy)/d ;
-            printf "%s\n", E0 }' ../logs/$1.dxscan > ../logs/$1.E0
-  E0=$(cat ../logs/$1.E0)
+            printf "%.10f\n", (Sxx*Sy-S*Sxy)/d }' ../logs/$1.dxscan)
+  if [ -z "$E0" ] ; then
+    echo "$1: least-squares fit of E(dx^2) failed (bad or missing dxscan data)"
+    cat ../logs/$1.dxscan
+    return 1
+  fi
   E08=$(awk '$1==0.8{print $2}' ../logs/$1.dxscan)
   E10=$(awk '$1==1.0{print $2}' ../logs/$1.dxscan)
   echo "$1: E(dx=0) = $E0 MeV; E(0.8) = $E08, E(1.0) = $E10"
@@ -142,12 +147,12 @@ if [ $# -gt 0 ] ; then
   (run_test "$1" "$2" 0.8 16 16 20) || FAILED=$((FAILED+1))
   (run_test "$1" "$2" 1.0 13 13 16) || FAILED=$((FAILED+1))
   (run_test "$1" "$2" 1.2 11 11 13) || FAILED=$((FAILED+1))
-  if [ -f logs/$1.dxscan ] && [ $(wc -l < logs/$1.dxscan) -eq 3 ] ; then
+  if [ -f logs/$1.dxscan ] && [ "$(wc -l < logs/$1.dxscan)" -eq 3 ] ; then
     extrapolate_and_check "$1" || FAILED=$((FAILED+1))
   fi
 fi
 
-if [ $FAILED -gt 0 ]; then
+if [ "$FAILED" -gt 0 ]; then
   echo "pu240_dx_convergence: $FAILED check(s) failed"
   exit 1
 fi
