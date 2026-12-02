@@ -23,19 +23,26 @@
 !===============================================================================
 module gaussian_expansions
   !==============================================================================
-  ! Infrastructure for representing radial form factors as expansions of
-  ! Gaussians. A form factor G(q) is stored as a list of (weight, range)
-  ! Gaussian terms,
+  ! Infrastructure for representing radial kernels as expansions of Gaussians
+  !  such that they become separable in x/y/z.
+  !
+  ! We store a form factor G(q) - function of transverse momentum q -
+  ! stored as a list of (weight, range) Gaussian terms,
   !
   !     G(q) = sum_i weight_i exp[-(q range_i / 2)^2]   (q in fm^-1),
   !
   ! whose 1D folding kernels are normalized Gaussians of width range_i.
-  ! Expansions are built by deterministic Gauss-Laguerre quadrature in q-space,
-  ! so that folding a sum of Gaussians is a sum of separable terms (see
-  ! folding.f90); only the truncation of the expansion is new error.
+  ! These expansions are not fitted - they are built by deterministic
+  ! Gauss-Laguerre quadrature in q-space.
   !
-  ! The form-factor-specific expansions (dipole, Galster, ...) are implemented
-  ! in nucleon_charge_form_factors.f90, on top of the tools provided here.
+  ! Note that
+  !    exp[-(q r0/2)]^2                       in q-space
+  ! corresponds to
+  !    exp[-(r/r0)^2] (r0 \sqrt{\pi})^{-1}    in position space
+  !
+  ! Together with the fact that folding with Gaussian form factors can be
+  !  done analytically on a Lagrange mesh, this means that only the error
+  !  we make is the truncation of the expansion above.
   !
   ! All distances are in fm; all momenta in fm^-1.
   !==============================================================================
@@ -50,17 +57,19 @@ module gaussian_expansions
   public :: append_terms, n_laguerre_max, qexp_max
 
   !------------------------------------------------------------------------------
-  ! Gaussian expansion of a form factor: the kernel data handed to the folding
-  ! routines. Non-Gaussian kernels (e.g. Gogny) will extend this with a tagged
-  ! term representation; nothing operator-shaped is implemented here.
+  ! Gaussian expansion of a kernel: weights and ranges
   !------------------------------------------------------------------------------
   type :: gaussian_term
-    real(kind=dp) :: weight ! coefficient of this Gaussian in the expansion
-    real(kind=dp) :: range  ! width r0 [fm] of the 1D kernel exp[-(r/r0)^2]/(r0 sqrt(pi))
+    real(kind=dp) :: weight ! coefficient of this Gaussian (dimensionless)
+    real(kind=dp) :: range  ! width r0 [fm]
+                            ! of the 1D kernel exp[-(r/r0)^2]/(r0 sqrt(pi))
   end type gaussian_term
 
+  ! A collection of gaussian terms
   type :: gaussian_expansion
-    logical :: normalized = .true. ! normalize each term's 1D folding matrix (central column)
+    logical :: normalized = .true. ! normalize each term's 1D folding matrix
+                                   ! This is a legacy option for reproducing
+                                   !  the non-exact folding used for BSkG1-5
     type(gaussian_term), allocatable :: term(:)
   end type gaussian_expansion
 
@@ -70,7 +79,7 @@ module gaussian_expansions
   ! (~4 fm^-1 for the default dx = 0.8 fm), so 10 fm^-1 is comfortably above
   ! everything the folding can resolve.
   !------------------------------------------------------------------------------
-  real(kind=dp), parameter :: qexp_max = 10.0_dp              ! fm^-1
+  real(kind=dp), parameter :: qexp_max = 10.0_dp                ! fm^-1
   integer, parameter :: qexp_points = 2001                      ! quadrature check grid
   integer, parameter :: n_laguerre_max = 256                    ! expansion-size safeguard
 
@@ -86,6 +95,10 @@ module gaussian_expansions
   ! and spacing, plus the reduction factor and reflection sign of the density
   ! block. The reflection sign handed to the 1D matrix builders is s*redu
   ! (see folding.f90); full axes have redu = 0.
+  !
+  ! Note: this abstraction serves here only to make the signatures of the
+  !       functions more transparent. Perhaps this is an idea that can be
+  !       propagated to the rest of the code.
   !------------------------------------------------------------------------------
   type :: mesh_axis
     real(kind=dp), allocatable :: mesh(:) ! coordinates of the mesh points [fm]

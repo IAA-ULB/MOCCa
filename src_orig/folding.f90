@@ -88,26 +88,21 @@ contains
   &                                ax, ay, az, &
   &                                exact_interpolation)
     !--------------------------------------------------------------------------
-    ! Perform the folding of a function f with neutron and proton components,
-    ! with the relevant form factors for neutrons and protons; summing
-    ! the contributions of protons and neutrons in the final result.
+    ! Fold f with the neutron and proton form-factor expansions and sum both
+    ! contributions in the result.
     !
-    ! Input:
-    ! -------
-    !  f       : the function to be folded, with a neutron and proton component
-    !  neutron/proton : Gaussian expansions of the nucleon form factors
-    !  ax/ay/az: the three mesh axes (mesh_axis type: coordinates, spacing,
-    !            reduction factor and reflection sign per axis)
-    !  exact_interpolation : optional, default .true.; build the 1D matrices
-    !            with gamma_1D (exact on the Lagrange mesh) instead of the
-    !            legacy gauss_1D route
-    !
-    ! Output:
-    ! ----------
-    ! Folded : the folded function
-    !          with summed contributions of neutrons and protons;
-    !          not allocated if neither expansion is present.
-    !---------------------------------------------------------------------------
+    ! Input:  f       - the function to be folded, with a neutron and a
+    !                   proton component
+    !         neutron/proton - Gaussian expansions of the nucleon form factors
+    !         ax/ay/az - the three mesh axes (mesh_axis type: coordinates,
+    !                   spacing, reduction factor and reflection sign)
+    !         exact_interpolation - optional, default .true.; build the 1D
+    !                   matrices with gamma_1D (exact on the Lagrange mesh)
+    !                   instead of the legacy gauss_1D route
+    ! Output: folded - the folded function, neutron and proton contributions
+    !                   summed; not allocated when neither expansion is
+    !                   present
+    !--------------------------------------------------------------------------
     real(kind=dp), intent(in)               :: f(:, :, :, :)
     type(gaussian_expansion), intent(in)    :: neutron, proton
     type(mesh_axis), intent(in)             :: ax, ay, az
@@ -183,15 +178,16 @@ contains
   &                                        ax, ay, az, &
   &                                        exact_interpolation)
     !--------------------------------------------------------------------------
-    ! Perform the folding of an (isoscalar) function f with the relevant form
-    ! factors for neutrons and protons, returning both components separately.
+    ! Fold an (isoscalar) f with the neutron and proton form-factor
+    ! expansions, returning both components separately.
     !
-    ! Input/output conventions as in fold_form_factor.
-    !
-    ! Output:
-    ! Folded : the folded function, differentiating between protons and neutrons;
-    !          not allocated if neither expansion is present.
-    !---------------------------------------------------------------------------
+    ! Input:  exact_interpolation - optional, default .true.; build the 1D
+    !                   matrices with gamma_1D (exact on the Lagrange mesh)
+    !                   instead of the legacy gauss_1D route
+    ! Output: folded - the folded function, component 1 = neutron,
+    !                   2 = proton; not allocated when neither expansion
+    !                   is present
+    !--------------------------------------------------------------------------
     real(kind=dp), intent(in)               :: f(:, :, :)
     type(gaussian_expansion), intent(in)    :: neutron, proton
     type(mesh_axis), intent(in)             :: ax, ay, az
@@ -266,22 +262,19 @@ contains
   end subroutine fold_form_factor_reverse_complex
   function fold_gaussian_terms(f, expansion, ax, ay, az,             &
   &                            exact_interpolation) result(folded)
-    !-----------------------------------------------------------------------------
-    ! Fold a function f with a Gaussian expansion: every Gaussian term is
-    ! separable, so its three axis folds are single DGEMM calls and the
-    ! contributions are accumulated after the fold.
+    !--------------------------------------------------------------------------
+    ! Fold f with one Gaussian expansion: the axis folds are DGEMM calls on
+    ! packed copies of f, accumulated over the terms of the expansion.
     !
-    ! Input:
-    !   f         : the function to be folded, defined on a (mx,my,mz) mesh
-    !   expansion : the Gaussian expansion of the form factor
-    !   ax/ay/az  : the three mesh axes (mesh_axis type: coordinates, spacing,
-    !               reduction factor and reflection sign per axis)
-    !   exact_interpolation : build the 1D matrices with gamma_1D instead of
-    !             gauss_1D (never normalized); optional, default .true.
-    !
-    ! Output:
-    !   folded : the folded function, defined on a (mx,my,mz) mesh
-    !-----------------------------------------------------------------------------
+    ! Input:  f         - the function to be folded, on a (mx,my,mz) mesh
+    !         expansion - the Gaussian expansion of the form factor
+    !         ax/ay/az  - the three mesh axes (mesh_axis type: coordinates,
+    !                     spacing, reduction factor and reflection sign)
+    !         exact_interpolation - optional, default .true.; gamma_1D
+    !                     matrices (never normalized) instead of the legacy
+    !                     gauss_1D route
+    ! Output: folded    - the folded function, on the same (mx,my,mz) mesh
+    !--------------------------------------------------------------------------
     real(kind=dp), intent(in)           :: f(:, :, :)
     type(gaussian_expansion), intent(in):: expansion
     type(mesh_axis), intent(in)         :: ax, ay, az
