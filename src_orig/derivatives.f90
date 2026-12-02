@@ -114,6 +114,7 @@ module derivatives
  !==============================================================================
 
  use geninfo
+ use compilation, only: pi
 
  implicit none
 

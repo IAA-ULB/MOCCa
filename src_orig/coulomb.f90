@@ -47,7 +47,8 @@ module Coulombmod
 
  use geninfo,          only: nx, ny, nz, dx, dp, stp, fold_mesh_axes
  use densities,        only: densityvector, potentialvector
- use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
+ use parameterization, only: dp, e2, dv, coulorder, coultreatment
+ use compilation,      only: pi
  use timing,           only: start_timer, stop_timer, T_coulomb
  
  implicit none (type, external)

@@ -51,11 +51,15 @@ module GenInfo
   ! 'only'-list seems to generate behaviour that is not consistent across compilers.
 #endif
 
-  use compilation, only: dp, pi
+  use compilation, only: dp
 
   implicit none (type, external)
 
   public
+
+  ! Private copy: the canonical pi lives in compilation; keeping this one
+  ! private prevents geninfo from re-exporting it through its bare `public`.
+  real(kind=dp), parameter, private :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
 
   character(len=$SYMLEN), parameter      :: SYMSTRING = "$SYMSTRING"
   integer, parameter                     :: reduX = $REDUX
