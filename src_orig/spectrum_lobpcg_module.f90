@@ -16,7 +16,7 @@
 !
 ! Deflation: a state whose residual meets its own tolerance AND the strict
 ! baseline tolerance is locked - it leaves the active subspace and its Ritz
-! vector joins a constraint block that prefixes the modified Gram-Schmidt
+! vector joins a constraint block that prefixes the blocked CGS2
 ! pass. The strict floor matters: a loosely-converged state (residual near
 ! a loose tail tolerance) is a mixture of nearby true eigenvectors, and
 ! freezing it as a constraint removes those components from the search
@@ -37,7 +37,7 @@
 !
 ! The X-block shortcut hy = hx_store (h on the new X comes from the Ritz
 ! rotation of hY by the same coefficient matrix) is valid only while X
-! stays orthonormal through the MGS pass; the basis repair and the
+! stays orthonormal through the orthonormalization pass; the basis repair and the
 ! X-orthonormality check guard exactly that condition, and h is recomputed
 ! on the X block whenever it is violated.
 !
@@ -73,6 +73,10 @@ module spectrum_lobpcg_module
   ! fresh random spinor; eps*|theta| of a round-off-parallel hX column sits
   ! orders of magnitude below it for any physically reachable |theta|.
   real(dp), parameter :: orthonormalize_drop_tol = 1.0e-10_dp
+  ! Column width of the blocked CGS2 orthonormalization: the within-block
+  ! scalar MGS costs m*blockwidth inner products, the block projections
+  ! run as DGEMMs.
+  integer, parameter  :: orthonormalize_blockwidth = 64
   ! X-block orthonormality defect above which the hy = hx_store shortcut is
   ! refused and h is recomputed on the X block.
   real(dp), parameter :: x_orth_defect_tol = 1.0e-10_dp
@@ -248,10 +252,10 @@ contains
           call stop_timer(T_lobpcg_precon)
        endif
 
-       ! Is the X block orthonormal before the MGS pass? If not, the pass
+       ! Is the X block orthonormal before the orthonormalization pass? If not, the pass
        ! modifies the X columns and the hx_store shortcut below is invalid
-       ! (its h belongs to the pre-MGS x) - h must be recomputed on them.
-       ! The same holds when the MGS repair replaces an X column.
+       ! (its h belongs to the pre-orthonormalization x) - h must be recomputed on them.
+       ! The same holds when the basis repair replaces an X column.
        call block_overlap(mv, na, dv, y, xov)
        do j=1,na
           xov(j,j) = xov(j,j) - 1.0_dp
@@ -268,7 +272,7 @@ contains
        ! The action of h on the active basis. The X block is free while x
        ! is a rotation of the previous orthonormal basis and hx_store of
        ! the previous hY by the SAME coefficient matrix: h x = hx_store.
-       ! If the MGS pass modified the X block, that identity is broken and
+       ! If the orthonormalization pass modified the X block, that identity is broken and
        ! h is recomputed on it - a stale hx_store here is self-sustaining
        ! (it is rotated forward forever) and turns one bad iteration into
        ! permanent garbage.
@@ -444,16 +448,20 @@ contains
   end function random_state
 
   !-----------------------------------------------------------------------------
-  ! Modified Gram-Schmidt orthonormalization of m mesh-spinor columns in the
-  ! dv-weighted mesh metric: y_i^T dv y_j = delta_ij, against the nc deflation
-  ! constraint columns yc (taken as given: already orthonormal among
-  ! themselves) and against each other. A column whose
-  ! post-orthogonalization norm falls below orthonormalize_drop_tol carries
-  ! no direction of its own (round-off remainder of an hX parallel to its
-  ! own X in a warm start); it is replaced by a fresh random spinor,
-  ! orthogonalized against the constraints and the columns before it.
-  ! replaced(k) flags each such repair, so the caller knows the basis
-  ! columns are not the ones h acted on.
+  ! Block orthonormalization of m mesh-spinor columns in the dv-weighted
+  ! mesh metric, against the nc deflation constraint columns yc (taken as
+  ! given: already orthonormal among themselves) and against each other:
+  ! y_i^T dv y_j = delta_ij. Blocked classical Gram-Schmidt with a second
+  ! pass (CGS2): the O(m^2) projections run as DGEMMs over blocks of
+  ! orthonormalize_blockwidth columns; only the within-block
+  ! orthonormalization stays column-by-column, so the scalar work is
+  ! linear in m. The second classical pass restores the orthogonality a
+  ! single classical pass loses near dependence.
+  ! A column whose post-projection norm falls below orthonormalize_drop_tol
+  ! carries no direction of its own (round-off remainder of an hX parallel
+  ! to its own X in a warm start); it is replaced by a fresh random spinor
+  ! and reprojected. replaced(k) flags each such repair, so the caller
+  ! knows the basis columns are not the ones h acted on.
   !-----------------------------------------------------------------------------
   subroutine orthonormalize_block(mv, m, nc, dv, yc, y, replaced)
     integer, intent(in)     :: mv, m, nc
@@ -462,37 +470,122 @@ contains
     real(dp), intent(inout) :: y(mv,4,m)
     logical, intent(out)    :: replaced(m)
 
+    real(dp), allocatable   :: yb(:,:,:), coef(:,:)
+    real(dp)                :: hn
+    integer                 :: k0, k1, s, k, j, p
+    integer,  parameter     :: nb = orthonormalize_blockwidth
+
+    allocate(yb(mv,4,nb), coef(max(m,nc),nb))
+    replaced(1:m) = .false.
+
+    do k0=1,m,nb
+       k1 = min(k0+nb-1, m)
+       s  = k1 - k0 + 1
+       yb(:,:,1:s) = y(:,:,k0:k1)
+
+       ! Pass 1: project the block against the constraints and the
+       ! orthonormalized columns before it (classical Gram-Schmidt).
+       if(nc > 0) then
+          call DGEMM('t','n', nc, s, 4*mv, dv, yc, 4*mv, yb, 4*mv,           &
+               &      0.0_dp, coef, max(m,nc))
+          call DGEMM('n','n', 4*mv, s, nc, -1.0_dp, yc, 4*mv, coef,          &
+               &      max(m,nc), 1.0_dp, yb, 4*mv)
+       endif
+       p = k0 - 1
+       if(p > 0) then
+          call DGEMM('t','n', p, s, 4*mv, dv, y, 4*mv, yb, 4*mv,             &
+               &      0.0_dp, coef, max(m,nc))
+          call DGEMM('n','n', 4*mv, s, p, -1.0_dp, y, 4*mv, coef,            &
+               &      max(m,nc), 1.0_dp, yb, 4*mv)
+       endif
+
+       ! Within-block MGS with the drop-tolerance repair (nb columns at
+       ! most: linear scalar work over the whole basis).
+       call mgs_repair(mv, s, k0-1, dv, yb, replaced(k0:k1))
+
+       ! Pass 2: the second classical projection; a column whose norm
+       ! collapses here was dependent on the prefix to below round-off.
+       if(nc > 0) then
+          call DGEMM('t','n', nc, s, 4*mv, dv, yc, 4*mv, yb, 4*mv,           &
+               &      0.0_dp, coef, max(m,nc))
+          call DGEMM('n','n', 4*mv, s, nc, -1.0_dp, yc, 4*mv, coef,          &
+               &      max(m,nc), 1.0_dp, yb, 4*mv)
+       endif
+       if(p > 0) then
+          call DGEMM('t','n', p, s, 4*mv, dv, y, 4*mv, yb, 4*mv,             &
+               &      0.0_dp, coef, max(m,nc))
+          call DGEMM('n','n', 4*mv, s, p, -1.0_dp, y, 4*mv, coef,            &
+               &      max(m,nc), 1.0_dp, yb, 4*mv)
+       endif
+       do k=1,s
+          hn = sqrt(dv*sum(yb(:,:,k)**2))
+          if(hn < orthonormalize_drop_tol) then
+             yb(:,:,k) = random_state(mv, k0+k-1)
+             do j=1,nc
+                yb(:,:,k) = yb(:,:,k)                                         &
+                     &        - dv*sum(yc(:,:,j)*yb(:,:,k))*yc(:,:,j)
+             enddo
+             do j=1,p
+                yb(:,:,k) = yb(:,:,k)                                         &
+                     &        - dv*sum(y(:,:,j)*yb(:,:,k))*y(:,:,j)
+             enddo
+             do j=1,k-1
+                yb(:,:,k) = yb(:,:,k)                                         &
+                     &        - dv*sum(yb(:,:,j)*yb(:,:,k))*yb(:,:,j)
+             enddo
+             hn = sqrt(dv*sum(yb(:,:,k)**2))
+             if(hn < orthonormalize_drop_tol)                                 &
+                  &   call stp('orthonormalize_block: degenerate basis '//    &
+                  &                'column cannot be repaired.',              &
+                  &                'orthonormalize_block')
+             replaced(k0+k-1) = .true.
+          endif
+          yb(:,:,k) = yb(:,:,k) / hn
+       enddo
+       y(:,:,k0:k1) = yb(:,:,1:s)
+    enddo
+
+    deallocate(yb, coef)
+
+  end subroutine orthonormalize_block
+
+  !-----------------------------------------------------------------------------
+  ! Column-by-column MGS orthonormalization of s mesh-spinor columns,
+  ! with the drop-tolerance random repair; used inside each block of
+  ! orthonormalize_block. koff is the block's global column offset, for
+  ! distinct random_state seeds.
+  !-----------------------------------------------------------------------------
+  subroutine mgs_repair(mv, s, koff, dv, yb, rep)
+    integer, intent(in)     :: mv, s, koff
+    real(dp), intent(in)    :: dv
+    real(dp), intent(inout) :: yb(mv,4,s)
+    logical, intent(out)    :: rep(s)
+
     real(dp) :: hn
     integer  :: k, j
 
-    do k=1,m
-       do j=1,nc
-          y(:,:,k) = y(:,:,k) - dv*sum(yc(:,:,j) * y(:,:,k)) * yc(:,:,j)
-       enddo
+    do k=1,s
        do j=1,k-1
-          y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
+          yb(:,:,k) = yb(:,:,k) - dv*sum(yb(:,:,j) * yb(:,:,k)) * yb(:,:,j)
        enddo
-       hn = sqrt(dv*sum(y(:,:,k)**2))
+       hn = sqrt(dv*sum(yb(:,:,k)**2))
        if(hn < orthonormalize_drop_tol) then
-          y(:,:,k) = random_state(mv, k)
-          do j=1,nc
-             y(:,:,k) = y(:,:,k) - dv*sum(yc(:,:,j) * y(:,:,k)) * yc(:,:,j)
-          enddo
+          yb(:,:,k) = random_state(mv, koff+k)
           do j=1,k-1
-             y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
+             yb(:,:,k) = yb(:,:,k) - dv*sum(yb(:,:,j) * yb(:,:,k)) * yb(:,:,j)
           enddo
-          hn = sqrt(dv*sum(y(:,:,k)**2))
+          hn = sqrt(dv*sum(yb(:,:,k)**2))
           if(hn < orthonormalize_drop_tol)                                 &
                &   call stp('orthonormalize_block: degenerate basis '//    &
                &                'column cannot be repaired.',              &
                &                'orthonormalize_block')
-          replaced(k) = .true.
+          rep(k) = .true.
        else
-          replaced(k) = .false.
+          rep(k) = .false.
        endif
-       y(:,:,k) = y(:,:,k) / hn
+       yb(:,:,k) = yb(:,:,k) / hn
     enddo
 
-  end subroutine orthonormalize_block
+  end subroutine mgs_repair
 
 end module spectrum_lobpcg_module
