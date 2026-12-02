@@ -50,7 +50,6 @@ Type='HFB'
 /
 &scfiteration
 maxiter=200
-gradient_safety=1
 /
 &wfs
 nwp=130
