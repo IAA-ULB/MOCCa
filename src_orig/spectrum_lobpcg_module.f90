@@ -14,10 +14,16 @@
 ! convergence is locally linear (Knyazev 2001); with it, the block carries
 ! M^{-1} R and the rate improves accordingly.
 !
-! Deflation: a state whose residual meets its own tolerance AND the strict
-! baseline tolerance is locked - it leaves the active subspace and its Ritz
-! vector joins a constraint block that prefixes the blocked CGS2
-! pass. The strict floor matters: a loosely-converged state (residual near
+! Deflation: a state whose deflated residual meets its own tolerance AND
+! the strict baseline tolerance is locked - it leaves the active subspace
+! and its Ritz vector joins a constraint block that prefixes the blocked
+! CGS2 pass. The deflated residual - with the state's components along the
+! constraint columns projected out - is the criterion because those
+! components are the constraints' own locking error: <y_c, r> = <r_c, x>
+! for a state orthogonal to the constraints, so they are invisible to the
+! deflated iteration and freeze the full residual at the constraints'
+! error level (the Evolve_spectrum precedent, item 009). The strict floor
+! matters: a loosely-converged state (residual near
 ! a loose tail tolerance) is a mixture of nearby true eigenvectors, and
 ! freezing it as a constraint removes those components from the search
 ! space of the states still to be converged. The active basis is
@@ -68,7 +74,11 @@ module spectrum_lobpcg_module
   private
   public :: lobpcg_solve
 
-  integer, parameter :: lobpcg_max_iter = 200   ! Iteration ceiling of the solve
+  integer, parameter :: lobpcg_iter_floor = 200 ! Iteration ceiling floor, sized on the Ca40 blocks
+  ! The solve's actual ceiling: the floor scaled by the block size, so a
+  ! Pb208-scale block (214 states) is not suffocated at the Ca40-tuned
+  ! value (item 043). The ceiling is a convergence guarantee, not a knob.
+  integer, parameter :: lobpcg_iter_per_state = 2
   ! Post-orthogonalization norm below which a basis column is replaced by a
   ! fresh random spinor; eps*|theta| of a round-off-parallel hX column sits
   ! orders of magnitude below it for any physically reachable |theta|.
@@ -132,7 +142,8 @@ contains
   ! Output:
   !   x         - the lowest-n eigenvectors, orthonormal, ascending theta
   !   thetas    - the Ritz eigenvalues
-  !   residuals - the residual norms ||h x - theta x||
+  !   residuals - the residual norms ||h x - theta x||; for deflation-locked
+  !               states their deflated value (see the module header)
   !   iterations - optional: the iteration count at convergence
   ! Errors out (stp) at the iteration ceiling: the caller's overallocation
   ! covers the count, so non-convergence means the solve failed - no silent
@@ -162,11 +173,13 @@ contains
     real(dp), allocatable :: w(:), tolv(:)
     logical, allocatable  :: replaced(:), locked(:)
     integer, allocatable  :: act(:)
-    real(dp)              :: defect, theta
-    integer               :: ma, na, nc, k, j, jc, it, lwork, info
+    real(dp)              :: defect, theta, dres, ov
+    integer               :: ma, na, nc, k, j, jc, it, itmax, lwork, info
     logical               :: x_broken, converged
 
     external :: DSYEV
+
+    itmax = max(lobpcg_iter_floor, lobpcg_iter_per_state*n)
 
     if(mv <= 0) call stp('lobpcg_solve: mesh not initialized.',                  &
          &               'lobpcg_solve')
@@ -191,7 +204,9 @@ contains
     ! Rayleigh quotients. States already converged (warm starts) lock
     ! immediately - their vector joins the constraint block - so a
     ! reclassification round on an already-converged block costs one h
-    ! application and zero iterations.
+    ! application and zero iterations. Locking judges the DEFLECTED
+    ! residual: against the constraints locked before it, a warm state's
+    ! constraint-direction components are those constraints' own error.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     locked = .false.
     nc = 0
@@ -200,8 +215,15 @@ contains
        theta = dv*sum(x(:,:,k) * hx_store(:,:,k))
        r_store(:,:,k) = hx_store(:,:,k) - theta*x(:,:,k)
        residuals(k) = sqrt(dv*sum(r_store(:,:,k)**2))
-       if(residuals(k) < min(tolv(k), tolerance)) then
-          locked(k) = .true.      ! Strict floor: no loose-tolerance locking
+       dres = residuals(k)**2
+       do j=1,nc
+          ov = dv*sum(yc(:,:,j) * r_store(:,:,k))
+          dres = dres - ov*ov
+       enddo
+       dres = sqrt(max(dres, 0.0_dp))
+       if(dres < min(tolv(k), tolerance)) then
+          residuals(k) = dres     ! Strict floor: no loose-tolerance locking
+          locked(k) = .true.
           nc = nc + 1
           yc(:,:,nc) = x(:,:,k)
           thetas(k) = theta
@@ -217,7 +239,7 @@ contains
        converged = .false.
     endif
 
-    do it=1, lobpcg_max_iter
+    do it=1, itmax
        if(na == 0) exit
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -355,14 +377,28 @@ contains
        ! active set; its Ritz vector joins the constraint block (projected
        ! against the constraints already there, so the block stays
        ! orthonormal to round-off). The R and P stores of a locked state
-       ! are never read again.
+       ! are never read again. The lock criterion is the DEFLECTED
+       ! residual - the full residual's constraint components are the
+       ! constraints' own error, invisible to the deflated iteration (see
+       ! the module header) - and that value is what the state reports.
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        do j=na,1,-1
           k = act(j)
-          if(residuals(k) < min(tolv(k), tolerance)) then
-             ! Strict floor: no loose-tolerance locking
+          ! The deflated residual decides for every active state: gating on
+          ! the full residual would exclude the hovering states, whose full
+          ! residual FAILS the criterion precisely because it carries the
+          ! constraints' error.
+          dres = residuals(k)**2
+          do jc=1,nc
+             ov = dv*sum(yc(:,:,jc) * r_store(:,:,k))
+             dres = dres - ov*ov
+          enddo
+          dres = sqrt(max(dres, 0.0_dp))
+          ! Strict floor: no loose-tolerance locking
+          if(dres < min(tolv(k), tolerance)) then
+             residuals(k) = dres
              do jc=1,nc
-                x(:,:,k) = x(:,:,k)                                             &
+                x(:,:,k) = x(:,:,k)                                          &
                      &        - dv*sum(yc(:,:,jc)*x(:,:,k))*yc(:,:,jc)
              enddo
              nc = nc + 1
@@ -374,6 +410,26 @@ contains
 
        print '(a,i0,a,es10.2)', ' LOBPCG iteration ', it,                       &
             &                  ', max residual ', maxval(residuals)
+       ! Diagnostics (item 043): the strict tier's worst ACTIVE state, so
+       ! a state hovering just above its criterion is visible next to the
+       ! tail; its deflated residual distinguishes a constraint-floor
+       ! hover from a genuine stall.
+       k = 0
+       do j=1,na
+          if(tolv(act(j)) <= tolerance .and.                                   &
+              &  (k == 0 .or. residuals(act(j)) > residuals(k))) k = act(j)
+       enddo
+       if(k > 0) then
+          dres = residuals(k)**2
+          do jc=1,nc
+             ov = dv*sum(yc(:,:,jc) * r_store(:,:,k))
+             dres  = dres - ov*ov
+          enddo
+          print '(a,i0,a,es10.2,a,f12.5,a,es10.2)',                           &
+               &               ' LOBPCG strict tier: state ', k,              &
+               &               ', residual ', residuals(k), ', theta ',       &
+               &               thetas(k), ', deflated ', sqrt(max(dres,0.0_dp))
+       endif
        if(all(residuals < tolv)) then
           if(present(iterations)) iterations = it
           converged = .true.
