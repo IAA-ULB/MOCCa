@@ -617,6 +617,7 @@ contains
      integer, intent(out)           :: iter
      integer                        :: ifail
      integer                        :: counts(8), extra_blocks(8), old_nwt
+     integer                        :: b
      real(dp)                       :: ceiling_n, ceiling_p
      character(len=99), intent(out) :: iomsg
      logical                        :: convergence_achieved
@@ -636,6 +637,13 @@ contains
              &                 FermiEnergy(2) + spectrum_ecut /), counts)
         extra_blocks = max(0, counts + spectrum_batch - HFBlocks)
         where(HFBlocks == 0) extra_blocks = 0
+$NTR      do b=1,8,2
+$NTR        ! Signature partners have identical spectra; their stochastic
+$NTR        ! counts differ, and the extension guard demands equal batch
+$NTR        ! sizes per Rz = +-i pair - take the larger.
+$NTR        extra_blocks(b) = max(extra_blocks(b), extra_blocks(b+1))
+$NTR        extra_blocks(b+1) = extra_blocks(b)
+$NTR      enddo
         if (any(extra_blocks > 0)) then
            call add_spwfs(extra_blocks)
            iteration_status = ITS_ACTIVE
