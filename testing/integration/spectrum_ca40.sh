@@ -53,6 +53,7 @@ setup_test_env "spectrum_ca40" "$1" "SLy4"
 cat << EOF > mocca.data
 &nucleus
 neutrons=20, protons=20
+store_derivatives=.false.
 energy_prec=1e-10
 /
 &mesh
@@ -90,6 +91,7 @@ EOF
 cat << EOF > mocca.spectrum.data
 &nucleus
 neutrons=20, protons=20
+store_derivatives=.false.
 /
 &mesh
 nx=12, ny=12, nz=12, dx=1.0
