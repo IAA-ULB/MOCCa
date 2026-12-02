@@ -848,6 +848,7 @@ $NTR     rho_hf = rho_can
     3 format (' Fermi Level             (MeV) ',2x,f13.8,2x,f13.8)
     4 format (' Particles                     ',2x,f13.8,2x,f13.8)
     5 format (' Dispersion                    ',2x,f13.8,2x,f13.8)
+   55 format (' ||[H,R]|| (commutator, 2qp)   ',2x,f13.8,2x,f13.8)
     6 format (' Average gap   v^2             ',2x, f13.8, 2x, f13.8)
    61 format (' Average gap   uv              ',2x, f13.8, 2x, f13.8)
     7 format (60('-'))
@@ -903,6 +904,7 @@ $NTR     rho_hf = rho_can
             print 5, BCSdispersion
         case(2)
             print 5, HFBdispersion
+            print 55, HFBcommnorm
         end select
         print 6,  average_gap(1,:)
         print 61, average_gap(2,:) 

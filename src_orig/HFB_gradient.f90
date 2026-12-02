@@ -89,6 +89,12 @@ module HFB_gradient
   ! where || is the Frobenius norm of the matrix and in the second part only
   ! the non-diagonal matrix elements are counted. 
   real(KIND=dp) :: HFBgradnorm(2) = 0
+  !------------------------------------------------------------------------------
+  ! Frobenius norm of [H, R], the commutator of the HFB Hamiltonian with the
+  ! generalised density matrix, per isospin. Computed in solvepairing_HFB_
+  ! gradient as sqrt(2)*||H20||, the 2qp block of the transformed HFB
+  ! Hamiltonian; it vanishes for an exactly self-consistent state.
+  real(KIND=dp) :: HFBcommnorm(2) = 0
   !-----------------------------------------------------------------------------
   ! History of the gradients for the heavy-ball evolution. 
   ! Saved here, as the routines below can be used for either isospin

@@ -210,6 +210,7 @@ contains
     ! Quantities for the HFB hamiltonian
     real(KIND=dp), intent(in)    :: sph(:,:),gaps(:,:)
     real(KIND=dp)                :: HFBHamil(2*nwt, 2*nwt)
+    real(KIND=dp), allocatable   :: H20_comm(:,:)
     ! mixing parameter
     real(KIND=dp), intent(in)    :: mix
     ! Configuration for the blocking
@@ -401,6 +402,19 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
 
     HFBdispersion = calc_dispersion_HFB(rho_pairing, kappa_pairing)
 
+    !---------------------------------------------------------------------------
+    ! Commutator [H, R] of the HFB Hamiltonian with the generalised density
+    ! matrix; see the end of solvepairing_HFB_gradient. The Bogoliubov
+    ! transformation has been reorganised into the standard block form, so
+    ! the 2qp block H20 follows from calcH20 with the signature blocks.
+    H20_comm = calcH20(Bogoliubov(1:2*nwn,1:2*nwn), sph(1:nwn,1:nwn), &
+    &                  gaps(1:nwn,1:nwn), HFBlocks_global(1:4))
+    HFBcommnorm(1) = sqrt(2.0d0 * sum(H20_comm(1:nwn,1:nwn)**2))
+    H20_comm = calcH20(Bogoliubov(2*nwn+1:2*nwt,2*nwn+1:2*nwt),       &
+    &                  sph(nwn+1:nwt,nwn+1:nwt),                      &
+    &                  gaps(nwn+1:nwt,nwn+1:nwt), HFBlocks_global(5:8))
+    HFBcommnorm(2) = sqrt(2.0d0 * sum(H20_comm(1:nwt-nwn,1:nwt-nwn)**2))
+
   end subroutine solvepairing_HFB_direct
 
   subroutine solvepairing_HFB_gradient( sph, gaps, fermi,  Bogo,           & 
@@ -498,6 +512,7 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     character(len=2), intent(in), allocatable :: BlockLowest(:)
 
     real(KIND=dp)                :: minqp, maxqp, condi, trash
+    real(KIND=dp), allocatable   :: H20_comm(:,:)
     real(KIND=dp)                :: tempEqp(nwt), full_eqp(2*nwt), occ(nwt)
     integer, allocatable         :: blocked_qps(:), partner_qps(:)
     real(KIND=dp), allocatable   :: p_overlaps(:) 
@@ -659,6 +674,19 @@ $TR    endif
     !---------------------------------------------------------------------------
     ! Calculate the number dispersion
     HFBdispersion = calc_dispersion_HFB(rho_pairing, kappa_pairing)
+
+    !---------------------------------------------------------------------------
+    ! Commutator [H, R] of the HFB Hamiltonian with the generalised density
+    ! matrix. In the quasiparticle basis R is diagonal, so the commutator is
+    ! the 2qp block H20 of the transformed Hamiltonian; its 02 partner has
+    ! equal Frobenius norm. It vanishes for an exactly self-consistent state.
+    H20_comm = calcH20(Bogo(1:2*nwn,1:2*nwn), sph(1:nwn,1:nwn),       &
+    &                  gaps(1:nwn,1:nwn), grad_blocks(1:4))
+    HFBcommnorm(1) = sqrt(2.0d0 * sum(H20_comm(1:nwn,1:nwn)**2))
+    H20_comm = calcH20(Bogo(2*nwn+1:2*nwt,2*nwn+1:2*nwt),             &
+    &                  sph(nwn+1:nwt,nwn+1:nwt),                      &
+    &                  gaps(nwn+1:nwt,nwn+1:nwt), grad_blocks(5:8))
+    HFBcommnorm(2) = sqrt(2.0d0 * sum(H20_comm(1:nwt-nwn,1:nwt-nwn)**2))
 
   end subroutine solvepairing_HFB_gradient
   
