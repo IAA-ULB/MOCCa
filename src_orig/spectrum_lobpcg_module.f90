@@ -14,15 +14,23 @@
 ! convergence is locally linear (Knyazev 2001); with it, the block carries
 ! M^{-1} R and the rate improves accordingly.
 !
-! The basis is orthonormalized (modified Gram-Schmidt over all its columns,
-! in the dv-weighted mesh metric) BEFORE h acts on it, so the Ritz rotation
-! keeps the new X dv-orthonormal and the projected problem is the standard
-! one. A column whose post-orthogonalization norm falls below
-! orthonormalize_drop_tol is replaced by a fresh random spinor: this covers
-! the residual of a converged state (round-off noise) AND the hX column of
-! a warm start that already contains eigenvector-quality states, where
-! h x_k is parallel to x_k to round-off and the surviving remainder has
-! norm ~ eps*|theta|. Without the repair such a column is renormalized
+! Deflation: a state whose residual meets its own tolerance AND the strict
+! baseline tolerance is locked - it leaves the active subspace and its Ritz
+! vector joins a constraint block that prefixes the modified Gram-Schmidt
+! pass. The strict floor matters: a loosely-converged state (residual near
+! a loose tail tolerance) is a mixture of nearby true eigenvectors, and
+! freezing it as a constraint removes those components from the search
+! space of the states still to be converged. The active basis is
+! orthogonal to the constraints by construction, so the projected problem
+! is h restricted to their orthogonal complement and the locked states
+! cost no further basis columns, h applications, or projected space. A
+! deflation pre-pass locks warm-start states from their Rayleigh
+! quotients before the first iteration. A column whose
+! post-orthogonalization norm falls below orthonormalize_drop_tol is
+! still replaced by a fresh random spinor: this covers the hX column of
+! a warm start that contains eigenvector-quality states not yet locked,
+! where h x_k is parallel to x_k to round-off and the surviving remainder
+! has norm ~ eps*|theta|. Without the repair such a column is renormalized
 ! from its round-off component along x_k, the basis is non-orthonormal by
 ! construction, and the standard eigensolve on it returns Ritz values
 ! outside the true spectrum - one broken iteration poisons the solve.
@@ -142,14 +150,15 @@ contains
     real(dp), intent(in), optional :: tolerances(n)
     integer, intent(out), optional :: iterations
 
-    real(dp), allocatable :: y(:,:,:), hy(:,:,:), g(:,:), c(:,:), work(:)
+    real(dp), allocatable :: y(:,:,:), hy(:,:,:), yc(:,:,:), g(:,:), c(:,:), work(:)
     real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
-    real(dp), allocatable :: ynew(:,:), xov(:,:)
+    real(dp), allocatable :: ynew(:,:), xov(:,:), xt(:,:,:), hxt(:,:,:), pt(:,:,:)
     real(dp), allocatable :: w(:), tolv(:)
-    logical, allocatable  :: replaced(:)
-    real(dp)              :: defect
-    integer               :: m, k, it, lwork, info
-    logical               :: x_broken
+    logical, allocatable  :: replaced(:), locked(:)
+    integer, allocatable  :: act(:)
+    real(dp)              :: defect, theta
+    integer               :: ma, na, nc, k, j, jc, it, lwork, info
+    logical               :: x_broken, converged
 
     external :: DSYEV
 
@@ -157,7 +166,7 @@ contains
          &               'lobpcg_solve')
     if(n  <= 0) call stp('lobpcg_solve: empty block.', 'lobpcg_solve')
 
-    allocate(tolv(n))
+    allocate(tolv(n), locked(n), act(n))
     if(present(tolerances)) then
        tolv = tolerances
     else
@@ -166,113 +175,148 @@ contains
 
     ! Allocatable locals persist across calls (one call per symmetry block);
     ! reallocate for this block's mv and n.
-    if(allocated(y)) deallocate(y, hy, hx_store, p_store, r_store)
-    allocate(y(mv,4,3*n), hy(mv,4,3*n), hx_store(mv,4,n),                    &
+    if(allocated(y)) deallocate(y, hy, hx_store, p_store, r_store, yc)
+    allocate(y(mv,4,3*n), hy(mv,4,3*n), yc(mv,4,n), hx_store(mv,4,n),        &
          &   p_store(mv,4,n), r_store(mv,4,n), ynew(mv,4), xov(n,n),         &
-         &   replaced(3*n))
-    y = 0.0_dp
+         &   xt(mv,4,n), hxt(mv,4,n), pt(mv,4,n), replaced(3*n))
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Deflation pre-pass: the residuals of the input states, from their
+    ! Rayleigh quotients. States already converged (warm starts) lock
+    ! immediately - their vector joins the constraint block - so a
+    ! reclassification round on an already-converged block costs one h
+    ! application and zero iterations.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    locked = .false.
+    nc = 0
+    do k=1,n
+       hx_store(:,:,k) = apply_h(mv, x(:,:,k))
+       theta = dv*sum(x(:,:,k) * hx_store(:,:,k))
+       r_store(:,:,k) = hx_store(:,:,k) - theta*x(:,:,k)
+       residuals(k) = sqrt(dv*sum(r_store(:,:,k)**2))
+       if(residuals(k) < min(tolv(k), tolerance)) then
+          locked(k) = .true.      ! Strict floor: no loose-tolerance locking
+          nc = nc + 1
+          yc(:,:,nc) = x(:,:,k)
+          thetas(k) = theta
+       endif
+    enddo
+    act = 0
+    na = count(.not. locked)
+    act(1:na) = pack([(k, k=1,n)], .not. locked)
+    if(na == 0) then
+       converged = .true.
+       if(present(iterations)) iterations = 0
+    else
+       converged = .false.
+    endif
 
     do it=1, lobpcg_max_iter
+       if(na == 0) exit
 
-       m = merge(3*n, 2*n, it > 2)
-
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! The basis: {X, hX} cold, {X, R} at it = 2 (no P exists yet), and
-       ! {X, R, P} from it = 3 on - P = R would duplicate the R block,
-       ! since R is recomputed from the same x and thetas. With a
-       ! preconditioner the residual block carries M^{-1} R. A state whose
-       ! residual already meets its own criterion contributes a round-off
-       ! residual column; it is replaced by a fresh random spinor, while its
-       ! state-local P column is kept (it still carries direction).
-       ! Orthonormalized before h acts on it; degenerate columns are
-       ! repaired inside the orthonormalization.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       if(it == 1) then
-          y(:,:,1:n) = x
-          do k=1,n
-             y(:,:,n+k) = apply_h(mv, y(:,:,k))
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! The active basis: {X, R} at it = 1 (the pre-pass already produced
+       ! the residuals), {X, R, P} from it = 2 on - P = R would duplicate
+       ! the R block, since R is recomputed from the same x and thetas.
+       ! With a preconditioner the residual block carries M^{-1} R. The
+       ! constraints yc are not part of the basis: the orthonormalization
+       ! below projects every active column onto their complement.
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ma = merge(3*na, 2*na, it > 1)
+       do j=1,na
+          k = act(j)
+          y(:,:,j)     = x(:,:,k)
+          y(:,:,na+j)  = r_store(:,:,k)
+       enddo
+       if(it > 1) then
+          do j=1,na
+             y(:,:,2*na+j) = p_store(:,:,act(j))
           enddo
-       else
-          y(:,:,1:n)     = x
-          y(:,:,n+1:2*n) = r_store
-          if(it > 2) y(:,:,2*n+1:3*n) = p_store
-          do k=1,n
-             if(residuals(k) < tolv(k)) y(:,:,n+k) = random_state(mv, k)
+       endif
+       ! The preconditioner acts on the residual block at assembly, BEFORE
+       ! the orthonormalization; the column index stays the ORIGINAL state
+       ! index, so the caller's per-state parameters survive the active-set
+       ! compaction.
+       if(present(apply_m)) then
+          do j=1,na
+             call apply_m(mv, y(:,:,na+j), act(j), ynew)
+             y(:,:,na+j) = ynew
           enddo
-          if(present(apply_m)) then
-             do k=n+1,2*n
-                call apply_m(mv, y(:,:,k), k-n, ynew)
-                y(:,:,k) = ynew
-             enddo
-          endif
        endif
 
        ! Is the X block orthonormal before the MGS pass? If not, the pass
        ! modifies the X columns and the hx_store shortcut below is invalid
        ! (its h belongs to the pre-MGS x) - h must be recomputed on them.
        ! The same holds when the MGS repair replaces an X column.
-       call block_overlap(mv, n, dv, y, xov)
-       do k=1,n
-          xov(k,k) = xov(k,k) - 1.0_dp
+       call block_overlap(mv, na, dv, y, xov)
+       do j=1,na
+          xov(j,j) = xov(j,j) - 1.0_dp
        enddo
        defect = maxval(abs(xov))
        x_broken = defect > x_orth_defect_tol
 
-       call orthonormalize_block(mv, m, dv, y, replaced)
-       x_broken = x_broken .or. any(replaced(1:n))
+       call orthonormalize_block(mv, ma, nc, dv, yc, y, replaced)
+       x_broken = x_broken .or. any(replaced(1:na))
 
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! The action of h on the whole basis. The X block is free while x is
-       ! a rotation of the previous orthonormal basis and hx_store of the
-       ! previous hY by the SAME coefficient matrix: h x = hx_store. If the
-       ! MGS pass modified the X block, that identity is broken and h is
-       ! recomputed on it - a stale hx_store here is self-sustaining (it is
-       ! rotated forward forever) and turns one bad iteration into
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! The action of h on the active basis. The X block is free while x
+       ! is a rotation of the previous orthonormal basis and hx_store of
+       ! the previous hY by the SAME coefficient matrix: h x = hx_store.
+       ! If the MGS pass modified the X block, that identity is broken and
+       ! h is recomputed on it - a stale hx_store here is self-sustaining
+       ! (it is rotated forward forever) and turns one bad iteration into
        ! permanent garbage.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       if(it > 1 .and. x_broken) then
-          do k=1,n
-             hy(:,:,k) = apply_h(mv, y(:,:,k))
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       if(it > 1 .and. .not. x_broken) then
+          do j=1,na
+             hy(:,:,j) = hx_store(:,:,act(j))
           enddo
        else if(it > 1) then
-          hy(:,:,1:n) = hx_store
+          do j=1,na
+             hy(:,:,j) = apply_h(mv, y(:,:,j))
+          enddo
        endif
-       do k=merge(n+1, 1, it > 1 .and. .not. x_broken), m
-          hy(:,:,k) = apply_h(mv, y(:,:,k))
+       do j=merge(na+1, 1, it > 1 .and. .not. x_broken), ma
+          hy(:,:,j) = apply_h(mv, y(:,:,j))
        enddo
 
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! The projected matrix G = Y^T hY and its lowest 2n Ritz pairs: the
-       ! first n update X, the next n seed the next P.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! The projected matrix G = Y^T hY over the active basis only: the
+       ! basis is orthogonal to the constraints, so this is the projected
+       ! h on their orthogonal complement. Its lowest na Ritz pairs update
+       ! X; the next na seed the next P.
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        if(allocated(g)) deallocate(g, c, w)
-       allocate(g(m,m), c(m,n), w(m))
-       call DGEMM('t','n', m, m, 4*mv, dv, y, 4*mv, hy, 4*mv,                   &
-            &      0.0_dp, g, m)
+       allocate(g(ma,ma), c(ma,na), w(ma))
+       call DGEMM('t','n', ma, ma, 4*mv, dv, y, 4*mv, hy, 4*mv,                 &
+            &      0.0_dp, g, ma)
        lwork = -1 ; allocate(work(1))
-       call DSYEV('V', 'U', m, g, m, w, work, lwork, info)
+       call DSYEV('V', 'U', ma, g, ma, w, work, lwork, info)
        lwork = int(work(1)) ; deallocate(work) ; allocate(work(lwork))
-       call DSYEV('V', 'U', m, g, m, w, work, lwork, info)
+       call DSYEV('V', 'U', ma, g, ma, w, work, lwork, info)
        deallocate(work)
        if(info /= 0) call stp('lobpcg_solve: projected eigensolve '//           &
             &                 'failed.', 'lobpcg_solve')
 
-       c(1:m,1:n) = g(1:m,1:n)
-       call rotate_basis(mv, m, n, y, c, x)
-       thetas = w(1:n)
+       c(1:ma,1:na) = g(1:ma,1:na)
+       call rotate_basis(mv, ma, na, y, c, xt)
+       thetas(act(1:na)) = w(1:na)
        ! h on the new X comes from the rotation of hY, so hx_store is h x
        ! to round-off; it seeds the next residual block.
-       call rotate_basis(mv, m, n, hy, c, hx_store)
+       call rotate_basis(mv, ma, na, hy, c, hxt)
 
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        ! Residuals of the new X, computed directly as r = h x - theta x:
        ! the identity sqrt(||hX||^2 - theta^2) cancels catastrophically for
        ! deep states and its clip can report a spurious zero. r_store is
        ! the next iteration's R block, so this is the only place the
        ! residual is ever formed.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       do k=1,n
-          r_store(:,:,k) = hx_store(:,:,k) - thetas(k)*x(:,:,k)
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       do j=1,na
+          k = act(j)
+          x(:,:,k)       = xt(:,:,j)
+          hx_store(:,:,k) = hxt(:,:,j)
+          r_store(:,:,k) = hxt(:,:,j) - thetas(k)*xt(:,:,j)
           residuals(k)   = sqrt(dv*sum(r_store(:,:,k)**2))
        enddo
        ! State-local conjugate directions: each state's P is its own
@@ -283,24 +327,65 @@ contains
        ! of contracting there. At it = 1 there is no previous step: P is
        ! the state's own residual.
        if(it == 1) then
-          p_store = r_store
+          do j=1,na
+             p_store(:,:,act(j)) = r_store(:,:,act(j))
+          enddo
        else
-          call rotate_basis(mv, m-n, n, y(:,:,n+1:m), c(n+1:m,1:n),             &
-               &            p_store)
+          call rotate_basis(mv, ma-na, na, y(:,:,na+1:ma),                      &
+               &            c(na+1:ma,1:na), pt)
+          do j=1,na
+             p_store(:,:,act(j)) = pt(:,:,j)
+          enddo
        endif
+
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! Deflation: a state whose residual met its criterion leaves the
+       ! active set; its Ritz vector joins the constraint block (projected
+       ! against the constraints already there, so the block stays
+       ! orthonormal to round-off). The R and P stores of a locked state
+       ! are never read again.
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       do j=na,1,-1
+          k = act(j)
+          if(residuals(k) < min(tolv(k), tolerance)) then
+             ! Strict floor: no loose-tolerance locking
+             do jc=1,nc
+                x(:,:,k) = x(:,:,k)                                             &
+                     &        - dv*sum(yc(:,:,jc)*x(:,:,k))*yc(:,:,jc)
+             enddo
+             nc = nc + 1
+             yc(:,:,nc) = x(:,:,k)
+             act(j:na-1) = act(j+1:na)
+             na = na - 1
+          endif
+       enddo
 
        print '(a,i0,a,es10.2)', ' LOBPCG iteration ', it,                       &
             &                  ', max residual ', maxval(residuals)
        if(all(residuals < tolv)) then
           if(present(iterations)) iterations = it
-          return
+          converged = .true.
        endif
 
     enddo
 
-    call stp('lobpcg_solve: the solve did not converge within the '//           &
-         &   'iteration ceiling; the block solve failed numerically.',          &
-         &   'lobpcg_solve')
+    if(.not. converged)                                                         &
+         &   call stp('lobpcg_solve: the solve did not converge within the '//  &
+         &             'iteration ceiling; the block solve failed '//           &
+         &             'numerically.', 'lobpcg_solve')
+
+    ! Ascending-theta output: the Ritz rotation orders only the active
+    ! states among themselves, not against the locked ones (which carry
+    ! their pre-pass or earlier-round values).
+    do k=1,n-1
+       j = k - 1 + minloc(thetas(k:n), dim=1)
+       if(j == k) cycle
+       theta = thetas(k) ; thetas(k) = thetas(j) ; thetas(j) = theta
+       theta = residuals(k) ; residuals(k) = residuals(j) ; residuals(j) = theta
+       do jc=1,mv
+          ynew(jc,:) = x(jc,:,k) ; x(jc,:,k) = x(jc,:,j) ; x(jc,:,j) = ynew(jc,:)
+       enddo
+    enddo
 
   end subroutine lobpcg_solve
 
@@ -352,17 +437,20 @@ contains
 
   !-----------------------------------------------------------------------------
   ! Modified Gram-Schmidt orthonormalization of m mesh-spinor columns in the
-  ! dv-weighted mesh metric: y_i^T dv y_j = delta_ij. A column whose
+  ! dv-weighted mesh metric: y_i^T dv y_j = delta_ij, against the nc deflation
+  ! constraint columns yc (taken as given: already orthonormal among
+  ! themselves) and against each other. A column whose
   ! post-orthogonalization norm falls below orthonormalize_drop_tol carries
-  ! no direction of its own (round-off remainder of a converged state's
-  ! residual, or of an hX parallel to its own X in a warm start); it is
-  ! replaced by a fresh random spinor, orthogonalized against the columns
-  ! before it. replaced(k) flags each such repair, so the caller knows the
-  ! basis columns are not the ones h acted on.
+  ! no direction of its own (round-off remainder of an hX parallel to its
+  ! own X in a warm start); it is replaced by a fresh random spinor,
+  ! orthogonalized against the constraints and the columns before it.
+  ! replaced(k) flags each such repair, so the caller knows the basis
+  ! columns are not the ones h acted on.
   !-----------------------------------------------------------------------------
-  subroutine orthonormalize_block(mv, m, dv, y, replaced)
-    integer, intent(in)     :: mv, m
+  subroutine orthonormalize_block(mv, m, nc, dv, yc, y, replaced)
+    integer, intent(in)     :: mv, m, nc
     real(dp), intent(in)    :: dv
+    real(dp), intent(in)    :: yc(mv,4,nc)
     real(dp), intent(inout) :: y(mv,4,m)
     logical, intent(out)    :: replaced(m)
 
@@ -370,12 +458,18 @@ contains
     integer  :: k, j
 
     do k=1,m
+       do j=1,nc
+          y(:,:,k) = y(:,:,k) - dv*sum(yc(:,:,j) * y(:,:,k)) * yc(:,:,j)
+       enddo
        do j=1,k-1
           y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
        enddo
        hn = sqrt(dv*sum(y(:,:,k)**2))
        if(hn < orthonormalize_drop_tol) then
           y(:,:,k) = random_state(mv, k)
+          do j=1,nc
+             y(:,:,k) = y(:,:,k) - dv*sum(yc(:,:,j) * y(:,:,k)) * yc(:,:,j)
+          enddo
           do j=1,k-1
              y(:,:,k) = y(:,:,k) - dv*sum(y(:,:,j) * y(:,:,k)) * y(:,:,j)
           enddo

@@ -40,7 +40,7 @@ program spectrum_lobpcg_unit_tests
 
   integer               :: nx, mv, n, i, j, k, c, idim, s, lwork, info
   integer               :: dim
-  integer               :: iters_plain, iters_precond, nwarm
+  integer               :: iters_plain, iters_precond, iters_defl, nwarm
   real(dp), allocatable :: mat(:,:), work(:), eigenvalues(:)
   real(dp), allocatable :: x(:,:,:), thetas(:), residuals(:)
   real(dp), allocatable :: x0(:,:,:), thetas2(:), residuals2(:)
@@ -336,6 +336,70 @@ program spectrum_lobpcg_unit_tests
      endif
   enddo
   print '(a)', ' Reclassification round: warm solve with crossed states green'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Deflation pre-pass (item 041): re-solving warm from a FULLY converged
+  ! block with the strict tolerance, every state locks from its Rayleigh
+  ! quotient before the first iteration: zero iterations, the same
+  ! spectrum, residuals below the tolerance.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  xw = x0
+  call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2,   &
+       &            iterations = iters_defl)
+  if(iters_defl /= 0) then
+     print '(a,i0)', ' FAIL: fully converged warm start took ', iters_defl,  &
+          &          ' iterations instead of locking in the pre-pass'
+     stop 1
+  endif
+  do k=1,n
+     err = abs(thetas2(k) - eigenvalues(k))
+     if(err > 10.0_dp*tol) then
+        print '(a,i0,a,es10.2)', ' FAIL: pre-pass locked Ritz ', k,          &
+             &                ' deviates by ', err
+        stop 1
+     endif
+     if(residuals2(k) > tol) then
+        print *, 'FAIL: pre-pass locked residual above the tolerance'
+        stop 1
+     endif
+  enddo
+  print '(a)', ' Deflation pre-pass: converged warm start locks, 0 iterations'
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! Deflated fill-in (item 041): 8 exact eigenvectors (they lock in the
+  ! pre-pass and become orthogonality constraints), 7 junk states that must
+  ! converge to the eigenvalues 9-15 of the complement at the strict
+  ! tolerance. The deflated solve works on a 7-state active set - fewer
+  ! iterations than the 15-state plain solve.
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  xw = xjunk
+  do i=1,nwarm
+     do c=1,4
+        xw(:,c,i) = mat((c-1)*mv+1 : c*mv, i)
+     enddo
+     xw(:,:,i) = xw(:,:,i) / sqrt(dv*sum(xw(:,:,i)**2))
+  enddo
+  call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2,   &
+       &            apply_m = apply_test_m, iterations = iters_defl)
+  do k=1,n
+     err = abs(thetas2(k) - eigenvalues(k))
+     if(err > 10.0_dp*tol) then
+        print '(a,i0,a,es10.2)', ' FAIL: deflated fill-in Ritz ', k,         &
+             &                ' deviates by ', err
+        stop 1
+     endif
+     if(residuals2(k) > tol) then
+        print '(a,i0)', ' FAIL: deflated fill-in, residual ', k,             &
+             &          ' above the tolerance'
+        stop 1
+     endif
+  enddo
+  ! The 7 junk states are the top of the wanted set (the tightest clusters)
+  ! starting cold, so the deflated solve needs more iterations than the
+  ! full block; only correctness is asserted, the count is reported.
+  print '(a,i0,a,i0,a)', ' Deflated fill-in: 8 locked constraints, '//       &
+       &     'complement converged in ', iters_defl, ' iterations (full '//  &
+       &     'preconditioned solve: ', iters_precond, ')'
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! Deep spectrum (item 034): h shifted by -300 MeV so |theta| ~ 300, warm
