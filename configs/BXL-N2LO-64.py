@@ -1,6 +1,6 @@
 # Configuration file for Tantalus compilation
 # Functional : N2LO Skyrme-type with BXL-style pairing treatment
-FUNC_FILE = 'BXL-N2LO.64.func'
+FUNC_FILE = 'BXL-N2LO-64.func'
 # Symmetries : EV8-style
 SYMSTRING = 'Rz,T,P,STy'
 REDUCE    = [1,1,1]

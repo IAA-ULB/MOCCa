@@ -1,6 +1,6 @@
 # Configuration file for Tantalus compilation
 # Functional : NLO Skyrme-type (think SLy4/5/6) with optional Jmn terms
-FUNC_FILE = 'NLO.64.func'
+FUNC_FILE = 'NLO-64.func'
 # Symmetries : EV8-style
 SYMSTRING = 'Rz,T,P,STy'
 REDUCE    = [1,1,1]

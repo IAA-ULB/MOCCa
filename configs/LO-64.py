@@ -1,6 +1,6 @@
 # Configuration file for Tantalus compilation
 # Functional : LO Skyrme-type (t0t3)
-FUNC_FILE = 'LO.64.func'
+FUNC_FILE = 'LO-64.func'
 # Symmetries : EV8-style
 SYMSTRING = 'Rz,T,P,STy'
 REDUCE    = [1,1,1]
