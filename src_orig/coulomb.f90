@@ -351,17 +351,18 @@ $REDUZ  coul_offset_z = 0
   ! from the form factors (org item 038): the proton and neutron blocks
   ! receive
   !     U_s = -(3/pi)^(1/3) e2 rho_s^(1/3) mu_s(rho_s) .
+  ! A point species carries no charge form factor beyond the mu = 1 limit
+  ! for protons, and NO exchange at all for neutrons (G_En = 0).
   !
   ! Input:
   !    R : the density vector with the point proton/neutron densities
   ! Output:
-  !    F : F%ExchangePotential carries the proton (charge) exchange;
-  !        when the charge densities are folded, F%FoldedExchange carries
-  !        the unfolded dressed exchange of the proton and neutron blocks.
+  !    F : F%ExchangePotential(:,:,:,species) carries the exchange of both
+  !        blocks; it is never folded.
   !-----------------------------------------------------------------------------
   use geninfo, only: meshindex
   use coulomb_exchange_dressing, only: slater_potential_factor, exchange_dressing_active, &
-  &                                    proton_species, neutron_species
+  &                                    species_has_expansion, proton_species, neutron_species
 
   type(DensityVector), intent(in)      :: R
   type(PotentialVector), intent(inout) :: F
@@ -373,24 +374,21 @@ $REDUZ  coul_offset_z = 0
     return
   endif
 
-  if(.not. allocated(F%FoldedExchange) .and. exchange_dressing_active()) then
-    allocate (F%FoldedExchange(nx,ny,nz,2))
-  endif
-
   do k=1,nz
     do j=1,ny
       do i=1,nx
         mi = meshindex(i,j,k)
         rho_p = DBLE(R%D_I_I(mi, proton_species))
         rho_n = DBLE(R%D_I_I(mi, neutron_species))
-        F%ExchangePotential(i,j,k) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2             &
-        &   * slater_potential_factor(rho_p, proton_species)                    &
+        F%ExchangePotential(i,j,k,proton_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2    &
+        &   * slater_potential_factor(rho_p, proton_species)                          &
         &   * rho_p**(1.0_dp/3.0_dp)
-        if(allocated(F%FoldedExchange)) then
-          F%FoldedExchange(i,j,k,proton_species) = F%ExchangePotential(i,j,k)
-          F%FoldedExchange(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
-          &   * slater_potential_factor(rho_n, neutron_species)                 &
+        if(exchange_dressing_active() .and. species_has_expansion(neutron_species)) then
+          F%ExchangePotential(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
+          &   * slater_potential_factor(rho_n, neutron_species)                       &
           &   * rho_n**(1.0_dp/3.0_dp)
+        else
+          F%ExchangePotential(i,j,k,neutron_species) = 0.0_dp
         endif
       enddo
     enddo
@@ -404,19 +402,19 @@ $REDUZ  coul_offset_z = 0
   ! approximation applied to the point densities. With folded charge
   ! densities the exchange is dressed (org item 038): the response of
   ! zeta(rho) e_Slater(rho) contains the extra (zeta + rho dzeta/drho) term
-  ! through slater_response_factor.
+  ! through slater_response_factor. Point neutrons have no exchange, hence
+  ! no response.
   !
   ! Input:
   !    R, dR : density vectors; the point proton/neutron densities of R and
   !            their perturbations in dR
   ! Output:
-  !    F : F%ExchangePotential carries the proton (charge) response;
-  !        when the charge densities are folded, F%FoldedExchange carries
-  !        the unfolded response of the proton and neutron blocks.
+  !    F : F%ExchangePotential(:,:,:,species) carries the response of both
+  !        blocks; it is never folded.
   !-----------------------------------------------------------------------------
   use geninfo, only: meshindex
-  use coulomb_exchange_dressing, only: slater_potential_factor, slater_response_factor, &
-  &                                    exchange_dressing_active, proton_species, neutron_species
+  use coulomb_exchange_dressing, only: slater_response_factor, exchange_dressing_active, &
+  &                                    species_has_expansion, proton_species, neutron_species
 
   type(DensityVector), intent(in)      :: R, dR
   type(PotentialVector), intent(inout) :: F
@@ -429,10 +427,6 @@ $REDUZ  coul_offset_z = 0
     return
   endif
 
-  if(.not. allocated(F%FoldedExchange) .and. exchange_dressing_active()) then
-    allocate (F%FoldedExchange(nx,ny,nz,2))
-  endif
-
   do k=1,nz
     do j=1,ny
       do i=1,nx
@@ -441,15 +435,17 @@ $REDUZ  coul_offset_z = 0
         rho_n  = DBLE(R%D_I_I(mi, neutron_species))
         drho_p = dR%D_I_I(mi, proton_species)
         drho_n = dR%D_I_I(mi, neutron_species)
-        F%ExchangePotential(i,j,k) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2*(1.0_dp/3.0_dp) &
-        &     * slater_response_factor(rho_p, proton_species)                       &
+        F%ExchangePotential(i,j,k,proton_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2   &
+        &     * (1.0_dp/3.0_dp)                                                      &
+        &     * slater_response_factor(rho_p, proton_species)                        &
         &     * rho_p**(-2.0_dp/3.0_dp) * drho_p
-        if(allocated(F%FoldedExchange)) then
-          F%FoldedExchange(i,j,k,proton_species) = F%ExchangePotential(i,j,k)
-          F%FoldedExchange(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
-          &   * (1.0_dp/3.0_dp)                                                 &
-          &   * slater_response_factor(rho_n, neutron_species)                  &
-          &   * rho_n**(-2.0_dp/3.0_dp) * drho_n
+        if(exchange_dressing_active() .and. species_has_expansion(neutron_species)) then
+          F%ExchangePotential(i,j,k,neutron_species) = -(3.0d0/pi)**(1.0d0/3.0_dp)*e2 &
+          &     * (1.0_dp/3.0_dp)                                                     &
+          &     * slater_response_factor(rho_n, neutron_species)                      &
+          &     * rho_n**(-2.0_dp/3.0_dp) * drho_n
+        else
+          F%ExchangePotential(i,j,k,neutron_species) = 0.0_dp
         endif
       enddo
     enddo
@@ -493,16 +489,8 @@ $REDUZ  coul_offset_z = 0
     &                             ax, ay, az, folding_exact_interpolation)
 
     ! The exchange potential is NOT folded (org item 038): with folded charge
-    ! densities it is dressed with the form factors, and the per-species
-    ! unfolded exchange was stored in F%FoldedExchange by
-    ! calculate_coulomb_exchange. Ensure it exists when the direct potential
-    ! is folded.
-    if(coultreatment .ne. 1 .and. allocated(F%FoldedCoul)) then
-      if(.not. allocated(F%FoldedExchange)) then
-        allocate (F%FoldedExchange(nx,ny,nz,2))
-      endif
-      F%FoldedExchange = 0.0d0
-    endif
+    ! densities it is dressed with the form factors instead, on the point
+    ! densities; see calculate_coulomb_exchange.
 
  end subroutine obtain_folded_potentials
 
@@ -538,8 +526,8 @@ $REDUZ  coul_offset_z = 0
     ! Allocate the CoulombPotential array on the full Coulomb mesh
     if(.not.allocated(F%CoulombPotential)) then
       allocate(F%CoulombPotential(ox,oy,oz))
-      ! The exchange potential is only defined on the original mesh
-      allocate(F%ExchangePotential(nx,ny,nz))
+      ! The exchange potential is only defined on the original mesh, per species
+      allocate(F%ExchangePotential(nx,ny,nz,2))
     endif
     F%CoulombPotential = 0.0_dp
     F%ExchangePotential = 0.0_dp

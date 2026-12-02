@@ -580,10 +580,9 @@ $ADD_POTENTIALS
     ! Additions for the Coulomb potentials are always executed
     F%CoulombPotential  = F1%CoulombPotential  + F2%CoulombPotential
     F%ExchangePotential = F1%ExchangePotential + F2%ExchangePotential
-  
+
     if(allocated(F1%Foldedcoul)) then
         F%Foldedcoul      = F1%Foldedcoul     + F2%Foldedcoul
-        F%Foldedexchange  = F1%Foldedexchange + F2%Foldedexchange
     endif
 end function Add_potentialvector
 
@@ -609,8 +608,7 @@ $MULTIPLY_POTENTIALS
     F%ExchangePotential = a*F1%ExchangePotential
  
     if(allocated(F1%Foldedcoul)) then
-      F%Foldedcoul      = a*F1%Foldedcoul     
-      F%Foldedexchange  = a*F1%Foldedexchange 
+      F%Foldedcoul      = a*F1%Foldedcoul
     endif
 end function multiply_potentialvector
 
@@ -1863,7 +1861,7 @@ $POTENTIALPRECON
             if(.not. exchange) then
               pot(meshindex(i,j,k),2)=  F%CoulombPotential(i+ox,j+oy,k+oz)
             else
-              pot(meshindex(i,j,k),2)=  F%ExchangePotential(i,j,k)
+              pot(meshindex(i,j,k),2)=  F%ExchangePotential(i,j,k,2)
             endif
           enddo
         enddo
@@ -1884,7 +1882,7 @@ $POTENTIALPRECON
               if(.not. exchange) then
                 pot(meshindex(i,j,k),it)= F%FoldedCoul(i,j,k,it)
               else
-                pot(meshindex(i,j,k),it)= F%FoldedExchange(i,j,k,it)
+                pot(meshindex(i,j,k),it)= F%ExchangePotential(i,j,k,it)
               endif
             enddo
           enddo
@@ -2995,7 +2993,8 @@ $N1          &               F%G_I_NS(i,mu,nu,1), F%G_I_NS(i,mu,nu,2)
       do j=1,ny
         do i=1,nx
           F%CoulombPotential(i+ox,j+oy,k+oz)  = Vc(meshindex(i,j,k))
-          F%ExchangePotential(i+ox,j+oy,k+oz) = Ec(meshindex(i,j,k))
+          ! The .pot file stores the exchange of the charge (proton) block
+          F%ExchangePotential(i+ox,j+oy,k+oz,2) = Ec(meshindex(i,j,k))
         enddo
       enddo
     enddo

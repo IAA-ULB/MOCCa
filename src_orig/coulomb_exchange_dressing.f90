@@ -64,7 +64,7 @@ module coulomb_exchange_dressing
 
   private
   public :: build_exchange_dressing
-  public :: exchange_dressing_active
+  public :: exchange_dressing_active, species_has_expansion
   public :: zeta_exchange, slater_potential_factor, slater_response_factor
   public :: lens_alpha, lens_factor
   public :: neutron_species, proton_species
@@ -119,6 +119,22 @@ contains
     dressing_active = (allocated(p_coeff) .or. allocated(n_coeff))
 
   end subroutine build_exchange_dressing
+
+  pure function species_has_expansion(species) result(has)
+    !---------------------------------------------------------------------------
+    ! Whether one species carries a non-empty Gaussian expansion: point
+    ! species (no expansion) have no Coulomb exchange at all — a point
+    ! neutron carries no charge, its exchange vanishes identically.
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: species
+    logical             :: has
+
+    if (species == proton_species) then
+      has = allocated(p_coeff)
+    else
+      has = allocated(n_coeff)
+    end if
+  end function species_has_expansion
 
   function exchange_dressing_active() result(active)
     !---------------------------------------------------------------------------

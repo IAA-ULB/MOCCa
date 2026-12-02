@@ -1121,7 +1121,7 @@ $TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
           do i=1,nx
             Vnucp(i,j,k)          =   Vnucp(i,j,k) &
             &                     - F%CoulombPotential(i+ox,j+oy,k+oz)    &
-            &                     - F%ExchangePotential(i,j,k)
+            &                     - F%ExchangePotential(i,j,k,2)
           enddo
         enddo
       enddo
@@ -1132,14 +1132,14 @@ $TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
       ! Note that there is no index juggling since these matrices are 
       ! conveniently defined on the ordinary mesh.
       Vnucn = Vnucn - F%FoldedCoul(:,:,:,1) &
-      &             - F%FoldedExchange(:,:,:,1)
+      &             - F%ExchangePotential(:,:,:,1)
       Vnucp = Vnucp - F%FoldedCoul(:,:,:,2) &
-      &             - F%FoldedExchange(:,:,:,2)
+      &             - F%ExchangePotential(:,:,:,2)
     endif
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! The potentials related to the charge density
     Coulp = F%CoulombPotential (ox+1:ox+nx,oy+1:oy+ny,oz+1:oz+nz)
-    Excp  = F%ExchangePotential(ox+1:ox+nx,oy+1:oy+ny,oz+1:oz+nz)
+    Excp  = F%ExchangePotential(ox+1:ox+nx,oy+1:oy+ny,oz+1:oz+nz,2)
     do k=1,nz
       do j=1,ny
         do i=1,nx

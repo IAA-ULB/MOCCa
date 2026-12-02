@@ -71,11 +71,13 @@ $COULOMB_COMPLEX complex(KIND=dp), allocatable :: chargedensity(:,:,:)
 $DECLARATION_POTENTIALS
     ! Coulomb potentials; both unfolded and folded.
 $COULOMB_REAL    real(KIND=dp), allocatable :: CoulombPotential(:,:,:)
-$COULOMB_REAL    real(KIND=dp), allocatable :: ExchangePotential(:,:,:)
-$COULOMB_REAL    real(KIND=dp), allocatable :: FoldedCoul(:,:,:,:), FoldedExchange(:,:,:,:)
+$COULOMB_REAL    ! Coulomb exchange, per species (1 = neutron, 2 = proton);
+$COULOMB_REAL    ! never folded: dressed with the form factors (org item 038)
+$COULOMB_REAL    real(KIND=dp), allocatable :: ExchangePotential(:,:,:,:)
+$COULOMB_REAL    real(KIND=dp), allocatable :: FoldedCoul(:,:,:,:)
 $COULOMB_COMPLEX complex(KIND=dp), allocatable :: CoulombPotential(:,:,:)
-$COULOMB_COMPLEX complex(KIND=dp), allocatable :: ExchangePotential(:,:,:)
-$COULOMB_COMPLEX complex(KIND=dp), allocatable :: FoldedCoul(:,:,:,:), FoldedExchange(:,:,:,:)
+$COULOMB_COMPLEX complex(KIND=dp), allocatable :: ExchangePotential(:,:,:,:)
+$COULOMB_COMPLEX complex(KIND=dp), allocatable :: FoldedCoul(:,:,:,:)
  end type PotentialVector
 
  !---------------------------------------------------------------------------
