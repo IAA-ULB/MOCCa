@@ -21,3 +21,5 @@ testing/*/logs/
 
 # Do not track the documentation builds
 site/ 
+ca40test/
+mf_hfb.wf
