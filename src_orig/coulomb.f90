@@ -788,6 +788,7 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     !---------------------------------------------------------------------------
     use vectors, only: DensityVector
     use coulomb_exchange_dressing, only: zeta_exchange, exchange_dressing_active, &
+    &                                    species_has_expansion, &
     &                                    proton_species, neutron_species
 
     type(DensityVector), intent(in) ::R
@@ -806,15 +807,21 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
       return
     endif
 
-    ! Dressed: Sum_s Int zeta_s(rho_s) e_Slater(rho_s) d^3r on the POINT densities
+    ! Dressed: Sum_s Int zeta_s(rho_s) e_Slater(rho_s) d^3r on the POINT densities.
+    ! As in calculate_coulomb_exchange, only species with a charge form factor
+    ! contribute: the proton term is always present, the neutron term only
+    ! when the neutron carries an expansion (a point neutron has no charge).
     do k=1,nz
       do j=1,ny
         do i=1,nx
           rho_p = DBLE(R%D_I_I(meshindex(i,j,k), proton_species))
           rho_n = DBLE(R%D_I_I(meshindex(i,j,k), neutron_species))
-          Cenergy = Cenergy + dv*(                                              &
-          &   zeta_exchange(rho_p, proton_species)*DBLE(rho_p**(4.0d0/3.0d0))   &
-          & + zeta_exchange(rho_n, neutron_species)*DBLE(rho_n**(4.0d0/3.0d0)))
+          Cenergy = Cenergy + dv*                                             &
+          &   zeta_exchange(rho_p, proton_species)*DBLE(rho_p**(4.0d0/3.0d0))
+          if (species_has_expansion(neutron_species)) then
+            Cenergy = Cenergy + dv*                                           &
+            &   zeta_exchange(rho_n, neutron_species)*DBLE(rho_n**(4.0d0/3.0d0))
+          end if
         enddo
       enddo
     enddo

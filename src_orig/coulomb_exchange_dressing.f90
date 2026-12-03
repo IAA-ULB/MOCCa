@@ -212,13 +212,20 @@ contains
     !   order = 0 : F(k_F)
     !   order = 1 : 4F + k_F F'
     !   order = 2 : 4F + 6 k_F F' + k_F^2 F''
+    ! with F' = dF/dk_F through the chain rule
+    !   d alpha_tu/d k_F = 2 k_F (g_t + g_u) :
+    !   k_F F'   = 2 k_F^2     sum_tu c_t c_u (g_t+g_u)     f'(alpha_tu)
+    !   k_F^2 F'' = 2 k_F^2 sum_tu c_t c_u (g_t+g_u)   f'(alpha_tu)
+    !            + 4 k_F^4 sum_tu c_t c_u (g_t+g_u)^2 f''(alpha_tu)
+    ! The zero-slope (point) tables give F = 3/4 independent of k_F, so all
+    ! three orders reduce to their point-limit values 3/4, 3 and 3.
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: kf
     integer, intent(in)       :: order, species
     real(kind=dp)             :: value
 
     real(kind=dp), allocatable :: coeff(:), slope(:)
-    real(kind=dp) :: alpha, fi, fpi, fppi
+    real(kind=dp) :: alpha, fi, fpi, fppi, gsum
     integer       :: t, u, npair
 
     call species_table(species, coeff, slope)
@@ -232,19 +239,20 @@ contains
     fi = 0.0_dp ; fpi = 0.0_dp ; fppi = 0.0_dp
     do t = 1, npair
       do u = 1, npair
-        alpha = kf*kf*(slope(t) + slope(u))
+        gsum = slope(t) + slope(u)
+        alpha = kf*kf*gsum
         fi   = fi   + coeff(t)*coeff(u)*lens_alpha(alpha, 0)
-        fpi  = fpi  + coeff(t)*coeff(u)*lens_alpha(alpha, 1)
-        fppi = fppi + coeff(t)*coeff(u)*lens_alpha(alpha, 2)
+        fpi  = fpi  + coeff(t)*coeff(u)*gsum*lens_alpha(alpha, 1)
+        fppi = fppi + coeff(t)*coeff(u)*gsum*gsum*lens_alpha(alpha, 2)
       enddo
     enddo
 
     if (order == 0) then
       value = fi
     else if (order == 1) then
-      value = 4.0_dp*fi + kf*fpi
+      value = 4.0_dp*fi + 2.0_dp*kf*kf*fpi
     else
-      value = 4.0_dp*fi + 6.0_dp*kf*fpi + kf*kf*fppi
+      value = 4.0_dp*fi + 14.0_dp*kf*kf*fpi + 4.0_dp*kf*kf*kf*kf*fppi
     end if
   end function lens_factor
 
