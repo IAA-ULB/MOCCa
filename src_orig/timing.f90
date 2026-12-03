@@ -35,6 +35,17 @@ module timing
 #if(USE_MPI > 0)
   use geninfo        , only : MPI_COMM_WORLD, MPI_BARRIER
 #endif
+#if(USE_OpenMP > 0)
+  ! The nested-context machinery (one shared context tree keyed on the
+  ! master thread's nesting bitmask) is single-thread by construction:
+  ! worker threads enter a parallel region with threadprivate state that
+  ! does not reproduce the master's nesting, so timer calls from inside
+  ! OpenMP parallel regions cannot be recorded consistently. They are
+  ! skipped entirely (see start_timer/stop_timer); the time of
+  ! OMP-parallel work shows up in the "(internal)" time of the
+  ! enclosing, serially-timed section.
+  use omp_lib, only : omp_get_level
+#endif
 
   implicit none (type,external)
 
@@ -103,12 +114,7 @@ module timing
 
   integer                          :: ntimers = 0
   type(timer), allocatable, target :: timers(:)
-  ! The nested-context bookkeeping is per-thread: OpenMP-parallel callers
-  ! (e.g. the perturbed-density Derive_lap calls) each run their own
-  ! balanced start/stop sequence. The timer structures themselves are
-  ! shared and guarded by a critical section in start/stop_timer.
   integer(int64)                       :: current_context = 0
-  !$omp threadprivate(current_context)
 
 
 contains
@@ -197,6 +203,16 @@ contains
     type(context), pointer :: contexts(:), c
     integer :: i, nc
 
+#if(USE_OpenMP > 0)
+    ! The nested-context machinery (one shared context tree keyed on the
+    ! master thread's nesting bitmask) is single-thread by construction.
+    ! Timer calls from inside OpenMP parallel regions are skipped
+    ! entirely rather than racing on the shared context table; the time
+    ! of OMP-parallel work shows up in the "(internal)" time of the
+    ! enclosing, serially-timed section.
+    if (omp_get_level() > 0) return
+#endif
+
     if (id < 1 .or. id > ntimers) then
       print *, "Error: invalid timer id"
       print *, id
@@ -209,7 +225,6 @@ contains
     end if
 
     ! Find the context we're running in, or add a new one if necessary
-    !$omp critical(timing)
     contexts => t%contexts
     nc = size(contexts)
     do i=1,nc
@@ -236,7 +251,6 @@ contains
 
     t%context_index = i
     c%ncalls = c%ncalls + 1
-    !$omp end critical(timing)
   end subroutine start_timer
 
   subroutine stop_timer(id)
@@ -247,10 +261,15 @@ contains
     type(timer), pointer   :: t
     type(context), pointer :: contexts(:), c
 
+#if(USE_OpenMP > 0)
+    ! See start_timer: timer calls from inside OpenMP parallel regions
+    ! are skipped rather than racing on the shared context table.
+    if (omp_get_level() > 0) return
+#endif
+
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
     t => timers(id)
     if (.not. btest(current_context,id-1)) stop "Error: timer already stopped"
-    !$omp critical(timing)
     contexts => t%contexts
 
     current_context = ibclr(current_context, id-1)
@@ -271,7 +290,6 @@ contains
     else
        stop "Error in timers.f90: invalid time_type"
     end if
-    !$omp end critical(timing)
   end subroutine stop_timer
 
   real(KIND=dp) function get_time(id) result(time)
@@ -287,6 +305,12 @@ contains
     integer(int64)             :: itstop
     integer                :: i
     logical                :: running
+
+#if(USE_OpenMP > 0)
+    ! See start_timer: timer calls from inside OpenMP parallel regions
+    ! are skipped rather than racing on the shared context table.
+    if (omp_get_level() > 0) return
+#endif
 
     if (id < 1 .or. id > ntimers) stop "Error: get_time(): invalid timer id"
     t => timers(id)

@@ -1,0 +1,31 @@
+&nucleus
+neutrons=20, protons=20
+/
+&mesh
+nx=20, ny=20, nz=20, dx=0.8
+/
+&func
+name_param='SN2LO1'
+/
+&pairing
+/
+&evolution
+maxiter=100
+/
+&scfiteration
+/
+&wfs
+ini_strategy='NILSSON'
+nwn = 25, nwp = 25
+osc_freq=0.2,0.2,0.2
+/
+&IO
+InputFilename='init'
+Outputfilename='trash'
+/
+&MomentParam
+/
+&MomentConstraint
+/
+&Cranking
+/
