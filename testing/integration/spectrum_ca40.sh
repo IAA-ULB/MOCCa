@@ -103,7 +103,6 @@ name_param='SLy4'
 /
 &evolution
 maxiter=2000
-locking_treshold=1e-6
 /
 &scfiteration
 scfscheme='SPECTRUM'

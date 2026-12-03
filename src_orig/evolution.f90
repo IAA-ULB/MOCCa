@@ -2042,16 +2042,27 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
       ! cutoff: the box-continuum states there converge slowly (rate
       ! ~0.99) and the straddle check, not this solve, certifies them.
       real(dp), parameter  :: spectrum_tolerance_above = 1.0_dp ! MeV
+      ! locking_treshold when the input leaves it unset (its MEANFIELD
+      ! default -1 means "no locking"). Kept dispersions then land at
+      ! lobpcg_lock_fraction^2 * treshold ~ 1E-8: trimmed-spectrum
+      ! energies reproduce the MEANFIELD energy to ~1E-5 MeV, without
+      ! the deep box-tail refinement 1E-6 demands.
+      real(dp), parameter  :: spectrum_default_treshold = 1.0e-4_dp
+      real(dp)             :: lock_treshold
 
 #if(USE_MPI>0)
       call stp('spectrum_lobpcg_blocks is not yet ready for MPI '//         &
            &   'calculations.', 'spectrum_lobpcg_blocks')
 #endif
 
-      if(locking_treshold <= 0)                                             &
-           &   call stp('spectrum_lobpcg_blocks: locking_treshold must '//  &
-           &               'be positive; it is the solve''s residual '//    &
-           &               'criterion.', 'spectrum_lobpcg_blocks')
+      if(locking_treshold <= 0) then
+         lock_treshold = spectrum_default_treshold
+         print '(a,es9.2)',                                             &
+             &'  spectrum_lobpcg_blocks: locking_treshold unset, using ',&
+             &  lock_treshold
+      else
+         lock_treshold = locking_treshold
+      endif
       if(lobpcg_lock_fraction <= 0 .or. lobpcg_lock_fraction >= 1)          &
            &   call stp('spectrum_lobpcg_blocks: lobpcg_lock_fraction '//   &
            &               'must lie in (0,1); it sets how far below the '//&
@@ -2110,10 +2121,10 @@ $N3   allocate(dddpr(mv,10,4))
          allocate(tolerances(n), strict(n))
          strict = spenergies(spwf_map(i1:si)) < cutoff(it)
          do nround=1,6
-            tolerances = merge(sqrt(locking_treshold),                        &
+            tolerances = merge(sqrt(lock_treshold),                        &
             &                  spectrum_tolerance_above, strict)
             call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,                   &
-                 &            sqrt(locking_treshold), thetas, resids,         &
+                 &            sqrt(lock_treshold), thetas, resids,         &
                  &            apply_m = lobpcg_apply_m,                       &
                  &            tolerances = tolerances, itmax = maxiter,       &
                  &            lock_fraction = lobpcg_lock_fraction)
