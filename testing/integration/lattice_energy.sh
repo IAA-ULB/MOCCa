@@ -168,11 +168,11 @@ compare_floats $rms $refrms 0.1
 check_rms=$?
 # Lattice energy
 refEcl=$(echo "1.021402*$protons^2/$np*(1-0.369083*$rms^2/$np^2)" | bc -l )
-echo "fast check lattice analyt" $refEcl 
-echo "fast check lattice calc:"
-echo "$Ecv-$Ecl" |bc -l 
+echo "fast check lattice analyt" $refEcl
+lattcalc=$(echo "$Ecv-$Ecl" | bc -l)
+echo "fast check lattice calc:" $lattcalc
 # ... and compare the difference with a tolerance of 100 keV to lattice energy
-compare_floats $Ecv-$Ecl $refEcl 0.1
+compare_floats $lattcalc $refEcl 0.1
 check_energy_coul_lat=$?
 # ... and compare with a tolerance of 0.001 to the expected answer
 compare_floats $protons $refZ 0.0001
