@@ -22,13 +22,16 @@
 !    and a loose tail tolerance for the states above it, the strict
 !    states converge to tol, the tail states to the loose tier
 !
-! Tier: the 8^3 smoke test (seconds, suitable for CI); a 16^3 tier would
-! stress the level spacing near the cutoff like a real run - run it locally
-! before committing. The warm-start regression tests (warm restarts,
+! Tier: the 8^3 smoke test (seconds, suitable for CI); the 14^3 reference
+! tier stresses the level spacing near the cutoff like a real run - run it
+! locally before committing. (14^3, not 16^3: the dense DSYEV reference
+! dominates the wall time, O((4 nx^3)^3), and 14^3 already sits in the
+! slow-tail regime - 153 vs 128 plain-solve iterations at 16^3 - at a
+! third of the cost.) The warm-start regression tests (warm restarts,
 ! FP-exact+junk, reclassification, deep spectrum) run on the smoke tier
 ! only: the mechanism they probe is mesh-independent, and skipping them
-! at 16^3 keeps the reference solve in eigenvector-free mode, which
-! dominates the 16^3 wall time otherwise.
+! at the reference tier keeps that solve in eigenvector-free mode, which
+! dominates its wall time otherwise.
 !===============================================================================
 program spectrum_lobpcg_unit_tests
 
@@ -63,8 +66,8 @@ program spectrum_lobpcg_unit_tests
      call get_command_argument(1, arg)
      read(arg, *) nx
   endif
-  if (nx /= 8 .and. nx /= 16) then
-     print *, 'Usage: spectrum_lobpcg_unit_tests [8|16]'
+  if (nx /= 8 .and. nx /= 14) then
+     print *, 'Usage: spectrum_lobpcg_unit_tests [8|14]'
      stop 1
   endif
 
@@ -105,7 +108,7 @@ program spectrum_lobpcg_unit_tests
 
   ! Exact spectrum from a dense diagonalization. The warm-start tests need
   ! eigenvectors; jobz='V' stores them in mat itself - no extra memory. On
-  ! the reference tier (16^3) the eigenvector mode dominates the wall time,
+  ! the reference tier the eigenvector mode dominates the wall time,
   ! and the warm-start mechanism is mesh-independent, so the reference
   ! solves values only (jobz='N') and skips the warm-start tests.
   full_tier = (nx == 8)
