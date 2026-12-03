@@ -11,7 +11,7 @@
 # EXESUFFIX           : executable to use
 # -- pairing          : specifies the pairing type (HF or HFB, default: HFB)
 # -- parameterisation : specifies the parameterization (default: t0t3)
-# -- nw               : specifies the number of wavefunctions (default: 15)
+# -- nw               : specifies the number of wavefunctions (default: 16)
 #
 # Dependencies: none
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -21,7 +21,9 @@
 # Initialize verbose mode as false by default
 pairing="HFB"  # Default value
 parameterisation="t0t3"  # Default value
-nw=15  # Default value for number of wavefunctions
+nw=16  # Default value for number of wavefunctions
+#      (must be even: T-broken calculations demand nwn = 2 * blocksum of the
+#       T-conserving input, see Transformspwfs in transform.f90)
 
 # Temporary array to hold arguments
 args=()
@@ -47,6 +49,27 @@ while [[ $# -gt 0 ]]; do
       shift
       if [[ "$1" =~ ^[0-9]+$ ]]; then
         nw="$1"
+      else
+        echo "Error: --nw must be a positive integer"
+        exit 1
+      fi
+      shift
+      ;;
+    --pairing=*)
+      pairing="${1#--pairing=}"
+      if [[ "$pairing" != "HF" && "$pairing" != "HFB" ]]; then
+        echo "Error: --pairing must be either 'HF' or 'HFB'"
+        exit 1
+      fi
+      shift
+      ;;
+    --parameterisation=*)
+      parameterisation="${1#--parameterisation=}"
+      shift
+      ;;
+    --nw=*)
+      if [[ "${1#--nw=}" =~ ^[0-9]+$ ]]; then
+        nw="${1#--nw=}"
       else
         echo "Error: --nw must be a positive integer"
         exit 1
