@@ -377,7 +377,19 @@ $CHECKPARAMS
         print *, ' will be retired.                                            '
       end if
 
+#if(USE_Periodic==1)
+      ! The gamma_1D exact interpolation has no periodic kernel (org item
+      ! 040); periodic folding runs the legacy gauss_1D route, whose image
+      ! terms are fixed for this purpose.
+      if (exact_coulomb_folding) then
+        print *, 'NOTE: exact_coulomb_folding = .true. has no periodic '
+        print *, ' implementation; the folding falls back to the legacy '
+        print *, ' gauss_1D route with the periodic image terms.         '
+      end if
+      folding_exact_interpolation = .false.
+#else
       folding_exact_interpolation = exact_coulomb_folding
+#endif
 
       ! Resolve the string keyword onto the internal selection.
       nucleon_ff_id = nucleon_ff_selection(nucleon_form_factor)
