@@ -23,7 +23,8 @@
 ! for a state orthogonal to the constraints, so they are invisible to the
 ! deflated iteration and freeze the full residual at the constraints'
 ! error level (the Evolve_spectrum precedent, item 009). Locking judges
-! the deflated residual at lobpcg_lock_fraction of the criterion, so that
+! the deflated residual at a fraction of the criterion (default
+! lobpcg_lock_fraction_default, overridable per call), so that
 ! floor stays far below every state's honest criterion; the residuals
 ! reported to the caller are the honest full ones. The strict floor
 ! matters: a loosely-converged state (residual near
@@ -83,12 +84,13 @@ module spectrum_lobpcg_module
   ! Used when the caller does not pass itmax; the spectrum driver passes
   ! the input's maxiter instead. The ceiling is a guarantee, not a knob.
   integer, parameter :: lobpcg_iter_per_state = 2
-  ! Factor below the state criteria at which states lock as deflation
-  ! constraints. The full residual of a deflated-converged state floors at
-  ! the constraints' own error (<y_c, r> = <r_c, x>), so locking AT the
-  ! criterion would make that very criterion unattainable for the states
-  ! still iterating (item 043: the Pb208 stall at 1.33E-03).
-  real(dp), parameter :: lobpcg_lock_fraction = 1.0e-2_dp
+  ! Default fraction below the state criteria at which states lock as
+  ! deflation constraints; overridable per call through the optional
+  ! lock_fraction argument. The full residual of a deflated-converged
+  ! state floors at the constraints' own error (<y_c, r> = <r_c, x>), so
+  ! locking AT the criterion would make that very criterion unattainable
+  ! for the states still iterating (item 043: the Pb208 stall at 1.33E-03).
+  real(dp), parameter :: lobpcg_lock_fraction_default = 1.0e-2_dp
   ! Post-orthogonalization norm below which a basis column is replaced by a
   ! fresh random spinor; eps*|theta| of a round-off-parallel hX column sits
   ! orders of magnitude below it for any physically reachable |theta|.
@@ -159,12 +161,15 @@ contains
   !   itmax     - optional: the iteration ceiling, user-specified (the
   !               spectrum driver passes the input's maxiter). Absent:
   !               the internal guarantee max(lobpcg_iter_floor, 2*n).
+  !   lock_fraction - optional: fraction of the state criteria at which
+  !               states lock as deflation constraints (see the module
+  !               header). Absent: lobpcg_lock_fraction_default.
   ! Errors out (stp) at the iteration ceiling: the caller's overallocation
   ! covers the count, so non-convergence means the solve failed - no silent
   ! truncation of the spectrum.
   !-----------------------------------------------------------------------------
   subroutine lobpcg_solve(apply_h, mv, n, dv, x, tolerance, thetas, residuals, &
-       &                 apply_m, tolerances, iterations, itmax)
+       &                 apply_m, tolerances, iterations, itmax, lock_fraction)
 
     procedure(apply_h_interface)      :: apply_h
     procedure(apply_precond_interface), optional :: apply_m
@@ -181,6 +186,7 @@ contains
     real(dp), intent(in), optional :: tolerances(n)
     integer, intent(out), optional :: iterations
     integer, intent(in), optional  :: itmax
+    real(dp), intent(in), optional :: lock_fraction
 
     real(dp), allocatable :: y(:,:,:), hy(:,:,:), yc(:,:,:), g(:,:), c(:,:), work(:)
     real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
@@ -189,10 +195,17 @@ contains
     logical, allocatable  :: replaced(:), locked(:)
     integer, allocatable  :: act(:)
     real(dp)              :: defect, theta, dres, ov
+    real(dp)              :: lfrac
     integer               :: ma, na, nc, k, j, jc, it, iceil, lwork, info
     logical               :: x_broken, converged
 
     external :: DSYEV
+
+    if(present(lock_fraction)) then
+       lfrac = lock_fraction
+    else
+       lfrac = lobpcg_lock_fraction_default
+    endif
 
     ! Iteration ceiling: the caller's user-specified value (the spectrum
     ! driver passes the input's maxiter), or the internal size-dependent
@@ -243,8 +256,8 @@ contains
        enddo
        dres = sqrt(max(dres, 0.0_dp))
        ! Lock a factor below the criterion: the constraints' error floors
-       ! every other state's HONEST residual (see lobpcg_lock_fraction).
-       if(dres < lobpcg_lock_fraction*min(tolv(k), tolerance)) then
+       ! every other state's HONEST residual (see the module header).
+       if(dres < lfrac*min(tolv(k), tolerance)) then
           locked(k) = .true.      ! Strict floor: no loose-tolerance locking
           nc = nc + 1
           yc(:,:,nc) = x(:,:,k)
@@ -402,7 +415,7 @@ contains
        ! are never read again. The lock criterion is the DEFLECTED
        ! residual - the full residual's constraint components are the
        ! constraints' own error, invisible to the deflated iteration (see
-       ! the module header) - at lobpcg_lock_fraction below the criterion,
+       ! the module header) - at the lock fraction below the criterion,
        ! so the floor it induces stays well below every state's honest
        ! criterion. The state reports its honest full residual.
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -419,7 +432,7 @@ contains
           enddo
           dres = sqrt(max(dres, 0.0_dp))
           ! Strict floor: no loose-tolerance locking
-          if(dres < lobpcg_lock_fraction*min(tolv(k), tolerance)) then
+          if(dres < lfrac*min(tolv(k), tolerance)) then
              do jc=1,nc
                 x(:,:,k) = x(:,:,k)                                          &
                      &        - dv*sum(yc(:,:,jc)*x(:,:,k))*yc(:,:,jc)

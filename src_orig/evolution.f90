@@ -145,6 +145,12 @@ module evolution
     !  if locking_treshold < 0 -> no locking
     !  else, lock spwf if dispersion d2h < locking_treshold
     real(KIND=dp)        :: locking_treshold = -1
+    !  SPECTRUM mode: fraction of a state's residual criterion at which it
+    !  locks as a deflation constraint of the LOBPCG solve. The constraints'
+    !  error floors every still-iterating state's honest residual, so the
+    !  fraction must stay well below 1 (see the spectrum page of the user
+    !  guide for the full error-control chain).
+    real(KIND=dp)        :: lobpcg_lock_fraction = 1.0e-2_dp
     !  Stagnation fallback: an active spwf whose dispersion has not improved
     !  for stagnation_iter consecutive iterations is locked as well. Grows
     !  from the heavy-ball + GS structure: once a state's h-residual points
@@ -182,7 +188,7 @@ contains
         &                    stepsize_safety, freezeiter,                      &
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
         &                    max_inner_iter, locking_treshold,                &
-        &                    stagnation_iter
+        &                    lobpcg_lock_fraction, stagnation_iter
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -2046,6 +2052,11 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
            &   call stp('spectrum_lobpcg_blocks: locking_treshold must '//  &
            &               'be positive; it is the solve''s residual '//    &
            &               'criterion.', 'spectrum_lobpcg_blocks')
+      if(lobpcg_lock_fraction <= 0 .or. lobpcg_lock_fraction >= 1)          &
+           &   call stp('spectrum_lobpcg_blocks: lobpcg_lock_fraction '//   &
+           &               'must lie in (0,1); it sets how far below the '//&
+           &               'criterion states lock as deflation '//          &
+           &               'constraints.', 'spectrum_lobpcg_blocks')
 
       allocate(dpr(mv,3,4), ddpr(mv,6,4))
 $N3   allocate(dddpr(mv,10,4))
@@ -2104,7 +2115,8 @@ $N3   allocate(dddpr(mv,10,4))
             call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,                   &
                  &            sqrt(locking_treshold), thetas, resids,         &
                  &            apply_m = lobpcg_apply_m,                       &
-                 &            tolerances = tolerances, itmax = maxiter)
+                 &            tolerances = tolerances, itmax = maxiter,       &
+                 &            lock_fraction = lobpcg_lock_fraction)
             if(all(strict .eqv. (thetas < cutoff(it))))                       &
                  &   exit
             if(nround == 6)                                                   &
