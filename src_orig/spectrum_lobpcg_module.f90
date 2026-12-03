@@ -270,6 +270,11 @@ contains
     if(na == 0) then
        converged = .true.
        if(present(iterations)) iterations = 0
+    else if(all(residuals < tolv)) then
+       ! Every state already meets its criterion: exit before iterating
+       ! (a reclassification round on a converged block costs nothing).
+       converged = .true.
+       if(present(iterations)) iterations = 0
     else
        converged = .false.
     endif
@@ -469,6 +474,7 @@ contains
        if(all(residuals < tolv)) then
           if(present(iterations)) iterations = it
           converged = .true.
+          exit
        endif
 
     enddo

@@ -2043,11 +2043,11 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
       ! ~0.99) and the straddle check, not this solve, certifies them.
       real(dp), parameter  :: spectrum_tolerance_above = 1.0_dp ! MeV
       ! locking_treshold when the input leaves it unset (its MEANFIELD
-      ! default -1 means "no locking"). Kept dispersions then land at
-      ! lobpcg_lock_fraction^2 * treshold ~ 1E-8: trimmed-spectrum
-      ! energies reproduce the MEANFIELD energy to ~1E-5 MeV, without
-      ! the deep box-tail refinement 1E-6 demands.
-      real(dp), parameter  :: spectrum_default_treshold = 1.0e-4_dp
+      ! default -1 means "no locking"). The solve ends when every state
+      ! meets its criterion, so this value IS the kept dispersions'
+      ! magnitude: 1E-6 puts them at the level where the trimmed-spectrum
+      ! energy reproduces the MEANFIELD energy to ~1E-5 MeV.
+      real(dp), parameter  :: spectrum_default_treshold = 1.0e-6_dp
       real(dp)             :: lock_treshold
 
 #if(USE_MPI>0)
