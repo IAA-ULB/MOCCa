@@ -14,6 +14,7 @@ Keyword | Namelist | Meaning
 `spectrum_ecut` | `&scfiteration/` | Excitation-energy window in MeV: states are solved up to $E_F + $ `spectrum_ecut`, per isospin. Positive values required in SPECTRUM mode; also sizes the single-particle space.
 `spectrum_batch` | `&scfiteration/` | Overallocation in spwf's per symmetry block, added on top of the count (default 5). These *tail* states above the cutoff make the straddle check meaningful, see below.
 `locking_treshold` | `&evolution/` | The residual criterion of the LOBPCG solve: every kept state must reach a residual norm $\|h x - \theta x\|$ below $\sqrt{\mathtt{locking\_treshold}}$. Required positive in SPECTRUM mode; negative (its default) disables locking in `MEANFIELD` runs.
+`lobpcg_lock_fraction` | `&evolution/` | Fraction of a state's criterion at which it locks as a deflation constraint, default $10^{-2}$. Must lie strictly between 0 and 1; see the error-control section before touching it.
 `maxiter` | `&evolution/` | In SPECTRUM mode this is also the *iteration ceiling of each LOBPCG block solve*, not only of the mean-field iterations. When absent, the solver falls back on an internal guarantee of $\max(200, 2n)$ iterations for a block of $n$ states.
 `store_derivatives` | `&nucleus/` | Setting it to `.false.` is safe and saves memory: the spectrum solve applies the Hamiltonian directly on the mesh and does not need the derivative arrays of the iterative scheme.
 
@@ -38,7 +39,7 @@ The accuracy of the final spectrum is governed by a small chain of thresholds, a
 
 The `locking_treshold` (a squared-residual criterion, consistent with its `MEANFIELD` meaning) translates into a per-state residual criterion of $\sqrt{\mathtt{locking\_treshold}}$ for every state *below* the cutoff — the states that survive the trim. States of the overallocated tail above the cutoff are held to a loose 1 MeV criterion instead; they exist so that the spectrum has room to straddle the cutoff, and their quality is certified by the straddle check rather than by the solve.
 
-Within the solve, a state stops iterating once its residual reaches a factor `lobpcg_lock_fraction` (internally fixed at $10^{-2}$) *below* its criterion, at which point it is locked and serves as a deflation constraint for the remaining states. Because the deflated iteration is blind to the constraint components, the full residual of any converged state floors at the constraints' own error: pushing constraints to $\sqrt{\mathtt{locking\_treshold}}/100$ guarantees this floor stays two orders of magnitude below the criterion, so it cannot corrupt the reported quality.
+Within the solve, a state stops iterating once its residual reaches a factor `lobpcg_lock_fraction` (input, default $10^{-2}$) *below* its criterion, at which point it is locked and serves as a deflation constraint for the remaining states. Because the deflated iteration is blind to the constraint components, the full residual of any converged state floors at the constraints' own error: pushing constraints to $\sqrt{\mathtt{locking\_treshold}}/$ `lobpcg_lock_fraction` guarantees this floor stays below every state's honest criterion.
 
 Consequently the printed *max dispersion of the kept states* is expected to sit around
 
@@ -53,3 +54,6 @@ i.e. $10^{-10}$ for the default-recommended `locking_treshold=1e-6`. Two caveats
 
 !!! Note "Choosing the threshold"
     `locking_treshold=1e-6` (kept dispersions at $10^{-10}$) is a comfortably conservative choice: with it, trimmed-spectrum total energies reproduce the converged mean-field energy to a few $10^{-5}$ MeV at Ca40 and Pb208 scales. Practical work rarely needs better; raising `locking_treshold` to `1e-4` (kept dispersions at $10^{-8}$) cuts the deeper iterations substantially, at a cost to the energies of the same order. Remember that `maxiter` caps every block solve: a stricter criterion needs headroom, and a solve killed at the ceiling is a hard error, not a warning.
+
+!!! Warning "Do not raise `lobpcg_lock_fraction` towards 1"
+    The fraction buys speed: the larger it is, the earlier states lock and the fewer iterations the solve needs. But the locked states' error is *frozen into the deflation*: their constraint-direction components are removed from the search space of the states still iterating, so a loosely-converged constraint is a mixture of nearby true eigenvectors that the remaining states can never separate again. The fraction must stay comfortably below 1 — with the default $10^{-2}$ the reported dispersions already sit at the constraint floor, so raising it trades reported accuracy for deflation error one-for-one. If you raise it, check the trimmed-spectrum energy against the `MEANFIELD` run's.
