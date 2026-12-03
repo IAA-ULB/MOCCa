@@ -102,7 +102,7 @@ name_param='SLy4'
 &pairing
 /
 &evolution
-maxiter=1000
+maxiter=2000
 locking_treshold=1e-6
 /
 &scfiteration
