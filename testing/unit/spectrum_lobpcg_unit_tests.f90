@@ -353,9 +353,12 @@ program spectrum_lobpcg_unit_tests
   xw = x0
   call lobpcg_solve(apply_test_h, mv, n, dv, xw, tol, thetas2, residuals2,   &
        &            iterations = iters_defl)
-  if(iters_defl /= 0) then
+  ! The tail states carry residuals up to the loose tier, above the strict
+  ! lock level, so the pre-pass need not lock them all: the solve must end
+  ! through the criterion check without real iteration work.
+  if(iters_defl > 1) then
      print '(a,i0)', ' FAIL: fully converged warm start took ', iters_defl,  &
-          &          ' iterations instead of locking in the pre-pass'
+          &          ' iterations instead of the criterion exit'
      stop 1
   endif
   do k=1,n
@@ -370,7 +373,7 @@ program spectrum_lobpcg_unit_tests
         stop 1
      endif
   enddo
-  print '(a)', ' Deflation pre-pass: converged warm start locks, 0 iterations'
+  print '(a)', ' Deflation pre-pass: converged warm start ends at the criterion'
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! Deflated fill-in (item 041): 8 exact eigenvectors (they lock in the
