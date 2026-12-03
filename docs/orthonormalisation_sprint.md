@@ -59,6 +59,51 @@ Cholesky orthonormalisation and, if confirmed, flushing tails to zero
 (or checking FTZ behaviour) - the fixed-loop blocks cannot otherwise
 differ in cost.
 
+## Findings inherited from the sphamil sprint (same branch, `optimize_sphamil`)
+
+Findings from the `apply_sphamil` optimisation sprint (see
+`sphamil_optimisation_sprint.md`) that constrain or enable the work here:
+
+- **Measurement discipline to reuse.** Bit-identical golden energies as the
+  acceptance bar, the Ca40 20^3 timing harness in `timing_work/`, and the
+  nested timer tree for attribution. `T_orthonormalization` already exists
+  as a timer; add subtimers only if the ordered/locked-aware variant needs
+  internal attribution (per-block dpotrf vs the projection DGEMMs).
+- **The cache-locality lesson from B2 applies in reverse here.** The
+  rejected spwf-batching of the generated action lost ~22% because
+  widening the hot mesh sweep's working set destroyed L1/L2 locality.
+  The Cholesky route does NOT have this problem: it replaces the
+  O(N^2) scalar GS passes with level-3 BLAS (DGEMM/DSYRK/dpotrf/DTRSM)
+  that carry their own blocking. Do not "optimise" the dense path by
+  hand-rolling fused per-column sweeps — the sphamil sprint measured
+  that pattern as a loss at these sizes.
+- **Accumulating DGEMM kernels exist now** (A3: `Derive_X/Y/Z_spwf_acc`,
+  `fx = fx + coef * D f` via `beta=1`). If the locked-state variant
+  (section (b)) needs accumulating projections, follow the same
+  pattern: distinct module procedures dispatched by argument count, no
+  optional arguments.
+- **`apply_sphamil_prec` exists** (A1): the subspace-rotation cleanup
+  below can assume pre-combined potentials in `calc_sphamil`; the
+  `temp_wfs` copies it feeds remain the removal target.
+- **divJ rewrite lesson (D1).** Chained per-spwf whole-array operations
+  materialising temporaries were 14x slower than one fused sweep
+  touching each value once. Relevant wherever the ortho replacement
+  leaves scalar per-pair loops in place (the within-block MGS of the
+  CGS2 scheme, the locked-column axpys in section (b)) — measure before
+  fusing, but the D1 precedent says the per-pair axpys against locked
+  columns are worth removing structurally (the block-bordered
+  formulation does).
+- **Rebase expectation.** `development` has split `functional.f90` and
+  `densities.f90` into F2008 submodules since this branch forked; this
+  branch's changes touch `evolution.f90` and `wavefunctions.f90`, which
+  were not split. Rebase the ortho work onto development *after* the
+  sphamil and LOBPCG branches land.
+- **Relation to the LOBPCG branch.** `spectrum_lobpcg_module.f90`'s
+  blocked CGS2 `orthonormalize_block` (item 041) is the existing BLAS-3
+  orthonormalisation reference implementation. The ordered-Cholesky
+  work should reuse its blocking structure; the denormal question below
+  applies to it too (its within-block MGS keeps scalar inner products).
+
 ## (a) GS-equivalent Cholesky
 
 ### The identity to exploit
