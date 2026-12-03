@@ -36,7 +36,8 @@ module parameterization
  use iso_fortran_env
  use pairingcutoffs
  use geninfo, only: neutrons, protons
- use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, nucleon_ff_selection, &
+ use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, FF_DELTA,             &
+ &                                     nucleon_ff_selection,                      &
  &                                     nucleon_ff_id, folding_exact_interpolation, &
  &                                     ff_proton, ff_neutron
  
@@ -141,6 +142,9 @@ $PARAMDECL
     !   'gaussian' : Gaussians with the protonsize/neutronsize sizes (default)
     !   'galster'  : dipole form factor for protons, Galster for neutrons
     !   'dipole'   : dipole form factor for both species
+    !   'delta'    : trivial form factor (delta peak, no neutron charge) whose
+    !               folding runs the full folding machinery but reproduces the
+    !               point-nucleon result; requires exact_coulomb_folding
     ! The selection is case-insensitive. All other ingredients of the folding
     ! (expansion accuracy, kernel construction) are determined internally.
     !---------------------------------------------------------------------------
@@ -397,7 +401,7 @@ $CHECKPARAMS
         print *, '============================================================='
         print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
         &        '" in parameterization ', adjustl(name), '.'
-        print *, ' Valid selections: gaussian, galster, dipole.               '
+        print *, ' Valid selections: gaussian, galster, dipole, delta.        '
         print *, '============================================================='
         call stp('')
       else if (nucleon_ff_id == FF_FW) then
@@ -406,13 +410,29 @@ $CHECKPARAMS
         print *, ' Gaussian expansion and cannot be used for folding.          '
         print *, '============================================================='
         call stp('')
-      if (nucleon_ff_id /= FF_GAUSSIAN .and. coultreatment == 1) then
+      end if
+
+      if (nucleon_ff_id /= FF_GAUSSIAN .and. nucleon_ff_id /= FF_DELTA &
+      &    .and. coultreatment == 1) then
         print *, '============================================================='
         print *, ' The dressed Slater Coulomb exchange (org item 038) is only  '
-        print *, ' implemented for the gaussian selection of nucleon_form_     '
-        print *, ' factor; the dipole/galster selections with coultreatment=1  '
-        print *, ' take a folded charge density that takes negative values and '
-        print *, ' produce NaN exchange energies.                              '
+        print *, ' implemented for the gaussian and delta selections of        '
+        print *, ' nucleon_form_factor; the dipole/galster selections with     '
+        print *, ' coultreatment=1 take a folded charge density that takes    '
+        print *, ' negative values and produce NaN exchange energies.         '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+      ! The delta selection folds a zero-range Gaussian: only the exact
+      ! gamma_1D route can handle a vanishing width (the legacy gauss_1D
+      ! divides by it). folding_exact_interpolation also covers the
+      ! periodic builds, which fall back to the legacy route above.
+      if (nucleon_ff_id == FF_DELTA .and. .not. folding_exact_interpolation) then
+        print *, '============================================================='
+        print *, ' The delta selection of nucleon_form_factor requires the    '
+        print *, ' exact gamma_1D folding route: exact_coulomb_folding = .true.'
+        print *, ' and no periodic boundary conditions.                       '
         print *, '============================================================='
         call stp('')
       end if
@@ -436,8 +456,6 @@ $CHECKPARAMS
         call stp('')
       endif
 #endif
-    endif
-    
 #if(USE_MPI > 0)
     !---------------------------------------------------------------------------
     ! Broadcasting all relevant variables
@@ -521,8 +539,11 @@ $BCASTPARAMS
     end if
 
     ! Pair tables of the Coulomb exchange dressing (org item 038): built for
-    ! the gaussian selection only, on the exact-interpolation expansions.
-    if (nucleon_ff_id == FF_GAUSSIAN .and. exact_coulomb_folding) then
+    ! the gaussian selection on the exact-interpolation expansions, and for
+    ! the delta selection, where they reduce to the point-nucleon values
+    ! (zeta = mu = nu = 1) but mark the dressing active.
+    if ((nucleon_ff_id == FF_GAUSSIAN .or. nucleon_ff_id == FF_DELTA) &
+    &    .and. exact_coulomb_folding) then
       call build_exchange_dressing(ff_proton, ff_neutron)
     end if
 

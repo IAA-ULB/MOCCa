@@ -73,7 +73,7 @@ contains
     !------------------------------------------------------------------------------
     integer :: ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
     &          ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, &
-    &          ifail_hocom, ifail
+    &          ifail_hocom, ifail_delta, ifail
 
 1   format("Test = ", a40, " Success = ", i4)
 9   format(" ----------------- Start of the folding testing routines -------------------")
@@ -103,6 +103,8 @@ contains
     print 1, 'Spherical density stays spherical', ifail_spherical
     call test_complex_plumbing(ifail_complex)
     print 1, 'Complex entry points', ifail_complex
+    call test_delta_identity(ifail_delta)
+    print 1, 'Delta selection folds to the identity', ifail_delta
 
     print *
     print 10
@@ -110,7 +112,7 @@ contains
 
     ifail = max(ifail_laguerre, ifail_expansion, ifail_exact, ifail_dipole, &
     &           ifail_galster, ifail_octupole, ifail_spherical, ifail_complex, &
-    &           ifail_hocom)
+    &           ifail_hocom, ifail_delta)
     if (ifail == 0) print 12
     if (ifail /= 0) print 13
     call exit(ifail)
@@ -877,6 +879,128 @@ contains
   !------------------------------------------------------------------------------
   ! Helpers of the tests
   !------------------------------------------------------------------------------
+
+  function fullmesh(m) result(x)
+    ! Coordinates of a full axis, as inimesh builds them for redu = 0.
+    integer, intent(in)  :: m
+    real(kind=dp)        :: x(m)
+    integer :: i
+
+    do i = 1, m
+      x(i) = (i - m/2 - 0.5_dp)*dx_t
+    end do
+  end function fullmesh
+
+  subroutine test_delta_identity(ifail)
+    !------------------------------------------------------------------------------
+    ! The delta selection of nucleon_form_factor is the trivial form factor:
+    ! a zero-range Gaussian for the proton, no neutron charge. Its folding
+    ! through the exact gamma_1D route must reproduce the input function on
+    ! the mesh for every axis configuration - reduced axes of either
+    ! reflection sign and full axes - so that a calculation with the delta
+    ! selection is identical to one without folding.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+    type(gaussian_expansion) :: delp, deln
+    type(mesh_axis) :: ax, ay, az
+    real(kind=dp) :: mred(mx_t), mful(mx_t)
+    real(kind=dp) :: f(mx_t, my_t, mz_t, 2)
+    real(kind=dp), allocatable :: folded(:, :, :)
+    real(kind=dp), allocatable :: revf(:, :, :, :)
+    real(kind=dp) :: dev
+    integer :: i, j, k
+
+    ifail = 0
+    mred = halfmesh(mx_t)
+    mful = fullmesh(mx_t)
+
+    ! The delta expansions as the parameterization reader builds them.
+    call nucleon_ff_expansions(FF_DELTA, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], &
+    &                          delp, deln)
+    if (size(delp%term) /= 1) then
+      print *, '  delta proton expansion does not have a single term'
+      ifail = 1
+    else if (delp%term(1)%range /= 0.0_dp .or. delp%term(1)%weight /= 1.0_dp) then
+      print *, '  delta proton expansion is not a unit zero-range term'
+      ifail = 1
+    end if
+    if (allocated(deln%term)) then
+      print *, '  delta selection gave the neutron a charge form factor'
+      ifail = 1
+    end if
+    if (ifail /= 0) return
+
+    ! A generic source function with no particular symmetry, as a
+    ! neutron + proton density pair.
+    do k = 1, mz_t
+      do j = 1, my_t
+        do i = 1, mx_t
+          f(i, j, k, 1) = gauss_bell(mred(i) - 0.3_dp, 1.5_dp) &
+                          &            *gauss_bell(mred(j) + 0.7_dp, 1.2_dp) &
+                          &            *gauss_bell(mred(k), 2.0_dp)
+          f(i, j, k, 2) = gauss_bell(mred(i) + 0.9_dp, 2.5_dp) &
+                          &            *gauss_bell(mred(j) - 0.1_dp, 1.0_dp) &
+                          &            *gauss_bell(mred(k) + 0.4_dp, 1.7_dp)
+        end do
+      end do
+    end do
+
+    ! a) all axes reduced, even reflection signs (p = +1)
+    ax = make_axis(mred, 1, 1); ay = make_axis(mred, 1, 1); az = make_axis(mred, 1, 1)
+    call delta_case(f, folded, revf, dev)
+    print *, '  reduced/even deviation:', dev
+    if (dev > 1.0e-12_dp) ifail = 1
+
+    ! b) mixed reflection signs (p = +1/-1/+1)
+    ay = make_axis(mred, -1, 1)
+    call delta_case(f, folded, revf, dev)
+    print *, '  reduced/mixed deviation:', dev
+    if (dev > 1.0e-12_dp) ifail = 1
+
+    ! c) full axes (p = 0)
+    ax = make_axis(mful, 1, 0); ay = make_axis(mful, 1, 0); az = make_axis(mful, 1, 0)
+    call delta_case(f, folded, revf, dev)
+    print *, '  full-axes deviation:', dev
+    if (dev > 1.0e-12_dp) ifail = 1
+
+  contains
+
+    subroutine delta_case(f, folded, revf, dev)
+      ! Fold the proton component with the delta expansions on the axes set
+      ! by the host, and compare with the input; the reverse entry point
+      ! must return the same function in its proton component.
+      real(kind=dp), intent(in) :: f(:, :, :, :)
+      real(kind=dp), allocatable, intent(out) :: folded(:, :, :)
+      real(kind=dp), allocatable, intent(out) :: revf(:, :, :, :)
+      real(kind=dp), intent(out) :: dev
+      integer :: i, j, k
+
+      call fold_form_factor(f, folded, deln, delp, ax, ay, az, .true.)
+      if (.not. allocated(folded)) then
+        print *, '  delta fold did not allocate its output'
+        dev = 1.0_dp
+        return
+      end if
+      call fold_form_factor_reverse(f(:, :, :, 2), revf, deln, delp, ax, ay, az, .true.)
+      if (.not. allocated(revf)) then
+        print *, '  delta reverse fold did not allocate its output'
+        dev = 1.0_dp
+        return
+      end if
+
+      dev = 0.0_dp
+      do k = 1, mz_t
+        do j = 1, my_t
+          do i = 1, mx_t
+            dev = max(dev, abs(folded(i, j, k) - f(i, j, k, 2)))
+            dev = max(dev, abs(revf(i, j, k, 2) - f(i, j, k, 2)))
+          end do
+        end do
+      end do
+      deallocate (folded, revf)
+    end subroutine delta_case
+
+  end subroutine test_delta_identity
 
   subroutine normalize_center(K, m)
     ! Central-column normalization applied by gauss_1D (mesh discretization

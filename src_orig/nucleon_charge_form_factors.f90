@@ -67,7 +67,7 @@ module nucleon_charge_form_factors
   public :: fw_proton, fw_neutron
   public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D
   public :: dipole_gauss_terms, galster_gauss_terms
-  public :: FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW
+  public :: FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, FF_DELTA
   public :: nucleon_ff_selection, nucleon_ff_expansions
   public :: nucleon_ff_id, folding_exact_interpolation, ff_proton, ff_neutron
 
@@ -81,6 +81,7 @@ module nucleon_charge_form_factors
   integer, parameter :: FF_FW = 3       ! Friedrich-Walcher
                                         ! THIS is not yet wired into the Gaussian
                                         ! machinery.
+  integer, parameter :: FF_DELTA = 4    ! delta peak: G_Ep(q) = 1, G_En(q) = 0
 
   !------------------------------------------------------------------------------
   ! The currently selected nucleon charge form factors: set by the
@@ -143,6 +144,12 @@ contains
     ! -1 for unknown selections, so the caller can abort quoting the offending
     ! value. FF_FW is a valid selection name but has no Gaussian expansion:
     ! nucleon_ff_expansions aborts on it.
+    ! FF_DELTA is the trivial form factor: a delta peak for the proton and no
+    ! neutron charge (the point-nucleon limit G_Ep = 1, G_En = 0). Its folding
+    ! through the exact gamma_1D route reproduces the input function on the
+    ! mesh, so it exercises the full folding machinery while leaving the
+    ! physics unchanged; it requires the exact route (the legacy gauss_1D
+    ! divides by the term width).
     !
     ! Input:  string - the nucleon_form_factor keyword of the .param file
     ! Output: id     - internal identifier (FF_*), -1 for unknown selections
@@ -161,6 +168,8 @@ contains
       id = FF_DIPOLE
     case ('FW')
       id = FF_FW
+    case ('DELTA')
+      id = FF_DELTA
     case default
       id = -1
     end select
@@ -216,6 +225,12 @@ contains
     case (FF_FW)
       error stop "nucleon_ff_expansions: no Gaussian expansion for the &
       &Friedrich-Walcher form factor"
+    case (FF_DELTA)
+      ! Delta peak: G_Ep(q) = 1 as a single zero-range Gaussian, no neutron
+      ! charge (empty expansion). The exact gamma_1D route folds a zero-range
+      ! term into the identity on the mesh, so the folding runs but returns
+      ! its input; the legacy gauss_1D route is rejected by the reader.
+      proton = single_gaussian_terms(0.0_dp)
     case default
       error stop "nucleon_ff_expansions: unknown form factor selection"
     end select
