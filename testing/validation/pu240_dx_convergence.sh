@@ -119,14 +119,14 @@ extrapolate_and_check () {
        END{ if(n!=3 || n*Sxx-S*S==0) exit 1 ;
             d=n*Sxx-S*S ;
             a=(n*Sxy-S*Sy)/d ;
-            printf "%.10f\n", (Sxx*Sy-S*Sxy)/d }' ../logs/$1.dxscan)
+            printf "%.10f\n", (Sxx*Sy-S*Sxy)/d }' logs/$1.dxscan)
   if [ -z "$E0" ] ; then
     echo "$1: least-squares fit of E(dx^2) failed (bad or missing dxscan data)"
-    cat ../logs/$1.dxscan
+    cat logs/$1.dxscan
     return 1
   fi
-  E08=$(awk '$1==0.8{print $2}' ../logs/$1.dxscan)
-  E10=$(awk '$1==1.0{print $2}' ../logs/$1.dxscan)
+  E08=$(awk '$1==0.8{print $2}' logs/$1.dxscan)
+  E10=$(awk '$1==1.0{print $2}' logs/$1.dxscan)
   echo "$1: E(dx=0) = $E0 MeV; E(0.8) = $E08, E(1.0) = $E10"
   if ! compare_floats $E08 $E0 $TOL ; then
     echo "$1: E(dx=0.8) deviates more than $TOL MeV from E0"
