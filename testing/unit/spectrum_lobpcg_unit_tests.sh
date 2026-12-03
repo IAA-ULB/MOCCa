@@ -4,14 +4,15 @@
 # small mesh hamiltonian by fixed-block LOBPCG and compare against the exact
 # lowest-n eigenvalues from a dense diagonalization. Tier:
 #   - 8^3 smoke test (fast, suitable for CI)
-#   - 16^3 reference tier: level spacing near the cutoff like a real run;
-#     run locally before committing.
+#   - 14^3 reference tier: level spacing near the cutoff like a real run;
+#     run locally before committing (a third of the 16^3 wall time, same
+#     slow-tail regime).
 # Usage:
-#   bash spectrum_lobpcg_unit_tests.sh [8|16]
+#   bash spectrum_lobpcg_unit_tests.sh [8|14]
 #-------------------------------------------------------------------------------
 MESH=${1:-8}
-if [ "$MESH" != "8" ] && [ "$MESH" != "16" ]; then
-  echo "Usage: bash spectrum_lobpcg_unit_tests.sh [8|16]"
+if [ "$MESH" != "8" ] && [ "$MESH" != "14" ]; then
+  echo "Usage: bash spectrum_lobpcg_unit_tests.sh [8|14]"
   exit 1
 fi
 
