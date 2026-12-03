@@ -103,7 +103,12 @@ module timing
 
   integer                          :: ntimers = 0
   type(timer), allocatable, target :: timers(:)
+  ! The nested-context bookkeeping is per-thread: OpenMP-parallel callers
+  ! (e.g. the perturbed-density Derive_lap calls) each run their own
+  ! balanced start/stop sequence. The timer structures themselves are
+  ! shared and guarded by a critical section in start/stop_timer.
   integer(int64)                       :: current_context = 0
+  !$omp threadprivate(current_context)
 
 
 contains
@@ -204,6 +209,7 @@ contains
     end if
 
     ! Find the context we're running in, or add a new one if necessary
+    !$omp critical(timing)
     contexts => t%contexts
     nc = size(contexts)
     do i=1,nc
@@ -230,6 +236,7 @@ contains
 
     t%context_index = i
     c%ncalls = c%ncalls + 1
+    !$omp end critical(timing)
   end subroutine start_timer
 
   subroutine stop_timer(id)
@@ -243,6 +250,7 @@ contains
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
     t => timers(id)
     if (.not. btest(current_context,id-1)) stop "Error: timer already stopped"
+    !$omp critical(timing)
     contexts => t%contexts
 
     current_context = ibclr(current_context, id-1)
@@ -263,6 +271,7 @@ contains
     else
        stop "Error in timers.f90: invalid time_type"
     end if
+    !$omp end critical(timing)
   end subroutine stop_timer
 
   real(KIND=dp) function get_time(id) result(time)
