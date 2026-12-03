@@ -132,7 +132,7 @@ contains
 
     if (alpha <= -1.0_dp) error stop "gauss_laguerre: alpha must exceed -1"
 
-    gamma_fact = exp(lgamma(real(n, dp) + alpha + 1.0_dp) - lgamma(real(n + 1, dp)))
+    gamma_fact = exp(log_gamma(real(n, dp) + alpha + 1.0_dp) - log_gamma(real(n + 1, dp)))
 
     hi = hi_scan_factor*n + 8.0_dp*alpha + 8.0_dp
     lo = 0.0_dp
@@ -254,7 +254,7 @@ contains
 
     allocate (tnode(n), tweight(n))
     call gauss_laguerre(n, alpha, tnode, tweight)
-    norm = prefac/exp(lgamma(alpha + 1.0_dp))
+    norm = prefac/exp(log_gamma(alpha + 1.0_dp))
     allocate (terms(n))
     do i = 1, n
       terms(i)%weight = norm*tweight(i)
