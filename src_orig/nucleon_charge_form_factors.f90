@@ -65,7 +65,7 @@ module nucleon_charge_form_factors
 
   public :: gaussian, dipole, galster, fw
   public :: fw_proton, fw_neutron
-  public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D
+  public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D, gamma_1D_cached
   public :: dipole_gauss_terms, galster_gauss_terms
   public :: FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, FF_DELTA
   public :: nucleon_ff_selection, nucleon_ff_expansions
@@ -91,6 +91,24 @@ module nucleon_charge_form_factors
   integer :: nucleon_ff_id = FF_GAUSSIAN
   logical :: folding_exact_interpolation = .true.
   type(gaussian_expansion) :: ff_proton, ff_neutron
+
+  !------------------------------------------------------------------------------
+  ! Cache of gamma_1D folding matrices: a matrix depends only on the axis
+  ! (mesh, dx, reflection sign p) and the Gaussian range r0 of the expansion
+  ! term, all fixed once the expansions and symmetry blocks are known, so
+  ! each distinct combination is built once and reused across fold calls.
+  ! Not thread-safe: fold_gaussian_terms must not run inside an OpenMP region.
+  !------------------------------------------------------------------------------
+  type :: gamma_cache_entry
+    real(kind=dp) :: r0
+    real(kind=dp) :: dx
+    integer :: p
+    integer :: m
+    real(kind=dp), allocatable :: mesh(:)
+    real(kind=dp), allocatable :: G(:, :)
+  end type gamma_cache_entry
+
+  type(gamma_cache_entry), allocatable :: gamma_cache(:)
 
   !------------------------------------------------------------------------------
   ! General constants
@@ -805,5 +823,52 @@ contains
     error stop "gamma_1D: exact-interpolation folding is not implemented for periodic boundary conditions"
 #endif
   end subroutine gamma_1D
+
+  subroutine gamma_1D_cached(G, mesh, m, dx, r0, p)
+    !---------------------------------------------------------------------------
+    ! Returns the gamma_1D folding matrix, building it only on the first
+    ! request for this (mesh, dx, p, r0) combination: fold_gaussian_terms
+    ! repeats the same matrices for every term of every fold call.
+    !---------------------------------------------------------------------------
+    ! Input:  mesh, m - the 1D mesh points and their number
+    !         dx      - mesh spacing (fm)
+    !         r0      - Gaussian width of the expansion term (fm)
+    !         p       - reflection sign of the density block (+1/-1);
+    !                   |p| = 1 sums over the full mesh, otherwise only
+    !                   the parity-allowed half (N_total = m/2)
+    ! Output: G       - the m x m folding matrix
+    !---------------------------------------------------------------------------
+    real(kind=dp), intent(out) :: G(m, m)
+    real(kind=dp), intent(in)  :: mesh(m), dx, r0
+    integer, intent(in)        :: m, p
+    integer :: ic
+
+    if (allocated(gamma_cache)) then
+      do ic = 1, size(gamma_cache)
+        if (gamma_cache(ic)%m == m .and. gamma_cache(ic)%p == p .and. &
+        &   gamma_cache(ic)%r0 == r0 .and. gamma_cache(ic)%dx == dx .and. &
+        &   all(gamma_cache(ic)%mesh(:) == mesh(:))) then
+          G = gamma_cache(ic)%G
+          return
+        end if
+      end do
+    end if
+
+    block
+      type(gamma_cache_entry) :: new
+      new%r0 = r0
+      new%dx = dx
+      new%p = p
+      new%m = m
+      allocate (new%mesh(m))
+      new%mesh = mesh
+      allocate (new%G(m, m))
+      call gamma_1D(new%G, mesh, m, dx, r0, p)
+      if (.not. allocated(gamma_cache)) allocate (gamma_cache(0))
+      gamma_cache = [gamma_cache, new]
+      G = new%G
+    end block
+
+  end subroutine gamma_1D_cached
 
 end module nucleon_charge_form_factors

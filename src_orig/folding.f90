@@ -54,7 +54,7 @@ module folding
   !==============================================================================
   use compilation, only: dp
   use gaussian_expansions, only: gaussian_expansion, mesh_axis
-  use nucleon_charge_form_factors, only: gauss_1D, gamma_1D
+  use nucleon_charge_form_factors, only: gauss_1D, gamma_1D_cached
 
   implicit none(type, external)
 
@@ -318,9 +318,9 @@ contains
     do iterm = 1, size(expansion%term)
       weight = expansion%term(iterm)%weight
       if (exact_int) then
-        call gamma_1D(Gx, ax%mesh, mx, ax%dx, expansion%term(iterm)%range, ax%s*ax%redu)
-        call gamma_1D(Gy, ay%mesh, my, ay%dx, expansion%term(iterm)%range, ay%s*ay%redu)
-        call gamma_1D(Gz, az%mesh, mz, az%dx, expansion%term(iterm)%range, az%s*az%redu)
+        call gamma_1D_cached(Gx, ax%mesh, mx, ax%dx, expansion%term(iterm)%range, ax%s*ax%redu)
+        call gamma_1D_cached(Gy, ay%mesh, my, ay%dx, expansion%term(iterm)%range, ay%s*ay%redu)
+        call gamma_1D_cached(Gz, az%mesh, mz, az%dx, expansion%term(iterm)%range, az%s*az%redu)
       else
         call gauss_1D(Gx, ax%mesh, mx, ax%dx, expansion%term(iterm)%range, ax%s*ax%redu, &
         &             expansion%normalized)
