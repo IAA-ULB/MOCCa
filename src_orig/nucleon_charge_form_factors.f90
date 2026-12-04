@@ -113,6 +113,7 @@ module nucleon_charge_form_factors
   public :: FF_GAUSSIAN, FF_GALSTER, FF_DELTA
   public :: nucleon_ff_selection, nucleon_ff_expansions
   public :: nucleon_ff_id, folding_exact_interpolation, ff_proton, ff_neutron
+  public :: nucleon_ff_active
 
   !------------------------------------------------------------------------------
   ! Internal identifiers for the nucleon form factor selection, resolved from
@@ -220,6 +221,21 @@ contains
   !==============================================================================
   ! User-facing form factor selection
   !==============================================================================
+
+  function nucleon_ff_active() result(active)
+    !---------------------------------------------------------------------------
+    ! Whether the charge folding is active: at least one species carries a
+    ! non-empty Gaussian expansion of its form factor. The point-particle
+    ! branches of the Coulomb transfer and .pot output test this, not the
+    ! raw protonsize/neutronsize entries, which stay zero for the analytic
+    ! selections.
+    !---------------------------------------------------------------------------
+    ! Output: active - .true. when any charge folding is to be applied
+    !---------------------------------------------------------------------------
+    logical :: active
+
+    active = allocated(ff_proton%term) .or. allocated(ff_neutron%term)
+  end function nucleon_ff_active
 
   function nucleon_ff_selection(string) result(id)
     !-----------------------------------------------------------------------------

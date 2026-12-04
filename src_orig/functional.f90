@@ -104,6 +104,7 @@ module functional
                             rotcorrC, Vibcorr, vibcorrB, vibcorrD,   &
                             vibcorrL, pow, lr_pow,                   &
                             $COUPLINGS
+ use nucleon_charge_form_factors, only: nucleon_ff_active
  use pairing, only: Bogoliubov, CalcEntropy, calcpairingenergy,           &
                    CanTransfo, entropy, FermiEnergy, kappa_can,         &
                    PairingType, rho_can, rho_pairing
@@ -717,7 +718,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
     complex(KIND=dp)                  :: pot(mv,4)
 #endif
     pot = 0.0d0    
-    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.     &
+    if((.not. nucleon_ff_active()) .or.                                    &
       &                             (.not. nucleonsize_selfconsistent)) then
 
       !------------------------------------------------------------------------
@@ -786,7 +787,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
     Type(PotentialVector), intent(inout) :: F
     integer                              :: i,j,k, ox, oy, oz, it
 
-    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.     &
+    if((.not. nucleon_ff_active()) .or.                                    &
       &                             (.not. nucleonsize_selfconsistent)) then
       !------------------------------------------------------------------------
       ! Protons and neutrons are treated as point particles

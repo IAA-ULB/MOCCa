@@ -53,6 +53,7 @@ module IO
  !==============================================================================
 
 use geninfo
+use nucleon_charge_form_factors, only: nucleon_ff_active
 use wavefunctions
 use pairing
 use functional
@@ -1109,7 +1110,7 @@ $TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
     ! Subtracting the coulomb potential depends on our treatment of the 
     ! proton and neutron finite size effect
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
-    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.   &
+    if((.not. nucleon_ff_active()) .or.                                &
     &                             (.not. nucleonsize_selfconsistent)) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
       ! No finite size effect
