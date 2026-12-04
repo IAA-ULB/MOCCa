@@ -32,6 +32,8 @@ program test_form_factors
   use folding, only: fold_form_factor, fold_form_factor_reverse, mesh_axis
   use coulomb_exchange_dressing, only: build_exchange_dressing, zeta_exchange, &
                                        slater_potential_factor, slater_response_factor, &
+                                       exchange_dressing_active, species_has_expansion, &
+                                       lens_alpha, lens_factor, &
                                        proton_species, neutron_species
 
   implicit none
@@ -492,14 +494,147 @@ program test_form_factors
                1.0_dp, 1.0e-8_dp, n_pass, n_fail)
   end block
 
+  !============================================================================
+  print '(A)', '============================================================'
+  print '(A)', ' TEST 12: lens integral f(alpha) against quadrature and FD'
+  print '(A)', '============================================================'
+
+  block
+    ! Independent reference for f(alpha) and its derivatives: composite
+    ! Simpson quadrature of Int_0^2 [1 - 3s/4 + s^3/16] exp(-alpha s^2) ds
+    ! (no code shared with the closed forms), plus central finite differences
+    ! in alpha for f' and f''; the last two alphas straddle the
+    ! series/closed-form crossover alpha_series_max.
+    integer, parameter :: nsimp = 20001
+    real(kind=dp) :: alphas(8), quad, h
+    real(kind=dp) :: s, w, dsa
+    character(len=64) :: lbl
+    integer :: ia, is
+
+    alphas = [0.5_dp, 1.0_dp, 2.0_dp, 5.0_dp, 10.0_dp, 20.0_dp, &
+              0.9e-3_dp, 1.1e-3_dp]
+
+    do ia = 1, size(alphas)
+      write (lbl, '("alpha = ", ES9.2)') alphas(ia)
+
+      ! Simpson quadrature of f(alpha), order 0
+      dsa = 2.0_dp/(nsimp - 1)
+      quad = 0.0_dp
+      do is = 1, nsimp
+        s = (is - 1)*dsa
+        w = 1.0_dp - 0.75_dp*s + s**3/16.0_dp
+        if (is == 1 .or. is == nsimp) then
+          quad = quad + w*exp(-alphas(ia)*s*s)
+        else if (mod(is, 2) == 0) then
+          quad = quad + 4.0_dp*w*exp(-alphas(ia)*s*s)
+        else
+          quad = quad + 2.0_dp*w*exp(-alphas(ia)*s*s)
+        end if
+      end do
+      quad = quad*dsa/3.0_dp
+      call check('12a: f vs Simpson, '//trim(lbl), quad, &
+                 lens_alpha(alphas(ia), 0), 1.0e-9_dp, n_pass, n_fail)
+
+      ! f' and f'' by central differences of the order-0/order-1 closed forms
+      h = 1.0e-4_dp*max(1.0_dp, alphas(ia))
+      call check("12b: f' vs FD, "//trim(lbl), &
+                 (lens_alpha(alphas(ia) + h, 0) - lens_alpha(alphas(ia) - h, 0))/(2*h), &
+                 lens_alpha(alphas(ia), 1), 1.0e-6_dp, n_pass, n_fail)
+      call check("12c: f'' vs FD, "//trim(lbl), &
+                 (lens_alpha(alphas(ia) + h, 1) - lens_alpha(alphas(ia) - h, 1))/(2*h), &
+                 lens_alpha(alphas(ia), 2), &
+                 ! near the series crossover the closed forms for f'' still
+                 ! lose ~1e-5 to cancellation; only f, f' are series-clean
+                 merge(1.0e-4_dp, 1.0e-5_dp, alphas(ia) < 2.0e-3_dp), &
+                 n_pass, n_fail)
+    end do
+  end block
+
+  !============================================================================
+  print '(A)', '============================================================'
+  print '(A)', ' TEST 13: dressing-factor limits and thermodynamic identities'
+  print '(A)', '============================================================'
+
+  block
+    ! Point limit: no expansion anywhere -> dressing inactive, factors 1.
+    ! Dressed protons with a point neutron: per-species flags.
+    ! Thermodynamic identities, with the zeta derivatives by central finite
+    ! differences in k_F:
+    !   mu = zeta + (k_F/4) dzeta/dk_F
+    !   nu = zeta + (3/2) k_F dzeta/dk_F + (k_F^2/4) d2zeta/dkF2
+    real(kind=dp), parameter :: r_ch = 0.84_dp
+    real(kind=dp) :: kf, h, zc, zp, zm, mu_ref, nu_ref
+    type(gaussian_expansion) :: pexp, nexp_empty
+    integer :: ik
+
+    ! Point limit: no expansion anywhere -> dressing inactive, factors 1.
+    call build_exchange_dressing(nexp_empty, nexp_empty)
+    if (.not. exchange_dressing_active()) then
+      n_pass = n_pass + 1
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: empty expansions must leave the dressing inactive'
+    end if
+    call check('13a: point zeta = 1', zeta_exchange(0.08_dp, proton_species), &
+               1.0_dp, 1.0e-14_dp, n_pass, n_fail)
+    call check('13b: point nu = 1', slater_response_factor(0.08_dp, proton_species), &
+               1.0_dp, 1.0e-14_dp, n_pass, n_fail)
+
+    ! Dressed protons with a point neutron: per-species flags.
+    pexp = single_gaussian_terms(r_ch/sqrt(1.5_dp))
+    call build_exchange_dressing(pexp, nexp_empty)
+    if (species_has_expansion(proton_species) .and. &
+        .not. species_has_expansion(neutron_species)) then
+      n_pass = n_pass + 1
+    else
+      n_fail = n_fail + 1
+      print '(A)', ' FAIL: species expansion flags'
+    end if
+    call check('13c: point-neutron zeta = 1', zeta_exchange(0.08_dp, neutron_species), &
+               1.0_dp, 1.0e-14_dp, n_pass, n_fail)
+
+    ! Single-neutron limit: a lone neutron has no exchange partner, and the
+    ! Galster form factor vanishes at q = 0, so zeta_n -> [G_En(0)]^2 = 0
+    ! (unlike the proton Slater limit zeta_p -> 1 of test 11d).
+    call build_exchange_dressing(dipole_gauss_terms(), galster_gauss_terms())
+    call check('13f: galster zeta_n -> 0 (rho -> 0)', &
+               zeta_exchange(1.0e-15_dp, neutron_species), &
+               0.0_dp, 1.0e-8_dp, n_pass, n_fail)
+    call check('13g: galster zeta_p -> 1 (rho -> 0)', &
+               zeta_exchange(1.0e-15_dp, proton_species), &
+               1.0_dp, 1.0e-8_dp, n_pass, n_fail)
+
+    ! mu = zeta + (k_F/4) dzeta/dk_F  and
+    ! nu = zeta + (3/2) k_F dzeta/dk_F + (k_F^2/4) d2zeta/dkF2,
+    ! with the zeta derivatives by central finite differences in k_F.
+    do ik = 1, 3
+      select case (ik)
+      case (1); kf = 0.8_dp
+      case (2); kf = 1.3_dp
+      case (3); kf = 1.8_dp
+      end select
+      h = 1.0e-3_dp*kf
+      zc = zeta_of_kf(kf)
+      zp = zeta_of_kf(kf + h)
+      zm = zeta_of_kf(kf - h)
+      mu_ref = zc + 0.25_dp*kf*(zp - zm)/(2.0_dp*h)
+      call check('13d: mu identity', &
+                 slater_potential_factor(kf**3/(3.0_dp*pi**2), proton_species), &
+                 mu_ref, 1.0e-6_dp, n_pass, n_fail)
+      nu_ref = zc + 1.5_dp*kf*(zp - zm)/(2.0_dp*h) &
+             + 0.25_dp*kf*kf*(zp - 2.0_dp*zc + zm)/h**2
+      call check('13e: nu identity', &
+                 slater_response_factor(kf**3/(3.0_dp*pi**2), proton_species), &
+                 nu_ref, 1.0e-5_dp, n_pass, n_fail)
+    end do
+  end block
+
   print '(A)', ''
   print '(A)', '============================================================'
   print '(A,I2,A,I2,A)', ' RESULTS: ', n_pass, ' passed, ', n_fail, ' failed'
   print '(A)', '============================================================'
 
   if (n_fail > 0) stop 1
-
-contains
 
 contains
 
@@ -574,5 +709,13 @@ contains
       print '(A,F12.6,A,F12.4,A)', ' FAIL  '//name//': got ', val, ' (expected ', expected, ')'
     end if
   end subroutine check
+
+  pure function zeta_of_kf(k) result(z)
+    ! zeta at density rho = k_F^3/(3 pi^2) of the (dressed) proton gas.
+    real(kind=dp), intent(in) :: k
+    real(kind=dp)             :: z
+
+    z = zeta_exchange(k**3/(3.0_dp*pi**2), proton_species)
+  end function zeta_of_kf
 
 end program test_form_factors

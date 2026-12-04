@@ -79,14 +79,16 @@ module coulomb_exchange_dressing
   logical :: dressing_active = .false.
 
   !------------------------------------------------------------------------------
-  ! Per-species pair tables of [G_E(q)]^2:
+  ! Per-term tables of one species' [G_E(q)]^2:
   !   [G_E(k_F s)]^2 = sum_tu w_t w_u exp[-alpha s^2] ,
   !   alpha = k_F^2 (r_t^2 + r_u^2)/4 ,
-  ! stored as coefficient c_tu = w_t w_u and slope g_tu = (r_t^2 + r_u^2)/4.
+  ! stored per term as weight w_t and range2_quarter r_t^2/4; the pair
+  ! quantities c_tu = w_t w_u and g_tu = range2_quarter(t) + range2_quarter(u)
+  ! are formed on the fly in the double loop of lens_factor.
   ! Empty (point) species have no allocated table: zeta = mu = nu = 1.
   !------------------------------------------------------------------------------
-  real(kind=dp), allocatable :: p_coeff(:), p_slope(:)
-  real(kind=dp), allocatable :: n_coeff(:), n_slope(:)
+  real(kind=dp), allocatable :: p_weight(:), p_r2_quarter(:)
+  real(kind=dp), allocatable :: n_weight(:), n_r2_quarter(:)
 
   ! Closed form of the lens integral f(alpha) loses precision by cancellation
   ! below this alpha; the Taylor series (f(0) = 3/4) takes over there.
@@ -106,10 +108,10 @@ contains
     !---------------------------------------------------------------------------
     type(gaussian_expansion), intent(in) :: proton, neutron
 
-    call build_species_table(proton, p_coeff, p_slope)
-    call build_species_table(neutron, n_coeff, n_slope)
+    call build_species_table(proton, p_weight, p_r2_quarter)
+    call build_species_table(neutron, n_weight, n_r2_quarter)
 
-    dressing_active = (allocated(p_coeff) .or. allocated(n_coeff))
+    dressing_active = (allocated(p_weight) .or. allocated(n_weight))
 
   end subroutine build_exchange_dressing
 
@@ -126,9 +128,9 @@ contains
     logical             :: has
 
     if (species == proton_species) then
-      has = allocated(p_coeff)
+      has = allocated(p_weight)
     else
-      has = allocated(n_coeff)
+      has = allocated(n_weight)
     end if
   end function species_has_expansion
 
@@ -195,9 +197,12 @@ contains
   elemental function slater_response_factor(rho, species) result(nu)
     !---------------------------------------------------------------------------
     ! The dressing factor of the linear response dU_x/drho drho:
-    !   nu(rho) = (4F + 6 k_F F' + k_F^2 F'')/3, 1 in the point limit.
+    !   nu(rho) = (4F + 6 k_F F' + k_F^2 F'')/3,
+    !
+    ! 1 in the point limit.
+    !
     ! CAVEAT: never validated against a reference; the FAM on the dressed
-    ! exchange is guarded off (coulomb.f90).
+    !         exchange is guarded off (coulomb.f90).
     !---------------------------------------------------------------------------
     ! Input:  rho    - point density of the species (fm^-3)
     !         species - proton_species or neutron_species
@@ -222,15 +227,21 @@ contains
   elemental function lens_factor(kf, order, species) result(value)
     !---------------------------------------------------------------------------
     ! Lens-integral combination of F and its k_F derivatives:
+    !
     !   order = 0 : F(k_F)
     !   order = 1 : 4F + k_F F'
     !   order = 2 : 4F + 6 k_F F' + k_F^2 F''
+    !
     ! with F' = dF/dk_F through the chain rule
+    !
     !   d alpha_tu/d k_F = 2 k_F (g_t + g_u) :
-    !   k_F F'   = 2 k_F^2     sum_tu c_t c_u (g_t+g_u)     f'(alpha_tu)
-    !   k_F^2 F'' = 2 k_F^2 sum_tu c_t c_u (g_t+g_u)   f'(alpha_tu)
-    !            + 4 k_F^4 sum_tu c_t c_u (g_t+g_u)^2 f''(alpha_tu)
-    ! The zero-slope (point) tables give F = 3/4 independent of k_F, so all
+    !
+    !   k_F F'    = 2 k_F^2     sum_tu c_t c_u (g_t+g_u)     f'(alpha_tu)
+    !
+    !   k_F^2 F'' =   2 k_F^2 sum_tu c_t c_u (g_t+g_u)   f'(alpha_tu)
+    !               + 4 k_F^4 sum_tu c_t c_u (g_t+g_u)^2 f''(alpha_tu)
+    !
+    ! The zero-range (point) tables give F = 3/4 independent of k_F, so all
     ! three orders reduce to their point-limit values 3/4, 3 and 3.
     !---------------------------------------------------------------------------
     ! Input:  kf      - the Fermi momentum k_F(rho) (fm^-1)
@@ -242,26 +253,26 @@ contains
     integer, intent(in)       :: order, species
     real(kind=dp)             :: value
 
-    real(kind=dp), allocatable :: coeff(:), slope(:)
+    real(kind=dp), allocatable :: weight(:), range2_quarter(:)
     real(kind=dp) :: alpha, fi, fpi, fppi, gsum
     integer       :: t, u, npair
 
-    call species_table(species, coeff, slope)
-    if (.not. allocated(coeff)) then
+    call species_table(species, weight, range2_quarter)
+    if (.not. allocated(weight)) then
       value = 0.75_dp
       if (order >= 1) value = 3.0_dp
       return
     end if
 
-    npair = size(coeff)
+    npair = size(weight)
     fi = 0.0_dp ; fpi = 0.0_dp ; fppi = 0.0_dp
     do t = 1, npair
       do u = 1, npair
-        gsum = slope(t) + slope(u)
+        gsum = range2_quarter(t) + range2_quarter(u)
         alpha = kf*kf*gsum
-        fi   = fi   + coeff(t)*coeff(u)*lens_alpha(alpha, 0)
-        fpi  = fpi  + coeff(t)*coeff(u)*gsum*lens_alpha(alpha, 1)
-        fppi = fppi + coeff(t)*coeff(u)*gsum*gsum*lens_alpha(alpha, 2)
+        fi   = fi   + weight(t)*weight(u)*lens_alpha(alpha, 0)
+        fpi  = fpi  + weight(t)*weight(u)*gsum*lens_alpha(alpha, 1)
+        fppi = fppi + weight(t)*weight(u)*gsum*gsum*lens_alpha(alpha, 2)
       enddo
     enddo
 
@@ -276,8 +287,16 @@ contains
 
   elemental function lens_alpha(alpha, order) result(value)
     !---------------------------------------------------------------------------
-    !   Int_0^2 ds [1 - (3/4)s + (1/16)s^3] exp(-alpha s^2)  and derivatives:
-    !   order = 0 : f(alpha);  1 : f'(alpha);  2 : f''(alpha).
+    ! The "lens" formula:
+    !
+    !   Int_0^2 ds [1 - (3/4)s + (1/16)s^3] exp(-alpha s^2)
+    !
+    ! and its derivatives:
+    !
+    !   order = 0 : f(alpha)
+    !   order = 1 : f'(alpha)
+    !   order = 2 : f''(alpha).
+    !
     ! Closed form above alpha_series_max; Taylor series below it.
     !---------------------------------------------------------------------------
     ! Input:  alpha - k_F^2 (g_t + g_u) of the Gaussian pair
@@ -357,19 +376,22 @@ contains
     &     + 3.0_dp*sqrt(pi)*erf(2.0_dp*sqrt(alpha))/(8.0_dp*alpha**(2.5_dp))
   end function lens_fpp
 
-  subroutine build_species_table(expansion, coeff, slope)
+  subroutine build_species_table(expansion, weight, range2_quarter)
     !---------------------------------------------------------------------------
-    ! Per-term tables of one species: weight w_i and slope r_i^2/4; the
-    ! c_tu = w_t w_u and g_tu = (r_t^2 + r_u^2)/4. An expansion without terms
-    ! leaves the table unallocated (point species).
+    ! Per-term tables of one species: weight w_i and range2_quarter
+    ! r_i^2/4; the
+    ! c_tu = w_t w_u and g_tu = (r_t^2 + r_u^2)/4.
+    !
+    ! An expansion without terms leaves the table unallocated (point species).
     !---------------------------------------------------------------------------
     ! Input:  expansion - the Gaussian expansion of the species' G_E
-    ! Output: coeff, slope - the per-term weights w_i and slopes r_i^2/4;
+    ! Output: weight, range2_quarter - the per-term weights w_i and
+    !         quarter squared ranges r_i^2/4;
     !         unallocated for a point (empty) expansion
     !---------------------------------------------------------------------------
 
     type(gaussian_expansion), intent(in)     :: expansion
-    real(kind=dp), allocatable, intent(out)  :: coeff(:), slope(:)
+    real(kind=dp), allocatable, intent(out)  :: weight(:), range2_quarter(:)
 
     integer       :: i, nterm
 
@@ -377,27 +399,29 @@ contains
     nterm = size(expansion%term)
     if (nterm == 0) return
 
-    allocate (coeff(nterm), slope(nterm))
+    allocate (weight(nterm), range2_quarter(nterm))
     do i = 1, nterm
-      coeff(i) = expansion%term(i)%weight
-      slope(i) = 0.25_dp*expansion%term(i)%range**2
+      weight(i) = expansion%term(i)%weight
+      range2_quarter(i) = 0.25_dp*expansion%term(i)%range**2
     enddo
   end subroutine build_species_table
 
-  pure subroutine species_table(species, coeff, slope)
+  pure subroutine species_table(species, weight, range2_quarter)
     !---------------------------------------------------------------------------
     ! Returns the pair table of one species; unallocated for a point species.
     !---------------------------------------------------------------------------
     integer, intent(in)                     :: species
-    real(kind=dp), allocatable, intent(out) :: coeff(:), slope(:)
+    real(kind=dp), allocatable, intent(out) :: weight(:), range2_quarter(:)
 
     if (species == proton_species) then
-      if (allocated(p_coeff)) then
-        allocate (coeff, source=p_coeff) ; allocate (slope, source=p_slope)
+      if (allocated(p_weight)) then
+        allocate (weight, source=p_weight)
+        allocate (range2_quarter, source=p_r2_quarter)
       end if
     else
-      if (allocated(n_coeff)) then
-        allocate (coeff, source=n_coeff) ; allocate (slope, source=n_slope)
+      if (allocated(n_weight)) then
+        allocate (weight, source=n_weight)
+        allocate (range2_quarter, source=n_r2_quarter)
       end if
     end if
   end subroutine species_table
