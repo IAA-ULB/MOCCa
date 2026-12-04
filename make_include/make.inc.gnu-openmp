@@ -60,3 +60,6 @@ USE_MPI   = 0
 USE_HDF5           = 0
 HDF5_LIB           =
 LINEAR_ALGEBRA_LIB = -llapack -lblas
+
+# OpenMP preprocessor flag (timing.f90 omp_lib guard, Makefile DIRECTIVES)
+USE_OpenMP = 1

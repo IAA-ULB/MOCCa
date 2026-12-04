@@ -277,6 +277,10 @@ PRE_FAM :=  build/ build/$(CONFIG) $(FAM_SRC_DIR)/ $(FAM_OBJ_DIR)/ $(FAM_MOD_DIR
 
 DIRECTIVES :=-DUSE_MPI=$(USE_MPI) -DUSE_Periodic=$(USE_Periodic) -DPASTA=$(PASTA)
 DIRECTIVES +=-DDENSUM=$(DENSUM) -DDEBUG_LEVEL=$(DEBUG_LEVEL) -DUSE_HDF5=$(USE_HDF5)
+# USE_OpenMP: set to 1 in the *-openmp make.inc files; guards e.g. the
+# omp_lib use in timing.f90. Defaults to 0 for serial/MPI builds.
+USE_OpenMP ?= 0
+DIRECTIVES +=-DUSE_OpenMP=$(USE_OpenMP)
 PREPROCESSOR :=  $(PREPFLAG) $(DIRECTIVES)
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
