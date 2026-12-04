@@ -36,7 +36,7 @@ module parameterization
  use iso_fortran_env
  use pairingcutoffs
  use geninfo, only: neutrons, protons
- use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, FF_DELTA,             &
+ use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, FF_DELTA, FF_GALSTER, &
  &                                     nucleon_ff_selection,                      &
  &                                     nucleon_ff_id, folding_exact_interpolation, &
  &                                     ff_proton, ff_neutron
@@ -433,6 +433,17 @@ $CHECKPARAMS
         print *, ' The delta selection of nucleon_form_factor requires the    '
         print *, ' exact gamma_1D folding route: exact_coulomb_folding = .true.'
         print *, ' and no periodic boundary conditions.                       '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+      ! The Galster expansion is built from partial fractions with large
+      ! cancelling coefficients (org item 035): the legacy gauss_1D route
+      ! loses the neutron charge density and the calculation disperses.
+      if (nucleon_ff_id == FF_GALSTER .and. .not. folding_exact_interpolation) then
+        print *, '============================================================='
+        print *, ' The galster selection of nucleon_form_factor requires the  '
+        print *, ' exact gamma_1D folding route: exact_coulomb_folding=.true. '
         print *, '============================================================='
         call stp('')
       end if
