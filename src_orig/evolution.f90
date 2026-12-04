@@ -2029,6 +2029,7 @@ $N3   allocate(dddpr(mv,10,4))
          counts(b) = ceiling(count_est)
          print '(a,i0,a,i0,a,f9.2)', '  spectrum count, block ', b,         &
               &                 ': ', counts(b), ' states (emax bound ', emax, ' MeV)'
+         flush(6)
       enddo
 
       deallocate(dpr, ddpr)

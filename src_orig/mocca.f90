@@ -655,6 +655,7 @@ $NTR      enddo
         print '(a)', ' ================= SPECTRUM SIZING ================= '
         print '(a,i0,a,i0)', '  spwf space: ', old_nwt, ' -> ', nwt
         print '(a)', ' ================= SPECTRUM SIZING ================= '
+        flush(6)
      endif
 
      do iter=1, maxiter
@@ -1069,7 +1070,10 @@ $NTR      enddo
          &        omega(3), omega(3) - omega_prev(3), devJ
       end if
 
-      print 1
+     print 1
+     ! Flush the buffered piped stdout: a crashed run keeps the exact
+     ! iteration count it died at.
+     flush(6)
 
    end subroutine printsummary
 
@@ -1147,6 +1151,9 @@ $NTR      enddo
         print '(a)', '  max active dispersion  - all lockable spwfs locked'
      endif
      print 1
+     ! Flush the buffered piped stdout: a crashed run keeps the exact
+     ! iteration count it died at.
+     flush(6)
 
    end subroutine print_summary_spectrum
 #endif
