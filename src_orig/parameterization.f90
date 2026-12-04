@@ -36,7 +36,7 @@ module parameterization
  use iso_fortran_env
  use pairingcutoffs
  use geninfo, only: neutrons, protons
- use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_FW, FF_DELTA, FF_GALSTER, &
+ use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_DELTA, FF_GALSTER,           &
  &                                     nucleon_ff_selection,                      &
  &                                     nucleon_ff_id, folding_exact_interpolation, &
  &                                     ff_proton, ff_neutron
@@ -141,7 +141,6 @@ $PARAMDECL
     ! from the single string keyword "nucleon_form_factor" of the .param file:
     !   'gaussian' : Gaussians with the protonsize/neutronsize sizes (default)
     !   'galster'  : dipole form factor for protons, Galster for neutrons
-    !   'dipole'   : dipole form factor for both species
     !   'delta'    : trivial form factor (delta peak, no neutron charge) whose
     !               folding runs the full folding machinery but reproduces the
     !               point-nucleon result; requires exact_coulomb_folding
@@ -401,15 +400,15 @@ $CHECKPARAMS
         print *, '============================================================='
         print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
         &        '" in parameterization ', adjustl(name), '.'
-        print *, ' Valid selections: gaussian, galster, dipole, delta.        '
+        print *, ' Valid selections: gaussian, galster, delta.               '
         print *, '============================================================='
         call stp('')
-      else if (nucleon_ff_id == FF_FW) then
-        print *, '============================================================='
-        print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
-        print *, ' Gaussian expansion and cannot be used for folding.          '
-        print *, '============================================================='
-        call stp('')
+      !else if (nucleon_ff_id == FF_FW) then
+      !  print *, '============================================================='
+      !  print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
+      !  print *, ' Gaussian expansion and cannot be used for folding.          '
+      !  print *, '============================================================='
+      !  call stp('')
       end if
 
 
@@ -539,8 +538,7 @@ $BCASTPARAMS
     end if
 
     ! Pair tables of the Coulomb exchange dressing (org item 038): built for
-    ! every selection that carries expansions of G_E (gaussian, dipole,
-    ! galster); for delta they reduce to the point-nucleon values
+    ! every selection that carries expansions of G_E (gaussian, galster); for delta they reduce to the point-nucleon values
     ! (zeta = mu = nu = 1) but mark the dressing active. Without the tables
     ! the exchange would silently fall back to the point-Slater form on the
     ! FOLDED charge density, which takes negative values for the galster

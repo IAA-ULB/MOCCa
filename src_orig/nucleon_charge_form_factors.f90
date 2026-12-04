@@ -28,28 +28,70 @@ module nucleon_charge_form_factors
   !      neutrons : G_EN
   !      protons  : G_EP
   !
-  ! which can be looked at in momentum space or position space, in which
-  !  case they are either functions of 'q' - the momentum exchange -
-  !  or of the radial coordinate 'r'.
+  ! which can be looked at in momentum space or position space, in which case
+  ! they are either functions of 'q' or of the radial coordinate 'r'.
   !
-  ! The relevant sources are
+  ! The relevant possibilities are
   !
-  ! -
+  ! A) "Galster"
+  !   -----------
+  !   This combine a dipole form factor of the proton with the Galster
+  !   form factor for the neutron.
+  !
+  !   The dipole form factor of the proton is
+  !
+  !      G_Ep(q^2) = ( 1 + q^2/\Lambda )^{-2}
+  !
+  !   with \Lambda = m_D^2 = 0.71 GeV^2, a form that is documented in
+  !
+  !     C.F. Perdrisat, V. Punjabi and M. Vanderhaeghen
+  !       Progress in Particle and Nuclear Physics 59, 694-764 (2007).
+  !
+  !   The "Galster" charge form factor of the neutron was originally proposed
+  !   in Nuclear Physics B32, 221-237 (1971) and reads:
+  !
+  !                          mu_n \tau
+  !       G_En(q^2) = - -------------- G_Ep(q^2)
+  !                       1 + B \tau
+  !
+  !       with \tau  = q^2/4m^2  where m should be the neutron mass, and
+  !       mu_n = -1.91315 the neutron magnetic moment.
+  !
+  !   This form has been refitted a few times, we use here the version of
+  !    Friedrich & Walcher, The European Physical Journal A 17, 607-623 (2003).
+  !   who replace mu_n by the fitted value a_G = A_g below (chosen to
+  !   reproduce the charge radius) and refit B; the implemented form is
+  !   the minus-free reformulation given further down.
+  !       - <r_n^2>  | calculated by MOCCa   = -0.1144 fm^2
+  !                  | reported in the paper = -0.115 fm^2
+  !                  | experimental value at the time = -0.115 fm^2
+  !                      S. Kopecky et al., Phys. Rev. C 56, 2229-2237 (1997).
+  !                  | current experimental value = -0.116 fm^2
+  !                      Particle Data Group
+  !
+  ! B) "Gaussian"
+  !    -------------
+  !   The Gaussian charge form factors of Chandra et al.,
+  !
+  !      Chandra et al., Phys. Rev. C 13, 245 (1976).
+  !
+  !   are the user-selectable 'gaussian' default (FF_GAUSSIAN): the proton
+  !   charge is a single normalized Gaussian whose width is read from the
+  !   'protonsize' entries of the .param file, and the neutron charge is the
+  !   difference of two normalized Gaussians of widths r_+ and r_- (both
+  !   stored, in that order, in 'neutronsize'):
+  !
+  !      G(r) = (r_+ sqrt(pi))^-1 exp[-(r/r_+)^2]
+  !           - (r_- sqrt(pi))^-1 exp[-(r/r_-)^2]
+  !
+  !   with r = |r1 - r2| in the 1D folding kernels; see
+  !   gaussian_terms_from_sizes for the width conventions of the .param file.
+  !
+  ! C) "FW"
+  !   A Friedrich-Walcher neutron form factor is under construction but not
+  !    currently accepted as user input.
   !
   !
-  ! -
-  !
-  !
-  ! - The "Galster" charge form factor of the neutron was originally proposed
-  !    in Nuclear Physics B32, 221-237 (1971) and reads:
-  !
-  !                          \mu_N
-  !       G_EN(q^2) = - -------------- G_EP(q^2)
-  !                       1 + 5.6 \tau
-  !
-  !       with
-  !        - \tau  = q^2/4M^2
-  !        - \mu_n = -1.91315
   ! Notes:
   !    - Magnetic form factors are not (yet?) included.
   !    - All physical parameters are hard-coded below.
@@ -63,11 +105,12 @@ module nucleon_charge_form_factors
 
   implicit none
 
-  public :: gaussian, dipole, galster, fw
-  public :: fw_proton, fw_neutron
-  public :: gauss_1D, dipole_1D, galster_1D, fw_1D, gamma_1D, gamma_1D_cached
+  public :: gaussian, galster
+  !public :: fw_proton, fw_neutron
+  !public :: fw
+  public :: gauss_1D, galster_1D, gamma_1D, gamma_1D_cached
   public :: dipole_gauss_terms, galster_gauss_terms
-  public :: FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, FF_DELTA
+  public :: FF_GAUSSIAN, FF_GALSTER, FF_DELTA
   public :: nucleon_ff_selection, nucleon_ff_expansions
   public :: nucleon_ff_id, folding_exact_interpolation, ff_proton, ff_neutron
 
@@ -77,11 +120,8 @@ module nucleon_charge_form_factors
   !------------------------------------------------------------------------------
   integer, parameter :: FF_GAUSSIAN = 0 ! user Gaussians (protonsize/neutronsize)
   integer, parameter :: FF_GALSTER = 1  ! dipole protons, Galster neutrons
-  integer, parameter :: FF_DIPOLE = 2   ! dipole for both species
-  integer, parameter :: FF_FW = 3       ! Friedrich-Walcher
-                                        ! THIS is not yet wired into the Gaussian
-                                        ! machinery.
-  integer, parameter :: FF_DELTA = 4    ! delta peak: G_Ep(q) = 1, G_En(q) = 0
+  integer, parameter :: FF_DELTA = 2    ! delta peak: G_Ep(q) = 1, G_En(q) = 0
+  !integer, parameter :: FF_FW = 3     ! Friedrich-Walcher (work in progress)
 
   !------------------------------------------------------------------------------
   ! The currently selected nucleon charge form factors: set by the
@@ -121,24 +161,50 @@ module nucleon_charge_form_factors
   ! stay module-global because three routines share them (the kernel galster,
   ! the form factor galster_q and the expansion galster_gauss_terms); keeping
   ! one copy guarantees the three stay consistent.
-  !     G_E(Q^2) = A tau/(1 + B tau) * 1/(1+Q^2/lambda2)^2 ,  tau = Q^2/(4 mn^2)
+  !
+  !     G_En(q^2)  = A tau/(1 + B tau) * 1/(1 + q^2/lambda2)^2
+  !       with tau = q^2/(4 mn^2)
   !------------------------------------------------------------------------------
-  real(kind=dp), parameter :: mn = 0.939565379_dp  ! neutron mass, GeV (hardcoded)
-  real(kind=dp), parameter :: lambda2 = 0.71_dp                   ! GeV^2
+  real(kind=dp), parameter :: mn = 0.939565379_dp  ! neutron mass, GeV
+                                                   ! hardcoded to guarantee the
+                                                   !  fixed nature of the form
+                                                   !  factor
+  real(kind=dp), parameter :: lambda2 = 0.71_dp    ! units of GeV^2
   real(kind=dp), parameter :: A_g = 1.73_dp
-  real(kind=dp), parameter :: B_g = 5.6_dp
+  real(kind=dp), parameter :: B_g = 4.59_dp
 
-  ! Pole positions in fm^-2 and fm^-1
+  !-----------------------------------------------------------------------------
+  ! Parameters of a reformulation of Galster:
+  !
+  !  G_En(q^2) = (A/B) q^2 / [ (q^2 + gal_alpha) (1 + q^2/gal_beta)^2 ]
+  !
+  ! with
+  !  - gal_alpha = 4 m_n^2/(B_g hbarc^2)
+  !  - gal_beta  = \Lambda^2
   real(kind=dp), parameter :: gal_alpha = 4.0_dp*mn**2/(B_g*hbarc**2)
   real(kind=dp), parameter :: gal_beta = lambda2/hbarc**2
   real(kind=dp), parameter :: gal_ma = sqrt(gal_alpha)
   real(kind=dp), parameter :: gal_mb = sqrt(gal_beta)
-
-  ! Partial-fraction coefficients
+  !
+  ! Partial fractions (x = q^2, residues evaluated at a = gal_alpha,
+  ! b = gal_beta):
+  !
+  !          x           c_1      c_2      c_3
+  !     ------------ =  -----  + ----- +  ------
+  !     (x+a)(x+b)^2     x+a      x+b     (x+b)^2
+  !
+  !     c_1 = -a/(b-a)^2,   c_2 = a/(b-a)^2,   c_3 = b/(b-a)
+  !
+  ! such that the Galster form factor can be rewritten as a sum of three terms
+  !  with poles at a = gal_alpha and b = gal_beta.
+  !
+  ! The kernel prefactors gal_t1, gal_t2, gal_t3 below are NOT these residues:
+  !  they carry in  addition the beta^2 factor of the G_En numerator,
+  !  the A_g/B_g prefactor, and the 1/(2m) or 1/(4m^3) Fourier-transform
+  !  factors (gal_t2 follows  gal_c = beta^2 c_1, like the second exponential of the kernel).
+  !
   real(kind=dp), parameter :: gal_c = -gal_alpha*gal_beta**2/(gal_beta - gal_alpha)**2
   real(kind=dp), parameter :: gal_e = gal_beta**3/(gal_beta - gal_alpha)
-
-  ! Prefactors of the three terms of the Galster kernel
   real(kind=dp), parameter :: gal_t1 = (A_g/B_g)*gal_c/(2.0_dp*gal_ma)
   real(kind=dp), parameter :: gal_t2 = (A_g/B_g)*gal_c/(2.0_dp*gal_mb)
   real(kind=dp), parameter :: gal_t3 = (A_g/B_g)*gal_e/(4.0_dp*gal_mb**3)
@@ -146,8 +212,8 @@ module nucleon_charge_form_factors
   !------------------------------------------------------------------------------
   ! Friedrich-Walcher nucleon index
   !------------------------------------------------------------------------------
-  integer, parameter :: fw_proton = 1 ! Index 1 = proton, 2 = neutron
-  integer, parameter :: fw_neutron = 2
+  !integer, parameter :: fw_proton = 1 ! Index 1 = proton, 2 = neutron
+  !integer, parameter :: fw_neutron = 2
 
 contains
 
@@ -160,14 +226,11 @@ contains
     ! Map the nucleon_form_factor string of the .param file onto an internal
     ! identifier. Case-insensitive; leading/trailing blanks ignored. Returns
     ! -1 for unknown selections, so the caller can abort quoting the offending
-    ! value. FF_FW is a valid selection name but has no Gaussian expansion:
-    ! nucleon_ff_expansions aborts on it.
-    ! FF_DELTA is the trivial form factor: a delta peak for the proton and no
-    ! neutron charge (the point-nucleon limit G_Ep = 1, G_En = 0). Its folding
-    ! through the exact gamma_1D route reproduces the input function on the
-    ! mesh, so it exercises the full folding machinery while leaving the
-    ! physics unchanged; it requires the exact route (the legacy gauss_1D
-    ! divides by the term width).
+    ! value.
+    !
+    ! Note: FF_DELTA is the trivial form factor - a delta peak for the proton
+    !       and no neutron charge. Included to allow for testing: this way
+    !       we can use the folding machinery while keeping physics invariant.
     !
     ! Input:  string - the nucleon_form_factor keyword of the .param file
     ! Output: id     - internal identifier (FF_*), -1 for unknown selections
@@ -182,10 +245,8 @@ contains
       id = FF_GAUSSIAN
     case ('GALSTER')
       id = FF_GALSTER
-    case ('DIPOLE')
-      id = FF_DIPOLE
-    case ('FW')
-      id = FF_FW
+    !case ('FW') ! Not yet implemented
+    !  id = FF_FW
     case ('DELTA')
       id = FF_DELTA
     case default
@@ -196,18 +257,22 @@ contains
   subroutine nucleon_ff_expansions(id, proton_size, neutron_size, proton, &
   &                                neutron, hocom_width)
     !-----------------------------------------------------------------------------
-    ! Build the Gaussian expansions of the proton and neutron charge form
-    ! factors for a given selection. For FF_GAUSSIAN, the user-supplied sizes
-    ! of the .param file are used; note the historical conventions, kept for
-    ! backwards compatibility of older results:
+    ! Build the Gaussian expansions of the selected form factors.
+    !
+    ! For FF_GAUSSIAN, the user-supplied sizes of the .param file are used;
+    ! note the historical conventions, kept for backwards compatibility of
+    ! older results:
+    !
     !   neutronsize stores squared widths:  r+ = sqrt(neutron_size(1)),
     !                                       r- = sqrt(neutron_size(2))
     !   protonsize  stores widths:  r+ = proton_size(1)*sqrt(2/3),
     !                               r- = proton_size(2)*sqrt(2/3)
-    !   When hocom_width is present, its variance w^2 is removed from every
-    !   nonzero width (the harmonic-oscillator COM correction of the BSkG1/2
-    !   mass-table runs, hocomform in the .param file).
     !
+    ! When hocom_width is present, its variance w^2 is removed from every
+    ! nonzero width (the harmonic-oscillator COM correction of the BSkG1/2
+    ! mass-table runs, hocomform in the .param file).
+    !
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:  id            - internal identifier (FF_*)
     !         proton_size   - the protonsize entries of the .param file
     !         neutron_size  - the neutronsize entries of the .param file
@@ -237,12 +302,9 @@ contains
     case (FF_GALSTER)
       proton = dipole_gauss_terms()
       neutron = galster_gauss_terms()
-    case (FF_DIPOLE)
-      proton = dipole_gauss_terms()
-      neutron = dipole_gauss_terms()
-    case (FF_FW)
-      error stop "nucleon_ff_expansions: no Gaussian expansion for the &
-      &Friedrich-Walcher form factor"
+    !case (FF_FW)
+    !  error stop "nucleon_ff_expansions: no Gaussian expansion for the &
+    !  &Friedrich-Walcher form factor"
     case (FF_DELTA)
       ! Delta peak: G_Ep(q) = 1 as a single zero-range Gaussian, no neutron
       ! charge (empty expansion). The exact gamma_1D route folds a zero-range
@@ -280,10 +342,12 @@ contains
 
   pure function hocom_shrink_width(r, w) result(rs)
     !---------------------------------------------------------------------------
-    ! Remove the HO-COM variance w^2 from the Gaussian width r:
-    ! r -> sqrt(r^2 - w^2). Zero widths (unused sizes) are left alone;
-    ! a width smaller than the HO-COM width is rejected: the old code
-    ! silently produced NaN there.
+    ! Remove the HO-COM variance w^2 from the Gaussian width r
+    !
+    !       r -> sqrt(r^2 - w^2).
+    !
+    ! Zero widths (unused sizes) are left alone; a width smaller than the
+    ! HO-COM width is rejected: the old code silently produced NaN there.
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: r, w
     real(kind=dp) :: rs
@@ -387,8 +451,8 @@ contains
     ! /gal_alpha).
     !
     ! The trick is that the Galster form can be rewritten as partial fractions
-    !  in q^2 and each term can be expanded by Gauss-Laguerre quadrature.
-    !  The expansion grows until the deviation from G_n on
+    ! in q^2 and each term can be expanded by Gauss-Laguerre quadrature.
+    ! The expansion grows until the deviation from G_n on
     !   [0, qexp_max] is below tol (default: machine accuracy).
     !
     ! Input:  tol       - optional, largest tolerated deviation of the
@@ -465,27 +529,6 @@ contains
   end function gaussian
 
   !==============================================================================
-  pure function dipole(r1, r2) result(D)
-    !-----------------------------------------------------------------------------
-    ! 1D folding kernel of rho_D(r) = m^3/(8 pi) exp(-m r),
-    ! m = sqrt(beta)/hbarc [fm^-1] with beta the dipole scale below.
-    !
-    !     K_D(x) = m/4 * (1 + m|x|) * exp(-m|x|),     int dx K_D = 1
-    !
-    ! Input:  r1, r2 - the two mesh points (fm)
-    ! Output: D      - the kernel value
-    !-----------------------------------------------------------------------------
-    real(kind=dp), intent(in) :: r1, r2
-    real(kind=dp) :: D, x
-
-    ! beta = 0.71 GeV^2, dipole of the proton charge form factor
-    real(kind=dp), parameter :: mass_dipole = sqrt(0.71_dp)/hbarc ! fm^-1
-
-    x = abs(r1 - r2)
-    D = mass_dipole/4.0_dp*(1.0_dp + mass_dipole*x)*exp(-mass_dipole*x)
-  end function dipole
-
-  !==============================================================================
   pure function galster(r1, r2) result(G)
     !-----------------------------------------------------------------------------
     ! 1D folding kernel of the generalized Galster neutron density:
@@ -506,61 +549,61 @@ contains
   end function galster
 
   !==============================================================================
-  pure function fw(r1, r2, nucleon) result(K)
-    !-----------------------------------------------------------------------------
-    ! 1D folding kernel of the Friedrich-Walcher density for nucleon =
-    ! fw_proton or fw_neutron. Returns 0 for any other value.
-    !
-    !   K(x) = sum_{i=1,2} a_i0 k_i/4 (1 + k_i|x|) e^{-k_i|x|}
-    !        + 2 a s/sqrt(2 pi) e^{-s^2 x^2/2}
-    !          * [ (s^2 + b^2 - s^4 x^2) cos(b x) - 2 s^2 b x sin(b x) ]
-    !
-    ! The bump term is the 1D Fourier transform of a_b Q^2 [G(Q-Qb)+G(Q+Qb)].
-    !
-    ! Input:  r1, r2   - the two mesh points (fm)
-    !         nucleon  - fw_proton or fw_neutron
-    ! Output: K        - the kernel value; 0 for any other nucleon value
-    !-----------------------------------------------------------------------------
-    real(kind=dp), intent(in) :: r1, r2
-    integer, intent(in)       :: nucleon
-    real(kind=dp) :: K, x, dip, bump
-
-    ! Friedrich-Walcher 2003: a11, a21 [GeV^2], ab [GeV^-2], Qb, sb [GeV]
-    real(kind=dp), parameter :: fw_a10(2) = [1.041_dp, 1.04_dp]
-    real(kind=dp), parameter :: fw_a11(2) = [0.765_dp, 1.73_dp]
-    real(kind=dp), parameter :: fw_a20(2) = [-0.041_dp, -1.04_dp]
-    real(kind=dp), parameter :: fw_a21(2) = [6.2_dp, 1.54_dp]
-    real(kind=dp), parameter :: fw_ab(2) = [-0.23_dp, 0.23_dp]
-    real(kind=dp), parameter :: fw_Qb(2) = [0.07_dp, 0.29_dp]
-    real(kind=dp), parameter :: fw_sb(2) = [0.27_dp, 0.20_dp]
-    ! Conversions to fm-based units (done once, at compile time)
-    real(kind=dp), parameter :: fw_k1(2) = sqrt(fw_a11)/hbarc ! fm^-1
-    real(kind=dp), parameter :: fw_k2(2) = sqrt(fw_a21)/hbarc ! fm^-1
-    real(kind=dp), parameter :: fw_amp(2) = fw_ab*hbarc**2    ! fm^2
-    real(kind=dp), parameter :: fw_b(2) = fw_Qb/hbarc         ! fm^-1
-    real(kind=dp), parameter :: fw_s(2) = fw_sb/hbarc         ! fm^-1
-
-    if (nucleon < 1 .or. nucleon > 2) then
-      K = 0.0_dp
-      return
-    end if
-
-    x = abs(r1 - r2)
-
-    dip = fw_a10(nucleon)*fw_k1(nucleon)/4.0_dp                          &
-        &   *(1.0_dp + fw_k1(nucleon)*x)*exp(-fw_k1(nucleon)*x)       &
-        &   + fw_a20(nucleon)*fw_k2(nucleon)/4.0_dp                      &
-        &   *(1.0_dp + fw_k2(nucleon)*x)*exp(-fw_k2(nucleon)*x)
-
-    bump = 2.0_dp*fw_amp(nucleon)*fw_s(nucleon)/sqrt(2.0_dp*pi)       &
-        &   *exp(-0.5_dp*(fw_s(nucleon)*x)**2)                          &
-        &   *((fw_s(nucleon)**2 + fw_b(nucleon)**2                    &
-        &         - fw_s(nucleon)**4*x**2)*cos(fw_b(nucleon)*x)        &
-        &      - 2.0_dp*fw_s(nucleon)**2*fw_b(nucleon)*x                 &
-        &        *sin(fw_b(nucleon)*x))
-
-    K = dip + bump
-  end function fw
+!  pure function fw(r1, r2, nucleon) result(K)
+!    !-----------------------------------------------------------------------------
+!    ! 1D folding kernel of the Friedrich-Walcher density for nucleon =
+!    ! fw_proton or fw_neutron. Returns 0 for any other value.
+!    !
+!    !   K(x) = sum_{i=1,2} a_i0 k_i/4 (1 + k_i|x|) e^{-k_i|x|}
+!    !        + 2 a s/sqrt(2 pi) e^{-s^2 x^2/2}
+!    !          * [ (s^2 + b^2 - s^4 x^2) cos(b x) - 2 s^2 b x sin(b x) ]
+!    !
+!    ! The bump term is the 1D Fourier transform of a_b Q^2 [G(Q-Qb)+G(Q+Qb)].
+!    !
+!    ! Input:  r1, r2   - the two mesh points (fm)
+!    !         nucleon  - fw_proton or fw_neutron
+!    ! Output: K        - the kernel value; 0 for any other nucleon value
+!    !-----------------------------------------------------------------------------
+!    real(kind=dp), intent(in) :: r1, r2
+!    integer, intent(in)       :: nucleon
+!    real(kind=dp) :: K, x, dip, bump
+!
+!    ! Friedrich-Walcher 2003: a11, a21 [GeV^2], ab [GeV^-2], Qb, sb [GeV]
+!    real(kind=dp), parameter :: fw_a10(2) = [1.041_dp, 1.04_dp]
+!    real(kind=dp), parameter :: fw_a11(2) = [0.765_dp, 1.73_dp]
+!    real(kind=dp), parameter :: fw_a20(2) = [-0.041_dp, -1.04_dp]
+!    real(kind=dp), parameter :: fw_a21(2) = [6.2_dp, 1.54_dp]
+!    real(kind=dp), parameter :: fw_ab(2) = [-0.23_dp, 0.23_dp]
+!    real(kind=dp), parameter :: fw_Qb(2) = [0.07_dp, 0.29_dp]
+!    real(kind=dp), parameter :: fw_sb(2) = [0.27_dp, 0.20_dp]
+!    ! Conversions to fm-based units (done once, at compile time)
+!    real(kind=dp), parameter :: fw_k1(2) = sqrt(fw_a11)/hbarc ! fm^-1
+!    real(kind=dp), parameter :: fw_k2(2) = sqrt(fw_a21)/hbarc ! fm^-1
+!    real(kind=dp), parameter :: fw_amp(2) = fw_ab*hbarc**2    ! fm^2
+!    real(kind=dp), parameter :: fw_b(2) = fw_Qb/hbarc         ! fm^-1
+!    real(kind=dp), parameter :: fw_s(2) = fw_sb/hbarc         ! fm^-1
+!
+!    if (nucleon < 1 .or. nucleon > 2) then
+!      K = 0.0_dp
+!      return
+!    end if
+!
+!    x = abs(r1 - r2)
+!
+!    dip = fw_a10(nucleon)*fw_k1(nucleon)/4.0_dp                          &
+!        &   *(1.0_dp + fw_k1(nucleon)*x)*exp(-fw_k1(nucleon)*x)       &
+!        &   + fw_a20(nucleon)*fw_k2(nucleon)/4.0_dp                      &
+!        &   *(1.0_dp + fw_k2(nucleon)*x)*exp(-fw_k2(nucleon)*x)
+!
+!    bump = 2.0_dp*fw_amp(nucleon)*fw_s(nucleon)/sqrt(2.0_dp*pi)       &
+!        &   *exp(-0.5_dp*(fw_s(nucleon)*x)**2)                          &
+!        &   *((fw_s(nucleon)**2 + fw_b(nucleon)**2                    &
+!        &         - fw_s(nucleon)**4*x**2)*cos(fw_b(nucleon)*x)        &
+!        &      - 2.0_dp*fw_s(nucleon)**2*fw_b(nucleon)*x                 &
+!        &        *sin(fw_b(nucleon)*x))
+!
+!    K = dip + bump
+!  end function fw
 
   !==============================================================================
   ! 1D folding-matrix builders. Each constructs an m x m matrix from the
@@ -627,48 +670,6 @@ contains
     if (do_norm) G(:, :) = G(:, :)/(sum(G(:, ind)*dx))
   end subroutine gauss_1D
 
-  subroutine dipole_1D(D, mesh, m, dx, p)
-    !--------------------------------------------------------------------
-    ! Constructs a 1D folding matrix with the dipole kernel.
-    ! Normalized so that sum_j D(i,j)*dx = 1.
-    !
-    ! Input:  mesh, m - the 1D mesh points and their number
-    !         dx      - mesh spacing (fm)
-    !         p       - reflection sign of the density block (+1/-1)
-    ! Output: D       - the m x m folding matrix
-    !-------------------------------------------------------------------
-    real(kind=dp)             :: D(m, m)
-    integer, intent(in)       :: m, p
-    real(kind=dp), intent(in) :: dx, mesh(m)
-    integer :: i, j, ind
-
-    do i = 1, m
-      do j = 1, m
-        D(i, j) = dipole(mesh(i), mesh(j))
-      end do
-    end do
-    do i = 1, m
-      do j = 1, m
-        D(i, j) = D(i, j) + p*dipole(-mesh(i), mesh(j))
-      end do
-    end do
-#if(USE_Periodic==1)
-    do i = 1, m
-      do j = 1, m
-        if (p == 0) then
-          D(i, j) = D(i, j) + dipole(mesh(i) - m*dx, mesh(j)) &
-          &       + dipole(mesh(i) + m*dx, mesh(j))
-        else
-          D(i, j) = D(i, j) + dipole(mesh(i) - 2*m*dx, mesh(j)) &
-          &       + p*dipole(2*m*dx - mesh(i), mesh(j))
-        end if
-      end do
-    end do
-#endif
-    ind = m/2 + 1
-    D(:, :) = D(:, :)/sum(D(:, ind)*dx)
-  end subroutine dipole_1D
-
   subroutine galster_1D(G, mesh, m, dx, p)
     !------------------------------------------------------------------
     ! Constructs a 1D folding matrix with the Galster (neutron) kernel.
@@ -708,55 +709,55 @@ contains
 #endif
   end subroutine galster_1D
 
-  subroutine fw_1D(Fmat, mesh, m, dx, p, nucleon)
-    !------------------------------------------------------------------
-    ! Constructs a 1D folding matrix with the Friedrich-Walcher kernel.
-    !
-    ! Input:  mesh, m - the 1D mesh points and their number
-    !         dx      - mesh spacing (fm)
-    !         p       - reflection sign of the density block (+1/-1)
-    !         nucleon - fw_proton or fw_neutron
-    ! Output: Fmat    - the m x m folding matrix
-    !------------------------------------------------------------------
-    integer, intent(in)       :: m, p, nucleon
-    real(kind=dp), intent(in) :: dx, mesh(m)
-    real(kind=dp), intent(out):: Fmat(m, m)
-    integer :: i, j, ind
-    real(kind=dp) :: fw_integral
-
-    do i = 1, m
-      do j = 1, m
-        Fmat(i, j) = fw(mesh(i), mesh(j), nucleon)
-      end do
-    end do
-    do i = 1, m
-      do j = 1, m
-        Fmat(i, j) = Fmat(i, j) + p*fw(-mesh(i), mesh(j), nucleon)
-      end do
-    end do
-#if(USE_Periodic==1)
-    do i = 1, m
-      do j = 1, m
-        if (p == 0) then
-          Fmat(i, j) = Fmat(i, j) + fw(mesh(i) - m*dx, mesh(j), nucleon) &
-          &          + fw(mesh(i) + m*dx, mesh(j), nucleon)
-        else
-          Fmat(i, j) = Fmat(i, j) + fw(mesh(i) - 2*m*dx, mesh(j), nucleon) &
-          &          + p*fw(2*m*dx - mesh(i), mesh(j), nucleon)
-        end if
-      end do
-    end do
-#endif
-    ind = m/2 + 1
-    fw_integral = sum(Fmat(:, ind))*dx
-    if (nucleon == fw_proton) then
-      if (abs(fw_integral) < 1.0e-12_dp) then
-        error stop "FW proton: central-column integral is zero"
-      end if
-      Fmat(:, :) = Fmat(:, :)/fw_integral
-    end if
-    ! Neutron: do NOT normalize (physical integral is zero).
-  end subroutine fw_1D
+!  subroutine fw_1D(Fmat, mesh, m, dx, p, nucleon)
+!    !------------------------------------------------------------------
+!    ! Constructs a 1D folding matrix with the Friedrich-Walcher kernel.
+!    !
+!    ! Input:  mesh, m - the 1D mesh points and their number
+!    !         dx      - mesh spacing (fm)
+!    !         p       - reflection sign of the density block (+1/-1)
+!    !         nucleon - fw_proton or fw_neutron
+!    ! Output: Fmat    - the m x m folding matrix
+!    !------------------------------------------------------------------
+!    integer, intent(in)       :: m, p, nucleon
+!    real(kind=dp), intent(in) :: dx, mesh(m)
+!    real(kind=dp), intent(out):: Fmat(m, m)
+!    integer :: i, j, ind
+!    real(kind=dp) :: fw_integral
+!
+!    do i = 1, m
+!      do j = 1, m
+!        Fmat(i, j) = fw(mesh(i), mesh(j), nucleon)
+!      end do
+!    end do
+!    do i = 1, m
+!      do j = 1, m
+!        Fmat(i, j) = Fmat(i, j) + p*fw(-mesh(i), mesh(j), nucleon)
+!      end do
+!    end do
+!#if(USE_Periodic==1)
+!    do i = 1, m
+!      do j = 1, m
+!        if (p == 0) then
+!          Fmat(i, j) = Fmat(i, j) + fw(mesh(i) - m*dx, mesh(j), nucleon) &
+!          &          + fw(mesh(i) + m*dx, mesh(j), nucleon)
+!        else
+!          Fmat(i, j) = Fmat(i, j) + fw(mesh(i) - 2*m*dx, mesh(j), nucleon) &
+!          &          + p*fw(2*m*dx - mesh(i), mesh(j), nucleon)
+!        end if
+!      end do
+!    end do
+!#endif
+!    ind = m/2 + 1
+!    fw_integral = sum(Fmat(:, ind))*dx
+!    if (nucleon == fw_proton) then
+!      if (abs(fw_integral) < 1.0e-12_dp) then
+!        error stop "FW proton: central-column integral is zero"
+!      end if
+!      Fmat(:, :) = Fmat(:, :)/fw_integral
+!    end if
+!    ! Neutron: do NOT normalize (physical integral is zero).
+!  end subroutine fw_1D
 
   pure function gamma_function(r1, r2, r0, n, L) result(G)
     !---------------------------------------------------------------------------

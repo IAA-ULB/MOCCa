@@ -5,8 +5,8 @@
 !
 ! Tests:
 !   1. Kernel normalization: integral of each 1D kernel over x
-!        proton (dipole, fw_proton, gaussian)  -> 1
-!        neutron (galster, fw_neutron)         -> 0
+!        proton (dipole, gaussian)             -> 1
+!        neutron (galster)                     -> 0
 !   2. Charge radius of the Galster neutron kernel -> -0.116 fm^2 (approx)
 !   3. Folding matrices: column sums of the 1D matrix builders
 !   4. 1D fold round-trip: total charge conservation of the matrix fold
@@ -14,21 +14,20 @@
 !   6. Two-Gaussian neutron: difference of two gauss_1D matrices
 !   7. Mesh convergence of the dipole kernel integral
 !   8. Reflection symmetry of the folding matrices (p=+1)
-!   9. 3D fold round-trip via the folding module (Gaussian expansions);
-!      the Friedrich-Walcher kernels have no Gaussian-expansion builder
-!      (out of scope of item 035) and are covered by tests 1/3/4/5 only.
+!   9. 3D fold round-trip via the folding module (Gaussian expansions).
+!      (The Friedrich-Walcher kernels, work in progress, are commented out.)
 !
 ! Compile (standalone, with geninfo stub):
 !   gfortran -cpp -ffree-line-length-none geninfo_stub.f90 nucleon_charge_form_factors.f90 test_form_factors.f90 -o test_ff
 !===============================================================================
 program test_form_factors
-  use compilation, only: dp
+  use compilation, only: dp, pi
   use gaussian_expansions, only: gaussian_expansion, single_gaussian_terms, &
                                  gaussian_difference_terms
-  use nucleon_charge_form_factors, only: gaussian, dipole, galster, fw, fw_proton, fw_neutron, &
-                                         gauss_1D, dipole_1D, galster_1D, fw_1D, &
+  use nucleon_charge_form_factors, only: gaussian, galster, &
+                                         gauss_1D, galster_1D, &
                                          dipole_gauss_terms, galster_gauss_terms, &
-                                         FF_GAUSSIAN, FF_GALSTER, FF_DIPOLE, FF_FW, &
+                                         FF_GAUSSIAN, FF_GALSTER, &
                                          nucleon_ff_selection, nucleon_ff_expansions
   use folding, only: fold_form_factor, fold_form_factor_reverse, mesh_axis
   use coulomb_exchange_dressing, only: build_exchange_dressing, zeta_exchange, &
@@ -74,19 +73,19 @@ program test_form_factors
   end do
   call check('galster (neutron) integral = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
 
-  ! --- FW proton: should integrate to 1 ---
-  integral = 0.0_dp
-  do i = 1, m
-    integral = integral + fw(mesh(i), 0.0_dp, fw_proton)*dx
-  end do
-  call check('fw_proton integral = 1', integral, 1.0_dp, tol, n_pass, n_fail)
+  ! --- FW proton: should integrate to 1 (commented out: FW work in progress) ---
+  !integral = 0.0_dp
+  !do i = 1, m
+  !  integral = integral + fw(mesh(i), 0.0_dp, fw_proton)*dx
+  !end do
+  !call check('fw_proton integral = 1', integral, 1.0_dp, tol, n_pass, n_fail)
 
   ! --- FW neutron: should integrate to 0 ---
-  integral = 0.0_dp
-  do i = 1, m
-    integral = integral + fw(mesh(i), 0.0_dp, fw_neutron)*dx
-  end do
-  call check('fw_neutron integral = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
+  !integral = 0.0_dp
+  !do i = 1, m
+  !  integral = integral + fw(mesh(i), 0.0_dp, fw_neutron)*dx
+  !end do
+  !call check('fw_neutron integral = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
 
   ! --- Gaussian: should integrate to 1 ---
   integral = 0.0_dp
@@ -136,14 +135,14 @@ program test_form_factors
   integral = sum(G(:, m/2 + 1))*dx
   call check('galster_1D column sum = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
 
-  ! fw_1D proton: column sums ~1; neutron: ~0
-  call fw_1D(G, mesh, m, dx, 0, fw_proton)
-  integral = sum(G(:, m/2 + 1))*dx
-  call check('fw_1D(proton) column sum = 1', integral, 1.0_dp, 1.0e-3_dp, n_pass, n_fail)
+  ! fw_1D proton/neutron column sums (commented out: FW work in progress)
+  !call fw_1D(G, mesh, m, dx, 0, fw_proton)
+  !integral = sum(G(:, m/2 + 1))*dx
+  !call check('fw_1D(proton) column sum = 1', integral, 1.0_dp, 1.0e-3_dp, n_pass, n_fail)
 
-  call fw_1D(G, mesh, m, dx, 0, fw_neutron)
-  integral = sum(G(:, m/2 + 1))*dx
-  call check('fw_1D(neutron) column sum = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
+  !call fw_1D(G, mesh, m, dx, 0, fw_neutron)
+  !integral = sum(G(:, m/2 + 1))*dx
+  !call check('fw_1D(neutron) column sum = 0', integral, 0.0_dp, tol_n, n_pass, n_fail)
 
   print '(A)', ''
   print '(A)', '============================================================'
@@ -171,17 +170,17 @@ program test_form_factors
     total_out = sum(folded)*dx
     call check('galster fold gives ~0 charge', total_out, 0.0_dp, tol_n, n_pass, n_fail)
 
-    ! fw proton: preserve integral
-    call fw_1D(G, mesh, m, dx, 0, fw_proton)
-    folded = matmul(G, f)*dx
-    total_out = sum(folded)*dx
-    call check('fw_proton fold preserves integral', total_out, total_in, 5.0e-3_dp, n_pass, n_fail)
+    ! fw proton: preserve integral (commented out: FW work in progress)
+    !call fw_1D(G, mesh, m, dx, 0, fw_proton)
+    !folded = matmul(G, f)*dx
+    !total_out = sum(folded)*dx
+    !call check('fw_proton fold preserves integral', total_out, total_in, 5.0e-3_dp, n_pass, n_fail)
 
     ! fw neutron: ~0
-    call fw_1D(G, mesh, m, dx, 0, fw_neutron)
-    folded = matmul(G, f)*dx
-    total_out = sum(folded)*dx
-    call check('fw_neutron fold gives ~0 charge', total_out, 0.0_dp, tol_n, n_pass, n_fail)
+    !call fw_1D(G, mesh, m, dx, 0, fw_neutron)
+    !folded = matmul(G, f)*dx
+    !total_out = sum(folded)*dx
+    !call check('fw_neutron fold gives ~0 charge', total_out, 0.0_dp, tol_n, n_pass, n_fail)
   end block
 
   print '(A)', ''
@@ -192,7 +191,7 @@ program test_form_factors
   ! The 1D kernels are normalized to 1 in 1D, so 3*int x^2 K dx is NOT the
   ! physical 3D <r^2> (that comes from the full 3D folding). We only check
   ! signs and relative magnitudes here:
-  !   proton -> positive, neutron -> negative (and fw_neutron ~ galster)
+  !   proton -> positive, neutron -> negative
   r2 = 0.0_dp
   do i = 1, m
     x = mesh(i)
@@ -206,31 +205,32 @@ program test_form_factors
     n_fail = n_fail + 1; print '(A)', ' FAIL'
   end if
 
-  r2 = 0.0_dp
-  do i = 1, m
-    x = mesh(i)
-    r2 = r2 + x**2*fw(x, 0.0_dp, fw_proton)*dx
-  end do
-  r2 = 3.0_dp*r2
-  print '(A,F10.4,A)', ' fw_proton 3<x^2> = ', r2, ' fm^2 (must be > 0)'
-  if (r2 > 0.0_dp) then
-    n_pass = n_pass + 1; print '(A)', ' PASS'
-  else
-    n_fail = n_fail + 1; print '(A)', ' FAIL'
-  end if
-
-  r2 = 0.0_dp
-  do i = 1, m
-    x = mesh(i)
-    r2 = r2 + x**2*fw(x, 0.0_dp, fw_neutron)*dx
-  end do
-  r2 = 3.0_dp*r2
-  print '(A,F10.4,A)', ' fw_neutron 3<x^2> = ', r2, ' fm^2 (must be < 0, like galster)'
-  if (r2 < 0.0_dp) then
-    n_pass = n_pass + 1; print '(A)', ' PASS'
-  else
-    n_fail = n_fail + 1; print '(A)', ' FAIL'
-  end if
+  ! fw moments (commented out: FW work in progress)
+  !r2 = 0.0_dp
+  !do i = 1, m
+  !  x = mesh(i)
+  !  r2 = r2 + x**2*fw(x, 0.0_dp, fw_proton)*dx
+  !end do
+  !r2 = 3.0_dp*r2
+  !print '(A,F10.4,A)', ' fw_proton 3<x^2> = ', r2, ' fm^2 (must be > 0)'
+  !if (r2 > 0.0_dp) then
+  !  n_pass = n_pass + 1; print '(A)', ' PASS'
+  !else
+  !  n_fail = n_fail + 1; print '(A)', ' FAIL'
+  !end if
+  !
+  !r2 = 0.0_dp
+  !do i = 1, m
+  !  x = mesh(i)
+  !  r2 = r2 + x**2*fw(x, 0.0_dp, fw_neutron)*dx
+  !end do
+  !r2 = 3.0_dp*r2
+  !print '(A,F10.4,A)', ' fw_neutron 3<x^2> = ', r2, ' fm^2 (must be < 0, like galster)'
+  !if (r2 < 0.0_dp) then
+  !  n_pass = n_pass + 1; print '(A)', ' PASS'
+  !else
+  !  n_fail = n_fail + 1; print '(A)', ' FAIL'
+  !end if
 
   print '(A)', ''
   print '(A)', '============================================================'
@@ -375,8 +375,8 @@ program test_form_factors
   print '(A)', '============================================================'
 
   block
-    character(len=20) :: sel(9)
-    integer :: ids(9), isel
+    character(len=20) :: sel(8)
+    integer :: ids(8), isel
     type(gaussian_expansion) :: pexp, nexp
 
     ! Case-insensitive mapping; unknown selections return -1.
@@ -385,11 +385,10 @@ program test_form_factors
     sel(3) = '  Gaussian  ';  ids(3) = FF_GAUSSIAN
     sel(4) = 'galster';       ids(4) = FF_GALSTER
     sel(5) = 'GALSTER';       ids(5) = FF_GALSTER
-    sel(6) = 'Dipole';        ids(6) = FF_DIPOLE
-    sel(7) = 'fw';            ids(7) = FF_FW
-    sel(8) = 'bogus';         ids(8) = -1
-    sel(9) = '';              ids(9) = -1
-    do isel = 1, 9
+    !sel(7) = 'fw';            ids(7) = FF_FW
+    sel(6) = 'bogus';         ids(6) = -1
+    sel(7) = '';              ids(7) = -1
+    do isel = 1, 7
       if (nucleon_ff_selection(sel(isel)) == ids(isel)) then
         n_pass = n_pass + 1
       else
@@ -429,7 +428,7 @@ program test_form_factors
       print '(A)', ' FAIL: gaussian proton expansion has 1 term'
     end if
 
-    ! FF_GALSTER builder: dipole protons, Galster neutrons; FF_DIPOLE: both.
+    ! FF_GALSTER builder: dipole protons, Galster neutrons.
     ! G_galster(0) = 0, G_dipole(0) = 1: the weight sums reproduce G(0).
     call nucleon_ff_expansions(FF_GALSTER, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], pexp, nexp)
     if (allocated(pexp%term) .and. allocated(nexp%term) .and. &
@@ -439,15 +438,6 @@ program test_form_factors
     else
       n_fail = n_fail + 1
       print '(A)', ' FAIL: galster selection expansions'
-    end if
-    call nucleon_ff_expansions(FF_DIPOLE, [0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp], pexp, nexp)
-    if (allocated(pexp%term) .and. allocated(nexp%term) .and. &
-        abs(sum(pexp%term%weight) - 1.0_dp) < 1.0e-12_dp .and. &
-        abs(sum(nexp%term%weight) - 1.0_dp) < 1.0e-12_dp) then
-      n_pass = n_pass + 1
-    else
-      n_fail = n_fail + 1
-      print '(A)', ' FAIL: dipole selection expansions'
     end if
 
     ! No user sizes -> no expansion, no folding.
@@ -510,6 +500,64 @@ program test_form_factors
   if (n_fail > 0) stop 1
 
 contains
+
+contains
+
+  pure function dipole(r1, r2) result(D)
+    !---------------------------------------------------------------------------
+    ! 1D folding kernel of the proton dipole density rho_D(r) = m^3/(8 pi)
+    ! exp(-m r), m = sqrt(0.71 GeV^2)/hbarc: the 1D inverse Fourier transform
+    ! of the dipole form factor G_Ep(q) = (1 + q^2/m^2)^-2,
+    !
+    !     K_D(x) = m/4 * (1 + m|x|) * exp(-m|x|),     int dx K_D = 1
+    !
+    ! Test-only analytic kernel: it lives here, not in the module, because no
+    ! folding route folds the dipole kernel directly (the galster selection
+    ! expands the dipole in Gaussians). It serves as an analytically known
+    ! normalized kernel for the matrix-builder checks.
+    !
+    ! Input:  r1, r2 - the two mesh points (fm)
+    ! Output: D      - the kernel value
+    !---------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: r1, r2
+    real(kind=dp) :: D, x
+
+    real(kind=dp), parameter :: hbarc = 0.19732697_dp      ! GeV fm
+    real(kind=dp), parameter :: mass_dipole = sqrt(0.71_dp)/hbarc ! fm^-1
+
+    x = abs(r1 - r2)
+    D = mass_dipole/4.0_dp*(1.0_dp + mass_dipole*x)*exp(-mass_dipole*x)
+  end function dipole
+
+  subroutine dipole_1D(D, mesh, m, dx, p)
+    !--------------------------------------------------------------------
+    ! Test-only 1D folding matrix of the dipole kernel above (finite
+    ! nuclei: no periodic image terms), normalized so that
+    ! sum_j D(i,j)*dx = 1.
+    !
+    ! Input:  mesh, m - the 1D mesh points and their number
+    !         dx      - mesh spacing (fm)
+    !         p       - reflection sign of the density block (+1/-1)
+    ! Output: D       - the m x m folding matrix
+    !--------------------------------------------------------------------
+    real(kind=dp)             :: D(m, m)
+    integer, intent(in)       :: m, p
+    real(kind=dp), intent(in) :: dx, mesh(m)
+    integer :: i, j, ind
+
+    do i = 1, m
+      do j = 1, m
+        D(i, j) = dipole(mesh(i), mesh(j))
+      end do
+    end do
+    do i = 1, m
+      do j = 1, m
+        D(i, j) = D(i, j) + p*dipole(-mesh(i), mesh(j))
+      end do
+    end do
+    ind = m/2 + 1
+    D(:, :) = D(:, :)/sum(D(:, ind)*dx)
+  end subroutine dipole_1D
 
   subroutine check(name, val, expected, tolerance, np, nf)
     character(len=*), intent(in) :: name

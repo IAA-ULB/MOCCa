@@ -23,34 +23,12 @@
 !===============================================================================
 module folding
   !==============================================================================
-  ! Folding of functions on the mesh with nucleon form factors represented as
-  ! Gaussian expansions (gaussian_expansions module).
+  ! Folding of functions on the mesh with sums of Gaussians, aided by
+  ! the module gaussian_expansions.f90.
   !
   ! Every routine takes the mesh description and the kernel data as dummy
-  ! arguments: there is no module-level state and no use of geninfo.
-  !
-  ! Physics:
-  !  - A sum of Gaussians is a sum of rank-1 separable terms and is NOT itself
-  !    separable: each term is folded along the three axes and the results are
-  !    accumulated after the fold. The cost is 3 DGEMM calls per Gaussian term,
-  !    with each single axis fold one DGEMM of shape (ny,ny)x(ny, mx*mz).
-  !  - Reflection symmetry: the 1D folding matrix of a term is built with the
-  !    reflection sign p = s*redu (s = sx/sy/sz of the density block, redu the
-  !    mesh reduction factor), exactly as in the 1D matrix builders of
-  !    nucleon_charge_form_factors. Sign handling of the form factor itself (e.g. the
-  !    subtracted Gaussian of the two-Gaussian neutron parameterization) lives
-  !    in the sign of the term weights, not in the data structures.
-  !  - exact_interpolation (optional, default .true.): build the 1D matrices
-  !    with gamma_1D instead of gauss_1D. gamma_1D matrices are never
-  !    normalized; the normalization of the gauss_1D route is controlled per
-  !    expansion (normalized component). The gauss_1D route is legacy: it is
-  !    kept only to reproduce older results.
-  !
-  ! Caveats:
-  !  - The output of the fold_form_factor entry points is not allocated when
-  !    neither species carries a Gaussian expansion: no folding is needed.
-  !  - DGEMM carries an explicit interface: BLAS calls are rejected by the Cray
-  !    ftn compiler from scopes with IMPLICIT NONE (EXTERNAL) otherwise.
+  ! arguments: there is no module-level state and no use of geninfo to aid
+  ! unit testing.
   !==============================================================================
   use compilation, only: dp
   use gaussian_expansions, only: gaussian_expansion, mesh_axis
@@ -59,7 +37,7 @@ module folding
   implicit none(type, external)
 
   !------------------------------------------------------------------------------
-  ! Explicit interface for the BLAS call used in the axis folds (Cray ftn pitfall)
+  ! Explicit interface for the BLAS calls (Cray requires this)
   !------------------------------------------------------------------------------
   interface
     subroutine dgemm(transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc)
@@ -136,6 +114,9 @@ contains
     !--------------------------------------------------------------------------
     ! Complex version of fold_form_factor: real and imaginary parts are
     ! folded separately.
+    !
+    ! Caveat: this routine assumes that the symmetry properties of
+    !         the real and imaginary parts of f are identical!
     !---------------------------------------------------------------------------
     complex(kind=dp), intent(in)               :: f(:, :, :, :)
     type(gaussian_expansion), intent(in)       :: neutron, proton
@@ -223,6 +204,9 @@ contains
     !--------------------------------------------------------------------------
     ! Complex version of fold_form_factor_reverse: real and imaginary parts
     ! are folded separately.
+    !
+    ! Caveat: this routine assumes that the symmetry properties of
+    !         the real and imaginary parts of f are identical!
     !---------------------------------------------------------------------------
     complex(kind=dp), intent(in)               :: f(:, :, :)
     type(gaussian_expansion), intent(in)       :: neutron, proton
@@ -260,6 +244,7 @@ contains
     folded = CMPLX(folded_re, folded_im, dp)
 
   end subroutine fold_form_factor_reverse_complex
+
   function fold_gaussian_terms(f, expansion, ax, ay, az,             &
   &                            exact_interpolation) result(folded)
     !--------------------------------------------------------------------------

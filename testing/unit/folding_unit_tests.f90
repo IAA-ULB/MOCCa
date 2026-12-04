@@ -30,7 +30,10 @@ module folding_testing
   !
   ! All tests use a half-wedge mesh x_i = (i-1/2)*dx (redu = 1) unless stated
   ! otherwise; the reflection signs follow the MOCCa convention
-  ! psi(-x) = sx*psi(x) (sx=-1 odd, sx=+1 even), folded with p = sx*redu.
+  !
+  !          psi(-x) = sx*psi(x) (sx=-1 odd, sx=+1 even),
+  !
+  ! folded with p = sx*redu.
   !------------------------------------------------------------------------------
   use compilation, only: dp, pi
   use gaussian_expansions
