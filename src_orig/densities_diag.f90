@@ -100,6 +100,7 @@ $ZEROING
           der_index = wave
         else
           der_index = 1
+          call start_timer(T_den_deriv)
 #if(USE_Periodic==0)
           do k=1,4
            call Derive_tot(denPsi(:,k,wave), sx(k,wave), sy(k,wave), sz(k,wave), &
@@ -116,18 +117,23 @@ $ZEROING
            &                        denddpsi (:,:,(2*k-1):2*k,der_index))
           enddo
 #endif
+          call stop_timer(T_den_deriv)
         endif
 
 
         !---------------------------------------------------------------------------
 
+        call start_timer(T_den_expr)
         do i=1,mv
 $EXPRESSION
 $DERIVATION_SUM_SPWF_PH
         enddo
+        call stop_timer(T_den_expr)
 
         ! Separate expression for the sum of divJ - see comments in that function
+        call start_timer(T_den_divJ)
         R%divJ(:,it) = R%divJ(:,it) + weight * divJ_spwf(der_index)
+        call stop_timer(T_den_divJ)
     enddo
     call stop_timer(T_den_ph)
 

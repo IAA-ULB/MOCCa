@@ -35,6 +35,17 @@ module timing
 #if(USE_MPI > 0)
   use geninfo        , only : MPI_COMM_WORLD, MPI_BARRIER
 #endif
+#if(USE_OpenMP > 0)
+  ! The nested-context machinery (one shared context tree keyed on the
+  ! master thread's nesting bitmask) is single-thread by construction:
+  ! worker threads enter a parallel region with threadprivate state that
+  ! does not reproduce the master's nesting, so timer calls from inside
+  ! OpenMP parallel regions cannot be recorded consistently. They are
+  ! skipped entirely (see start_timer/stop_timer); the time of
+  ! OMP-parallel work shows up in the "(internal)" time of the
+  ! enclosing, serially-timed section.
+  use omp_lib, only : omp_get_level
+#endif
 
   implicit none (type,external)
 
@@ -48,6 +59,8 @@ module timing
   integer :: T_calc_sph, T_calc_sph_me, T_update_sph
   integer :: T_densities, T_potentials, T_energy, T_pairing, T_den_ph, T_den_pp
   integer :: T_den_der, T_sphamil, T_coulomb, T_den_can, T_MOI
+  integer :: T_den_deriv, T_den_expr, T_den_divJ
+  integer :: T_sph_copy, T_sph_dtot, T_sph_action, T_der_kernel
   integer :: T_COM, T_COM1, T_COM2, T_gaps, T_moments, T_feasible, T_spwfangmom
   integer :: T_chargedensity, T_collective_moi, T_microscopic_pairing
   integer :: T_HFdiag, T_Hortho, T_moment_cutoff, T_norm_ortho, T_diag_ortho
@@ -193,6 +206,16 @@ contains
     type(context), pointer :: contexts(:), c
     integer :: i, nc
 
+#if(USE_OpenMP > 0)
+    ! The nested-context machinery (one shared context tree keyed on the
+    ! master thread's nesting bitmask) is single-thread by construction.
+    ! Timer calls from inside OpenMP parallel regions are skipped
+    ! entirely rather than racing on the shared context table; the time
+    ! of OMP-parallel work shows up in the "(internal)" time of the
+    ! enclosing, serially-timed section.
+    if (omp_get_level() > 0) return
+#endif
+
     if (id < 1 .or. id > ntimers) then
       print *, "Error: invalid timer id"
       print *, id
@@ -241,6 +264,12 @@ contains
     type(timer), pointer   :: t
     type(context), pointer :: contexts(:), c
 
+#if(USE_OpenMP > 0)
+    ! See start_timer: timer calls from inside OpenMP parallel regions
+    ! are skipped rather than racing on the shared context table.
+    if (omp_get_level() > 0) return
+#endif
+
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
     t => timers(id)
     if (.not. btest(current_context,id-1)) stop "Error: timer already stopped"
@@ -279,6 +308,12 @@ contains
     integer(int64)             :: itstop
     integer                :: i
     logical                :: running
+
+#if(USE_OpenMP > 0)
+    ! See start_timer: timer calls from inside OpenMP parallel regions
+    ! are skipped rather than racing on the shared context table.
+    if (omp_get_level() > 0) return
+#endif
 
     if (id < 1 .or. id > ntimers) stop "Error: get_time(): invalid timer id"
     t => timers(id)
@@ -533,12 +568,19 @@ contains
       call add_timer('Density calculations', T_densities)
       call add_timer('Density: pp', T_den_pp)
       call add_timer('Density: ph', T_den_ph)
+      call add_timer('Density: spwf derive', T_den_deriv)
+      call add_timer('Density: expression sweep', T_den_expr)
+      call add_timer('Density: divJ per spwf', T_den_divJ)
       call add_timer('Density: derivatives', T_den_der)
       call add_timer('Potential calculations', T_potentials)
       call add_timer('Potential preconditioning', T_pot_precon)
       call add_timer('Energy calculations', T_energy)
       call add_timer('Pairing solver ', T_pairing)
       call add_timer('Sp. Hamiltonian ', T_sphamil)
+      call add_timer('SpHamil: pot copy+combine', T_sph_copy)
+      call add_timer('SpHamil: on-the-fly derive', T_sph_dtot)
+      call add_timer('SpHamil: potential action', T_sph_action)
+      call add_timer('Derive kernel time', T_der_kernel)
       call add_timer('Coulomb solver', T_coulomb)
       call add_timer('Can. basis construction', T_den_can)
       call add_timer('Moments of inertia ', T_MOI)
