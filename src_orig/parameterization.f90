@@ -412,17 +412,6 @@ $CHECKPARAMS
         call stp('')
       end if
 
-      if (nucleon_ff_id /= FF_GAUSSIAN .and. nucleon_ff_id /= FF_DELTA &
-      &    .and. coultreatment == 1) then
-        print *, '============================================================='
-        print *, ' The dressed Slater Coulomb exchange (org item 038) is only  '
-        print *, ' implemented for the gaussian and delta selections of        '
-        print *, ' nucleon_form_factor; the dipole/galster selections with     '
-        print *, ' coultreatment=1 take a folded charge density that takes    '
-        print *, ' negative values and produce NaN exchange energies.         '
-        print *, '============================================================='
-        call stp('')
-      end if
 
       ! The delta selection folds a zero-range Gaussian: only the exact
       ! gamma_1D route can handle a vanishing width (the legacy gauss_1D
@@ -550,11 +539,13 @@ $BCASTPARAMS
     end if
 
     ! Pair tables of the Coulomb exchange dressing (org item 038): built for
-    ! the gaussian selection on the exact-interpolation expansions, and for
-    ! the delta selection, where they reduce to the point-nucleon values
-    ! (zeta = mu = nu = 1) but mark the dressing active.
-    if ((nucleon_ff_id == FF_GAUSSIAN .or. nucleon_ff_id == FF_DELTA) &
-    &    .and. exact_coulomb_folding) then
+    ! every selection that carries expansions of G_E (gaussian, dipole,
+    ! galster); for delta they reduce to the point-nucleon values
+    ! (zeta = mu = nu = 1) but mark the dressing active. Without the tables
+    ! the exchange would silently fall back to the point-Slater form on the
+    ! FOLDED charge density, which takes negative values for the galster
+    ! neutron (NaN exchange energies).
+    if (exact_coulomb_folding) then
       call build_exchange_dressing(ff_proton, ff_neutron)
     end if
 

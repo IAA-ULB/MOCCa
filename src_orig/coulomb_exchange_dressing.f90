@@ -85,13 +85,6 @@ module coulomb_exchange_dressing
   ! stored as coefficient c_tu = w_t w_u and slope g_tu = (r_t^2 + r_u^2)/4.
   ! Empty (point) species have no allocated table: zeta = mu = nu = 1.
   !------------------------------------------------------------------------------
-  !------------------------------------------------------------------------------
-  ! Per-species pair tables of [G_E(q)]^2:
-  !   [G_E(k_F s)]^2 = sum_{t,u} w_t w_u exp[-alpha s^2] ,
-  !   alpha = k_F^2 (r_t^2 + r_u^2)/4 = k_F^2 (g_t + g_u) ,
-  ! stored per term: g_t = r_t^2/4, with weights w_t. Empty (point) species
-  ! have no allocated table: zeta = mu = nu = 1.
-  !------------------------------------------------------------------------------
   real(kind=dp), allocatable :: p_coeff(:), p_slope(:)
   real(kind=dp), allocatable :: n_coeff(:), n_slope(:)
 
@@ -126,6 +119,9 @@ contains
     ! species (no expansion) have no Coulomb exchange at all — a point
     ! neutron carries no charge, its exchange vanishes identically.
     !---------------------------------------------------------------------------
+    ! Input:  species - proton_species or neutron_species
+    ! Output: has     - .true. when the species' pair table is allocated
+    !---------------------------------------------------------------------------
     integer, intent(in) :: species
     logical             :: has
 
@@ -141,6 +137,8 @@ contains
     ! Whether the Slater exchange is dressed with form-factor renormalisation:
     ! at least one species has a non-empty Gaussian expansion.
     !---------------------------------------------------------------------------
+    ! Output: active - .true. when build_exchange_dressing found an expansion
+    !---------------------------------------------------------------------------
     logical :: active
 
     active = dressing_active
@@ -150,6 +148,10 @@ contains
     !---------------------------------------------------------------------------
     ! The dressing factor of the exchange ENERGY density:
     !   zeta(rho) = (4/3) F(k_F(rho)), 1 in the point limit.
+    !---------------------------------------------------------------------------
+    ! Input:  rho    - point density of the species (fm^-3)
+    !         species - proton_species or neutron_species
+    ! Output: zeta   - the energy dressing factor; 1 when inactive or rho <= 0
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: rho
     integer, intent(in)       :: species
@@ -171,6 +173,10 @@ contains
     ! The dressing factor of the Slater POTENTIAL:
     !   mu(rho) = (4F + k_F F')/3, 1 in the point limit.
     !---------------------------------------------------------------------------
+    ! Input:  rho    - point density of the species (fm^-3)
+    !         species - proton_species or neutron_species
+    ! Output: mu     - the potential dressing factor; 1 when inactive or rho <= 0
+    !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: rho
     integer, intent(in)       :: species
     real(kind=dp)             :: mu
@@ -190,6 +196,13 @@ contains
     !---------------------------------------------------------------------------
     ! The dressing factor of the linear response dU_x/drho drho:
     !   nu(rho) = (4F + 6 k_F F' + k_F^2 F'')/3, 1 in the point limit.
+    ! CAVEAT: never validated against a reference; the FAM on the dressed
+    ! exchange is guarded off (coulomb.f90).
+    !---------------------------------------------------------------------------
+    ! Input:  rho    - point density of the species (fm^-3)
+    !         species - proton_species or neutron_species
+    ! Output: nu     - the linear-response dressing factor;
+    !                  1 when inactive or rho <= 0
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: rho
     integer, intent(in)       :: species
@@ -219,6 +232,11 @@ contains
     !            + 4 k_F^4 sum_tu c_t c_u (g_t+g_u)^2 f''(alpha_tu)
     ! The zero-slope (point) tables give F = 3/4 independent of k_F, so all
     ! three orders reduce to their point-limit values 3/4, 3 and 3.
+    !---------------------------------------------------------------------------
+    ! Input:  kf      - the Fermi momentum k_F(rho) (fm^-1)
+    !         order   - 0, 1 or 2: F, 4F + k_F F', or the order-2 combination
+    !         species - proton_species or neutron_species
+    ! Output: value   - the requested lens-integral combination
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: kf
     integer, intent(in)       :: order, species
@@ -262,6 +280,10 @@ contains
     !   order = 0 : f(alpha);  1 : f'(alpha);  2 : f''(alpha).
     ! Closed form above alpha_series_max; Taylor series below it.
     !---------------------------------------------------------------------------
+    ! Input:  alpha - k_F^2 (g_t + g_u) of the Gaussian pair
+    !         order - 0, 1 or 2: f, f' or f''
+    ! Output: value - the requested derivative of the lens integrand
+    !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: alpha
     integer, intent(in)       :: order
     real(kind=dp)             :: value
@@ -292,6 +314,10 @@ contains
     !---------------------------------------------------------------------------
     ! Closed form of f(alpha); f(0) = 3/4.
     !---------------------------------------------------------------------------
+    ! Input:  alpha - positive argument; the closed form loses precision by
+    !         cancellation below alpha_series_max (use lens_alpha there)
+    ! Output: value - f(alpha)
+    !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: alpha
     real(kind=dp)             :: value
 
@@ -305,6 +331,9 @@ contains
     !---------------------------------------------------------------------------
     ! Closed form of f'(alpha).
     !---------------------------------------------------------------------------
+    ! Input:  alpha - positive argument, away from 0 (divergent there)
+    ! Output: value - f'(alpha)
+    !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: alpha
     real(kind=dp)             :: value
 
@@ -316,6 +345,9 @@ contains
   pure function lens_fpp(alpha) result(value)
     !---------------------------------------------------------------------------
     ! Closed form of f''(alpha).
+    !---------------------------------------------------------------------------
+    ! Input:  alpha - positive argument, away from 0 (divergent there)
+    ! Output: value - f''(alpha)
     !---------------------------------------------------------------------------
     real(kind=dp), intent(in) :: alpha
     real(kind=dp)             :: value
@@ -330,6 +362,10 @@ contains
     ! Per-term tables of one species: weight w_i and slope r_i^2/4; the
     ! c_tu = w_t w_u and g_tu = (r_t^2 + r_u^2)/4. An expansion without terms
     ! leaves the table unallocated (point species).
+    !---------------------------------------------------------------------------
+    ! Input:  expansion - the Gaussian expansion of the species' G_E
+    ! Output: coeff, slope - the per-term weights w_i and slopes r_i^2/4;
+    !         unallocated for a point (empty) expansion
     !---------------------------------------------------------------------------
 
     type(gaussian_expansion), intent(in)     :: expansion

@@ -427,6 +427,18 @@ $REDUZ  coul_offset_z = 0
     return
   endif
 
+  ! The linear response of the DRESSED exchange - the order-2 lens factors
+  ! behind slater_response_factor - has never been validated: disable the
+  ! FAM on dressed exchange until it is (org item 038).
+  if (exchange_dressing_active()) then
+    print *, '============================================================='
+    print *, ' The linear response of the dressed Coulomb exchange is not  '
+    print *, ' validated: the FAM requires point nucleons (no Gaussian     '
+    print *, ' expansions of the charge form factors) with coultreatment=1.'
+    print *, '============================================================='
+    call stp('')
+  end if
+
   do k=1,nz
     do j=1,ny
       do i=1,nx
