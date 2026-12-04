@@ -35,6 +35,11 @@ module parameterization
  
  use iso_fortran_env
  use pairingcutoffs
+ use geninfo, only: neutrons, protons
+ use nucleon_charge_form_factors, only: FF_GAUSSIAN, FF_DELTA, FF_GALSTER,           &
+ &                                     nucleon_ff_selection,                      &
+ &                                     nucleon_ff_id, folding_exact_interpolation, &
+ &                                     ff_proton, ff_neutron
  
  implicit none
     
@@ -132,14 +137,28 @@ $PARAMDECL
     !---------------------------------------------------------------------------
     real(KIND=dp) :: neutronsize(2) = 0.0
     !---------------------------------------------------------------------------
-    ! Include (or not) the COM-correction due to the harmonic oscillator basis
-    ! in both the neutron and proton form factors.
-    logical :: HOCOMForm=.false.
-    ! --------------------------------------------------------------------------
-    ! If true, use a modified interpolation function instead of the Gaussians
-    ! that accounts for the fact that dx may be too small to resolve the Gaussian
-    ! peak
+    ! Selection of the nucleon charge form factors used in the folding, read
+    ! from the single string keyword "nucleon_form_factor" of the .param file:
+    !   'gaussian' : Gaussians with the protonsize/neutronsize sizes (default)
+    !   'galster'  : dipole form factor for protons, Galster for neutrons
+    !   'delta'    : trivial form factor (delta peak, no neutron charge) whose
+    !               folding runs the full folding machinery but reproduces the
+    !               point-nucleon result; requires exact_coulomb_folding
+    ! The selection is case-insensitive. All other ingredients of the folding
+    ! (expansion accuracy, kernel construction) are determined internally.
+    !---------------------------------------------------------------------------
+    character(len=20) :: nucleon_form_factor = 'gaussian'
+    !---------------------------------------------------------------------------
+    ! Deprecated keyword, retained for backwards compatibility of older .param
+    ! files: when .false., the legacy non-exact gauss_1D folding route is used
+    ! instead of the (default) exact gamma_1D interpolation.
     logical :: exact_coulomb_folding = .true.
+    !---------------------------------------------------------------------------
+    ! Reproduction-only option for the BSkG1/2 mass-table runs: the harmonic-
+    ! oscillator centre-of-mass correction to the nucleon size of the folded
+    ! Gaussians. Requires nucleon_form_factor='gaussian' and the legacy
+    ! non-exact folding route (exact_coulomb_folding=.false.); aborts otherwise.
+    logical :: hocomform = .false.
     !---------------------------------------------------------------------------
     ! Whether to treat the inclusion of the nucleon form factors in the Coulomb
     ! module selfconsistently or not.
@@ -190,14 +209,14 @@ contains
     !  - folding matrices for dealing with nucleon form factors get allocated 
     !    if needed for this parameterization
     !---------------------------------------------------------------------------
-    use folding, only: construct_folding_matrices
-    use folding, only: gauss_x_neutron, gauss_y_neutron, gauss_z_neutron
-    use folding, only: gauss_x_proton,  gauss_y_proton, gauss_z_proton
+    use nucleon_charge_form_factors, only: nucleon_ff_expansions, FF_GAUSSIAN
+    use coulomb_exchange_dressing, only: build_exchange_dressing
 
     character(len=20) :: name, func_file, toopen
     character(len=*), intent(in) :: name_param, func_name
     integer           :: io
     logical           :: exists
+    real(KIND=dp)     :: hocomw
 #if(USE_MPI>0)
     integer                             :: mpi_err
 #endif
@@ -205,7 +224,8 @@ contains
     ! predefined options
     namelist /skf/ name, func_file, hbm, e2, COM1body, COM2body, coultreatment,&
     &              protonsize, nucleonsize_selfconsistent, neutronsize,        &
-    &              hocomform, exact_coulomb_folding, rotcorr, rotcorrb, rotcorrc,&
+    &              exact_coulomb_folding, nucleon_form_factor, hocomform,      &
+    &              rotcorr, rotcorrb, rotcorrc,&
     &              coulorder,Estabp, Estabn, neutroncoulomberror, cutneutron,  &
     &              cutproton, CutType,  rotcorr_cut, rotcutwindow, rotcutmu,   &
     &              vibcorr, vibcorrb, vibcorrl, vibcorrd, eps, pairingmu,      &
@@ -276,6 +296,7 @@ contains
           call resetparameterization()
         endif
       enddo
+      close(12)
       !-------------------------------------------------------------------------
       ! Some sanity checks
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -321,16 +342,106 @@ $CHECKPARAMS
       endif
 #endif
 #endif
+      endif
 
-      if((any(protonsize.ne.0.0d0) .or. any(neutronsize.ne.0.0d0)).and. &
-      &                                                 coultreatment.eq.1) then
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! e) deprecated form-factor keywords and resolution of the selection
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Reproduction-only option: the HO-COM nucleon-size correction of the
+      ! BSkG1/2 mass-table runs. Defined only for the user Gaussians folded
+      ! with the legacy route; the correction has no old run to reproduce for
+      ! the analytic form factors or the exact interpolation.
+      if (hocomform) then
+        if (nucleon_ff_id /= FF_GAUSSIAN) then
+          print *, '============================================================='
+          print *, ' hocomform=.true. is a reproduction-only option for the      '
+          print *, ' BSkG1/2 mass-table runs and requires the gaussian selection '
+          print *, ' of nucleon_form_factor.                                     '
+          print *, '============================================================='
+          call stp('')
+        end if
+        if (exact_coulomb_folding) then
+          print *, '============================================================='
+          print *, ' hocomform=.true. is a reproduction-only option for the      '
+          print *, ' BSkG1/2 mass-table runs and requires exact_coulomb_folding  '
+          print *, ' = .false. (the legacy folding route).                       '
+          print *, '============================================================='
+          call stp('')
+        end if
+      end if
+
+      if (.not. exact_coulomb_folding) then
+        print *, 'DEPRECATION WARNING: exact_coulomb_folding = .false. selects '
+        print *, ' the legacy, non-exact gauss_1D folding route; this option   '
+        print *, ' will be retired.                                            '
+      end if
+
+#if(USE_Periodic==1)
+      ! The gamma_1D exact interpolation has no periodic kernel (org item
+      ! 040); periodic folding runs the legacy gauss_1D route, whose image
+      ! terms are fixed for this purpose.
+      if (exact_coulomb_folding) then
+        print *, 'NOTE: exact_coulomb_folding = .true. has no periodic '
+        print *, ' implementation; the folding falls back to the legacy '
+        print *, ' gauss_1D route with the periodic image terms.         '
+      end if
+      folding_exact_interpolation = .false.
+#else
+      folding_exact_interpolation = exact_coulomb_folding
+#endif
+
+      ! Resolve the string keyword onto the internal selection.
+      nucleon_ff_id = nucleon_ff_selection(nucleon_form_factor)
+      if (nucleon_ff_id < 0) then
         print *, '============================================================='
-        print *, ' The current implementation of the Slater Coulomb exchange   '
-        print *, ' is incorrect when the finite size of the nucleonic charge   '
-        print *, ' densities are included.'
+        print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
+        &        '" in parameterization ', adjustl(name), '.'
+        print *, ' Valid selections: gaussian, galster, delta.               '
         print *, '============================================================='
         call stp('')
-      endif
+      !else if (nucleon_ff_id == FF_FW) then
+      !  print *, '============================================================='
+      !  print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
+      !  print *, ' Gaussian expansion and cannot be used for folding.          '
+      !  print *, '============================================================='
+      !  call stp('')
+      end if
+
+
+      ! The delta selection folds a zero-range Gaussian: only the exact
+      ! gamma_1D route can handle a vanishing width (the legacy gauss_1D
+      ! divides by it). folding_exact_interpolation also covers the
+      ! periodic builds, which fall back to the legacy route above.
+      if (nucleon_ff_id == FF_DELTA .and. .not. folding_exact_interpolation) then
+        print *, '============================================================='
+        print *, ' The delta selection of nucleon_form_factor requires the    '
+        print *, ' exact gamma_1D folding route: exact_coulomb_folding = .true.'
+        print *, ' and no periodic boundary conditions.                       '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+      ! The Galster expansion is built from partial fractions with large
+      ! cancelling coefficients (org item 035): the legacy gauss_1D route
+      ! loses the neutron charge density and the calculation disperses.
+      if (nucleon_ff_id == FF_GALSTER .and. .not. folding_exact_interpolation) then
+        print *, '============================================================='
+        print *, ' The galster selection of nucleon_form_factor requires the  '
+        print *, ' exact gamma_1D folding route: exact_coulomb_folding=.true. '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+      if (.not. exact_coulomb_folding .and. coultreatment == 1) then
+        print *, '============================================================='
+        print *, ' The dressed Slater Coulomb exchange (org item 038) requires '
+        print *, ' exact_coulomb_folding = .true.; the legacy gauss_1D route   '
+        print *, ' folds the exchange with coultreatment = 2.                  '
+        print *, '============================================================='
+        call stp('')
+      end if
+
+
 #if(PASTA > 0)
       if(coultreatment.eq.1) then
         print *, '============================================================='
@@ -340,8 +451,6 @@ $CHECKPARAMS
         call stp('')
       endif
 #endif
-    endif
-    
 #if(USE_MPI > 0)
     !---------------------------------------------------------------------------
     ! Broadcasting all relevant variables
@@ -357,8 +466,9 @@ $CHECKPARAMS
     call MPI_BCAST(coulorder          , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(protonsize         , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(neutronsize        , 2, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(hocomform          , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform         , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(exact_coulomb_folding, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(nucleon_ff_id, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     
     call MPI_BCAST(neutroncoulomberror       , 1, MPI_LOGICAL, 0, &
     &                                                MPI_COMM_WORLD, mpi_err)
@@ -376,7 +486,7 @@ $CHECKPARAMS
     call MPI_BCAST(vibcorrl     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(vibcorrd     , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 
-    call MPI_BCAST(hocomform    , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(hocomform   , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(rotcorr_cut  , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nucleonsize_selfconsistent, 1, MPI_LOGICAL, 0, &
     &                                                MPI_COMM_WORLD, mpi_err)
@@ -409,13 +519,52 @@ $BCASTPARAMS
     if(any(rotcutmu .lt. 0.0d0)) then
       rotcutmu = pairingmu
     endif
-    ! b) constructing the relevant folding matrices 
-    call construct_folding_matrices(protonsize, neutronsize, hocomform,  exact_coulomb_folding,hbm, &
-    &                               gauss_x_neutron, gauss_y_neutron, gauss_z_neutron, &
-    &                               gauss_x_proton,  gauss_y_proton,  gauss_z_proton)
-   
+    ! b) building the Gaussian expansions of the nucleon charge form factors
+    !    for the resolved selection; these are handed to the folding routines
+    !    by the callers. The hocomform option shrinks the Gaussian widths by
+    !    the harmonic-oscillator centre-of-mass width B before the expansion
+    !    is built (reproduction of the BSkG1/2 mass tables).
+    if (hocomform) then
+      call hocomform_width(neutrons, protons, hbm, hocomw)
+      call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
+      &                          ff_proton, ff_neutron, hocom_width=hocomw)
+    else
+      call nucleon_ff_expansions(nucleon_ff_id, protonsize, neutronsize, &
+      &                          ff_proton, ff_neutron)
+    end if
+
+    ! Pair tables of the Coulomb exchange dressing: built for every selection 
+    ! that carries expansions of G_E (gaussian, galster)
+    if (exact_coulomb_folding) then
+      call build_exchange_dressing(ff_proton, ff_neutron)
+    end if
+
   end subroutine readparameterization
-    
+
+  subroutine hocomform_width(n, z, hbm, w)
+    !---------------------------------------------------------------------------
+    ! Width of the harmonic-oscillator centre-of-mass motion whose variance is
+    ! removed from the folded Gaussian widths by the hocomform option
+    !
+    !   w^2 = 1/(0.5*(hbar*omega/mbar)*A)
+    !
+    ! with hbar*omega = 41 MeV * A^{-1/3} 
+    !      mbar the reduced 2 m/hbar^2 of the neutron and proton hbm values.
+    !---------------------------------------------------------------------------
+    ! Input:  n, z - neutron and proton numbers of the nucleus
+    !         hbm  - hbar^2/m of both species [MeV fm^2]
+    ! Output: w    - the HO-COM width [fm]
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in)  :: n, z, hbm(2)
+    real(KIND=dp), intent(out) :: w
+    real(KIND=dp)              :: hbaromega, mbar
+
+    hbaromega = 41.0_dp*(n + z)**(-1.0_dp/3.0_dp)
+    mbar = 2.0_dp/(1.0_dp/hbm(1) + 1.0_dp/hbm(2))
+    w = sqrt(1.0_dp/(0.5_dp*hbaromega/mbar*(n + z)))
+
+  end subroutine hocomform_width
+
   subroutine resetparameterization()
     !---------------------------------------------------------------------------
     ! Reset all values that can be read from a .param file to defaults.
@@ -434,7 +583,12 @@ $BCASTPARAMS
     protonsize = 0.0d0 ; neutronsize= 0.0d0 
     nucleonsize_selfconsistent = .true.
     hocomform  = .false.
-    exact_coulomb_folding = .false.
+    exact_coulomb_folding = .true.
+    folding_exact_interpolation = .true.
+    nucleon_form_factor = 'gaussian'
+    nucleon_ff_id = FF_GAUSSIAN
+    if (allocated(ff_proton%term))  deallocate(ff_proton%term)
+    if (allocated(ff_neutron%term)) deallocate(ff_neutron%term)
     ! Numerical safeguard
     eps        = 1d-20
     ! Rotational and vibrational corrections
@@ -477,7 +631,7 @@ $RESETPARAMS
 
     8  format ('   Protonsize  = ', 2f8.3, /,                                  &
     &          '   Neutronsize = ', 2f8.3 )
-        
+    80 format ('   Nucleon form factor  = ', a)
     81 format ('   Proton form factor  = One Gaussian')
     82 format ('   Proton form factor  = Difference of two Gaussians')
     83 format ('   Neutron form factor = One Gaussian')
@@ -486,8 +640,7 @@ $RESETPARAMS
     85 format ('   Folding included self-consistently.')
     86 format ('   Folding not included self-consistently.')
 
-    87 format ('   Nucleon radii corrected for HO basis size.')
-    88 format ('   Gaussian form factors substituted by special folding functions.')
+    88 format ('   Legacy (non-exact) gauss_1D folding route selected.')
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -    
     9  format (' Center-of-mass options')
     93 format ('   One-body: self-consistent')
@@ -552,6 +705,7 @@ $PRINTPARAMS
     print 73, 2*coulorder+1
     
     print 8, protonsize, neutronsize
+    print 80, adjustl(nucleon_form_factor)
     if(any(protonsize.ne.0.0d0) .or. any(neutronsize.ne.0.0d0)) then
         if(protonsize(2).ne.0.0d0) then
             print 82
@@ -568,10 +722,7 @@ $PRINTPARAMS
       else
         print 86
       endif
-      if(hocomform) then
-          print 87
-      endif
-      if(exact_coulomb_folding) then
+      if(.not. exact_coulomb_folding) then
           print 88
       endif
     endif

@@ -195,11 +195,12 @@ endif
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # MOCCa source files
-MF_SRC  :=   compilation.f90 geninfo.f90 timing.f90 constants.f90
+MF_SRC  :=   compilation.f90 gaussian_expansions.f90 geninfo.f90 timing.f90 constants.f90
 ifeq ($(USE_HDF5),1)
 MF_SRC    +=   hdf5_auxiliary.f90
 endif
-MF_SRC  +=   sphericalharmonics.f90 folding.f90 nil8.f90
+MF_SRC  +=   sphericalharmonics.f90 nucleon_charge_form_factors.f90 folding.f90 nil8.f90
+MF_SRC  +=   coulomb_exchange_dressing.f90
 MF_SRC  +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
 MF_SRC  +=   pairingcutoffs.f90 parameterization.f90
 MF_SRC  +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90 BCS_quantities.f90
@@ -212,11 +213,12 @@ MF_SRC  +=   IO.f90 convergence.f90 printing.f90 version.f90 mocca.f90
 MF_SRC  +=   run_single.f90
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # FAM source files
-FAM_SRC :=   compilation.f90 geninfo.f90 timing.f90 constants.f90
+FAM_SRC :=   compilation.f90 gaussian_expansions.f90 geninfo.f90 timing.f90 constants.f90
 ifeq ($(USE_HDF5),1)
 FAM_SRC    +=   hdf5_auxiliary.f90
 endif
-FAM_SRC +=   sphericalharmonics.f90 folding.f90 nil8.f90
+FAM_SRC +=   sphericalharmonics.f90 nucleon_charge_form_factors.f90 folding.f90 nil8.f90
+FAM_SRC +=   coulomb_exchange_dressing.f90
 FAM_SRC +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
 FAM_SRC +=   pairingcutoffs.f90 parameterization.f90
 FAM_SRC +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90 BCS_quantities.f90
@@ -230,7 +232,7 @@ FAM_SRC +=   IO.f90 convergence.f90 printing.f90 version.f90 mocca.f90
 FAM_SRC +=   fam_run.f90
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Nilsson source files
-NIL_SRC := compilation.f90 geninfo.f90 timing.f90 derivatives.f90 nil8.f90
+NIL_SRC := compilation.f90 gaussian_expansions.f90 geninfo.f90 timing.f90 derivatives.f90 nil8.f90
 NIL_SRC += wavefunctions.f90 gennilsson.f90
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

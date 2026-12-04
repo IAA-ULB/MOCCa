@@ -14,6 +14,7 @@ nav:
   - Running MOCCa:
     - General considerations: user-guide/input.md
     - "EDF parameterisation/ the .param file": user-guide/param.md
+    - "Nucleon charge form factors": user-guide/form-factors.md
     - "Runtime input/ the .in file":
         - Structure        : user-guide/structure.md
         - nucleus          : user-guide/namelists/nucleus.md
