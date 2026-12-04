@@ -337,6 +337,46 @@ jobs:
             testing/integration/logs/cranking.${{ env.SUFFIX }}.out.omega
           retention-days: 2
 
+  single_particle:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'single_particle'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [NLO-T]
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run single_particle test
+        run: |
+          cd testing/integration/
+          bash single_particle.sh $SUFFIX
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: single_particle-${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/single_particle.${{ env.SUFFIX }}.out.neutron
+            testing/integration/logs/single_particle.${{ env.SUFFIX }}.out.proton
+          retention-days: 2
+
   parallel:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'parallel'

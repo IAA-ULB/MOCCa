@@ -19,6 +19,7 @@ The testing framework provides the following helper functions for test scripts:
 | `setup_test_env_dep` | Sets up for tests with external potential files |
 | `teardown_test_env` | Cleans up working directory after test completion |
 | `get_total_energy_stdout` | Extracts final total energy from MOCCa output |
+| `get_kinetic_stdout` | Extracts kinetic energies (neutron, proton, total) from MOCCa output |
 | `get_coulomb_energy_stdout` | Extracts Coulomb energy from MOCCa output |
 | `get_Z_stdout` | Extracts proton number from MOCCa output |
 | `get_rms_stdout` | Extracts RMS radius from MOCCa output |
@@ -157,6 +158,7 @@ Integration tests verify that different components of MOCCa work together correc
 | Test Script | Description | Nucleus | Verification |
 |-------------|-------------|--------|--------------|
 | [`blocking.sh`](../testing/integration/blocking.sh) | Tests 4-step blocking workflow: false vacuum → EFA → EFA without T → full blocking | 55Cr | Energy and deformation comparison at each step |
+| [`single_particle.sh`](../testing/integration/single_particle.sh) | Checks that a single blocked nucleon carries no binding energy at iteration 0 | 1 neutron, 1 proton | Total energy equals the kinetic energy of the blocked nucleon (±1 keV) |
 | [`magmoment_Sc41.sh`](../testing/integration/magmoment_Sc41.sh) | Tests magnetic dipole moment calculation for Sc41 | 41Sc | μ_z = 5.80 (±0.01) |
 | [`cranking.sh`](../testing/integration/cranking.sh) | Tests cranking calculations for rotational states | - | Angular momentum and energy verification |
 | [`hfb_direct_gradient.sh`](../testing/integration/hfb_direct_gradient.sh) | Tests HFB with direct and gradient pairing schemes | - | Successful completion with both schemes |
