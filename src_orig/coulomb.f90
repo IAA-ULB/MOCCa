@@ -348,7 +348,7 @@ $REDUZ  coul_offset_z = 0
   ! approximation, from the POINT proton and neutron densities. When the
   ! charge densities are folded with Gaussian form factors, the exchange is
   ! not folded but dressed with the density-dependent renormalisation built
-  ! from the form factors (org item 038): the proton and neutron blocks
+  ! from the form factors: the proton and neutron blocks
   ! receive
   !     U_s = -(3/pi)^(1/3) e2 rho_s^(1/3) mu_s(rho_s) .
   ! A point species carries no charge form factor beyond the mu = 1 limit
@@ -429,7 +429,7 @@ $REDUZ  coul_offset_z = 0
 
   ! The linear response of the DRESSED exchange - the order-2 lens factors
   ! behind slater_response_factor - has never been validated: disable the
-  ! FAM on dressed exchange until it is (org item 038).
+  ! FAM on dressed exchange until it is.
   if (exchange_dressing_active()) then
     print *, '============================================================='
     print *, ' The linear response of the dressed Coulomb exchange is not  '
@@ -500,9 +500,9 @@ $REDUZ  coul_offset_z = 0
     &                             F%FoldedCoul, ff_neutron, ff_proton, &
     &                             ax, ay, az, folding_exact_interpolation)
 
-    ! The exchange potential is NOT folded (org item 038): with folded charge
-    ! densities it is dressed with the form factors instead, on the point
-    ! densities; see calculate_coulomb_exchange.
+    ! The exchange potential is NOT folded: with folded charge densities it 
+    ! is dressed with the form factors instead, on the point densities; 
+    ! see calculate_coulomb_exchange.
 
  end subroutine obtain_folded_potentials
 
@@ -842,16 +842,18 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
 
  function coulomb_exchange_spwf_residual(R) result(residual)
     !---------------------------------------------------------------------------
-    ! The Coulomb exchange contribution to the spwf reconstruction of the
-    ! energy (E_spwf, calcspwfenergy): the halved spwf field-energy sum
-    ! contains 0.5 Int rho U_x, and this residual completes it to the
-    ! exchange energy. For the point-Slater exchange the residual is E_x/3
-    ! (the old CoulombExchange/3 of calcspwfenergy); with the dressed
-    ! exchange the E-U relation carries the order-1 factor mu, giving
-    !     residual = -(3/pi)^{1/3} e2 Int rho_s^{4/3} [0.75 zeta_s - 0.5 mu_s],
-    ! which reduces to E_x/3 when zeta = mu = 1. Same species rules as
-    ! calculate_coulomb_exchange: a proton field always exists (ct=1), a
-    ! neutron field only when the neutron carries an expansion.
+    ! The Coulomb exchange contribution to the spwf energy. 
+    ! 
+    ! For the point-Slater exchange the rearrangement is E_x/3.
+    ! 
+    ! With the dressed exchange, this becomes:
+    !
+    !     -(3/pi)^{1/3} e2 Int rho_s^{4/3} [0.75 zeta_s - 0.5 mu_s]
+    ! 
+    ! which reduces to E_x/3 when zeta = mu = 1. 
+    ! 
+    ! Same species rules as calculate_coulomb_exchange: a proton field 
+    ! always exists (ct=1), a neutron field only when the neutron carries an expansion.
     !
     ! Input:
     !    R : a set of mean-field densities (the point densities)

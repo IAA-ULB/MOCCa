@@ -843,6 +843,44 @@ jobs:
             testing/integration/logs/form_factor_delta_delta.${{ env.SUFFIX }}.out
           retention-days: 2
 
+  coulomb_exchange_dressed:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'coulomb_exchange_dressed'
+    runs-on: ubuntu-latest
+    container: ${{ matrix.COMPILER == 'gfortran' && 'ghcr.io/iaa-ulb/mocca-ci:latest' || 'ghcr.io/iaa-ulb/mocca-ci-oneapi:latest' }}
+    strategy:
+      matrix:
+        COMPILER: [gfortran, ifx]
+    env:
+      SUFFIX: NLO.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run coulomb_exchange_dressed test
+        run: |
+          cd testing/integration/
+          bash coulomb_exchange_dressed.sh $SUFFIX
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coulomb_exchange_dressed-${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/coulomb_exchange_dressed.${{ env.SUFFIX }}.out
+          retention-days: 2
+
   fam_t0t3:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_t0t3'

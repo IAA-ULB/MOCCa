@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #-------------------------------------------------------------------------------
-# Smoke test for the dressed Slater Coulomb exchange (org item 038):
+# Smoke test for the dressed Slater Coulomb exchange: 
 # the same O16 calculation as minimal.sh, but with the Gaussian folding of
 # the charge densities (protonsize/neutronsize) and CoulTreatment = 1. The
 # plain Slater exchange on a folded charge density takes negative values and
@@ -10,6 +10,9 @@
 #  --------                              ------                     ---------
 #  Coulomb exchange energy in vacuum     NaN-check                  finite
 #  Number of protons                     20                         0.0001
+#  |E_fu - E_sp|                         0                          1e-3 MeV
+#    (the dressed exchange residual of the spwf energy reconstruction
+#     must close the functional/single-particle energy difference)
 #
 # Useage
 # ------
@@ -30,7 +33,7 @@ set -e
 source ../functions.sh
 
 # Set up
-setup_test_env "coulomb_exchange_dressed" "NLO" "SLy4exch"
+setup_test_env "coulomb_exchange_dressed" "$1" "SLy4exch"
 
 # Create runtime data
 cat << EOF > mocca.data
@@ -80,9 +83,20 @@ Z=$(get_Z_stdout $outfile)
 
 echo "coulomb direct     :" $Ecv
 echo "coulomb exchange   :" $Ex
-echo "finite exchange?   :" $(echo "$Ex == $Ex" | bc -l)
-compare_floats $Z $refZ 0.0001
+echo "finite exchange?   :" $(echo "$Ex" | grep -qi nan && echo no || echo yes)
+check_Z=0
+compare_floats $Z $refZ 0.0001 || check_Z=1
+
+# The functional and single-particle energies must agree once the dressed
+# exchange residual is included.
+E_fu_diff=$(get_E_fu_diff_stdout $outfile)
+abs_E_fu_diff=$(echo "$E_fu_diff" | LC_ALL=C awk '{v = ($1 < 0 ? -$1 : $1); printf "%.20f", v}')
+echo "E_fu - E_sp        :" $E_fu_diff
+compare_floats $abs_E_fu_diff 0 0.001 || check_E_fu=1
+
 # remove working directory and traces of these calculations
 teardown_test_env
-# Return exit code 1 if the run failed or the exchange energy is NaN
-exit $(($mocca_check || $(echo "$Ex == $Ex" | bc -l | awk '{print !$1}')))
+# Return exit code 1 if the run failed, the exchange energy is NaN, the
+# proton number is off, or the energy consistency check failed
+check_nan=$(echo "$Ex" | grep -qi nan && echo 1 || echo 0)
+exit $(($mocca_check || $check_Z || ${check_E_fu:-0} || $check_nan))

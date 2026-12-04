@@ -160,10 +160,6 @@ $PARAMDECL
     ! non-exact folding route (exact_coulomb_folding=.false.); aborts otherwise.
     logical :: hocomform = .false.
     !---------------------------------------------------------------------------
-    ! The internal selection and the Gaussian expansions of the form factors
-    ! live in nucleon_charge_form_factors (nucleon_ff_id, folding_exact_
-    ! interpolation, ff_proton, ff_neutron); they are set by the reader below.
-    !---------------------------------------------------------------------------
     ! Whether to treat the inclusion of the nucleon form factors in the Coulomb
     ! module selfconsistently or not.
     logical       :: nucleonsize_selfconsistent=.true.
@@ -537,12 +533,8 @@ $BCASTPARAMS
       &                          ff_proton, ff_neutron)
     end if
 
-    ! Pair tables of the Coulomb exchange dressing (org item 038): built for
-    ! every selection that carries expansions of G_E (gaussian, galster); for delta they reduce to the point-nucleon values
-    ! (zeta = mu = nu = 1) but mark the dressing active. Without the tables
-    ! the exchange would silently fall back to the point-Slater form on the
-    ! FOLDED charge density, which takes negative values for the galster
-    ! neutron (NaN exchange energies).
+    ! Pair tables of the Coulomb exchange dressing: built for every selection 
+    ! that carries expansions of G_E (gaussian, galster)
     if (exact_coulomb_folding) then
       call build_exchange_dressing(ff_proton, ff_neutron)
     end if
@@ -553,10 +545,11 @@ $BCASTPARAMS
     !---------------------------------------------------------------------------
     ! Width of the harmonic-oscillator centre-of-mass motion whose variance is
     ! removed from the folded Gaussian widths by the hocomform option
-    ! (reproduction of the BSkG1/2 mass tables):
+    !
     !   w^2 = 1/(0.5*(hbar*omega/mbar)*A)
-    ! with hbar*omega = 41 MeV * A^{-1/3} and mbar the reduced 2 m/hbar^2 of
-    ! the neutron and proton hbm values.
+    !
+    ! with hbar*omega = 41 MeV * A^{-1/3} 
+    !      mbar the reduced 2 m/hbar^2 of the neutron and proton hbm values.
     !---------------------------------------------------------------------------
     ! Input:  n, z - neutron and proton numbers of the nucleus
     !         hbm  - hbar^2/m of both species [MeV fm^2]
@@ -638,7 +631,6 @@ $RESETPARAMS
 
     8  format ('   Protonsize  = ', 2f8.3, /,                                  &
     &          '   Neutronsize = ', 2f8.3 )
-    ! To be modified with the new form factors but I'm not sure to understant the logic with the different neutron size ... Emilien
     80 format ('   Nucleon form factor  = ', a)
     81 format ('   Proton form factor  = One Gaussian')
     82 format ('   Proton form factor  = Difference of two Gaussians')
