@@ -1946,15 +1946,18 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
 
       integer, parameter  :: nprobes = 24    ! Stochastic probes (item 007: 20-32)
       integer, parameter  :: kdegree = 300   ! Chebyshev degree of the damped step
-      integer, parameter  :: npower  = 80    ! Power-iteration steps for the emax bound
+      integer, parameter  :: npower_max = 2000  ! emax power-iteration ceiling
+      real(dp), parameter :: emax_tol = 1.0e-5_dp   ! relative RQ stability
       real(dp), parameter :: emin_margin = 15.0_dp  ! Below the input spectrum
       real(dp), parameter :: emax_margin = 5.0_dp   ! Above the power iteration
+      real(dp), parameter :: emax_safety = 0.005_dp ! Fractional, on top of the margin
 
       integer               :: b, si, i1, iso, it, s
       integer, allocatable  :: seed(:)
       real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
-      real(dp)              :: v(mv,4), hv(mv,4), emax, emin, lmin
+      real(dp)              :: v(mv,4), hv(mv,4), emax, emin, lmin, rq
+      real(dp)              :: count_est
 
       if(mv <= 0) call stp('spectrum_count_blocks: mesh not initialized.',    &
            &               'spectrum_count_blocks')
@@ -1983,20 +1986,47 @@ $N3   allocate(dddpr(mv,10,4))
 
          ! Upper bound: power iteration with the block's signs, seeded per
          ! block after the house pattern (reproducible, golden_diff-safe).
+         ! The mesh top eigenvalues form near-degenerate clusters, so a
+         ! fixed step count stalls BELOW the true maximum (observed:
+         ! 80 steps short by 6.5 MeV on a 1052 MeV spectrum edge, Pb208
+         ! 20^3) - and a too-tight bound destabilizes the Chebyshev
+         ! recurrence into garbage counts. Iterate to relative stability
+         ! instead; the emax_margin covers the residual gap.
          call random_seed(size=s)
          allocate(seed(s)) ; seed = 961 + b
          call random_seed(put=seed) ; deallocate(seed)
          call random_number(v)
          v = v / sqrt(sum(v*v))
-         do it=1,npower
-            hv = count_apply_h(mv, v)
-            v  = hv / sqrt(sum(hv*hv))
+         emax = 0.0_dp
+         do it=1,npower_max
+            hv  = count_apply_h(mv, v)
+            rq  = sum(v*hv)
+            if(abs(rq - emax) < emax_tol*abs(rq)) then
+               emax = rq
+               exit
+            endif
+            emax = rq
+            v   = hv / sqrt(sum(hv*hv))
          enddo
-         hv   = count_apply_h(mv, v)
-         emax = sum(v*hv) + emax_margin
+         emax = emax + max(emax_margin, emax_safety*abs(emax))
 
-         counts(b) = ceiling(chebyshev_count(count_apply_h, mv, lmin, emax,  &
-              &                    cutoff((b+3)/4), nprobes, kdegree))
+         ! The estimate is a state count: it must lie in (0, 4*mv), the
+         ! dimension of the block's sector. A diverged Chebyshev
+         ! recurrence (spectral bounds too tight, see the module header)
+         ! produces garbage of arbitrary sign; converting it with
+         ! ceiling would overflow the integer and the wrapped negative
+         ! count, re-overflowing positive in the extra_blocks sum,
+         ! reaches add_spwfs as a garbage array size (the LUCIA
+         ! segfault). Fail loudly instead.
+         count_est = chebyshev_count(count_apply_h, mv, lmin, emax,         &
+              &                    cutoff((b+3)/4), nprobes, kdegree)
+         if(count_est <= 0.0_dp .or. count_est > real(4*mv, dp))            &
+              &   call stp('spectrum_count_blocks: the Chebyshev count '//  &
+              &            'estimate is not a physical state count; the '// &
+              &            'spectral bounds do not contain the block '//    &
+              &            'spectrum and the recurrence diverged.',         &
+              &            'spectrum_count_blocks')
+         counts(b) = ceiling(count_est)
          print '(a,i0,a,i0,a,f9.2)', '  spectrum count, block ', b,         &
               &                 ': ', counts(b), ' states (emax bound ', emax, ' MeV)'
       enddo
