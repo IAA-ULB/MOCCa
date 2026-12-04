@@ -840,6 +840,56 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     Cenergy = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*Cenergy
  end function coulomb_energy_exchange
 
+ function coulomb_exchange_spwf_residual(R) result(residual)
+    !---------------------------------------------------------------------------
+    ! The Coulomb exchange contribution to the spwf reconstruction of the
+    ! energy (E_spwf, calcspwfenergy): the halved spwf field-energy sum
+    ! contains 0.5 Int rho U_x, and this residual completes it to the
+    ! exchange energy. For the point-Slater exchange the residual is E_x/3
+    ! (the old CoulombExchange/3 of calcspwfenergy); with the dressed
+    ! exchange the E-U relation carries the order-1 factor mu, giving
+    !     residual = -(3/pi)^{1/3} e2 Int rho_s^{4/3} [0.75 zeta_s - 0.5 mu_s],
+    ! which reduces to E_x/3 when zeta = mu = 1. Same species rules as
+    ! calculate_coulomb_exchange: a proton field always exists (ct=1), a
+    ! neutron field only when the neutron carries an expansion.
+    !
+    ! Input:
+    !    R : a set of mean-field densities (the point densities)
+    ! Output:
+    !    residual : the exchange residual; 0 unless coultreatment = 1
+    !---------------------------------------------------------------------------
+    use geninfo, only: meshindex
+    use coulomb_exchange_dressing, only: zeta_exchange, slater_potential_factor, &
+    &                                    exchange_dressing_active, species_has_expansion, &
+    &                                    proton_species, neutron_species
+
+    type(DensityVector), intent(in) :: R
+    real(KIND=dp) :: residual, rho_p, rho_n, weight
+    integer       :: i,j,k, mi
+
+    residual = 0.0_dp
+    if(coultreatment.ne.1) return
+
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          mi = meshindex(i,j,k)
+          rho_p = DBLE(R%D_I_I(mi, proton_species))
+          weight = 0.75_dp*zeta_exchange(rho_p, proton_species)          &
+          &       - 0.5_dp*slater_potential_factor(rho_p, proton_species)
+          residual = residual + dv*DBLE(rho_p**(4.0d0/3.0d0))*weight
+          if(exchange_dressing_active() .and. species_has_expansion(neutron_species)) then
+            rho_n = DBLE(R%D_I_I(mi, neutron_species))
+            weight = 0.75_dp*zeta_exchange(rho_n, neutron_species)       &
+            &       - 0.5_dp*slater_potential_factor(rho_n, neutron_species)
+            residual = residual + dv*DBLE(rho_n**(4.0d0/3.0d0))*weight
+          end if
+        enddo
+      enddo
+    enddo
+    residual = -(3.0d0/pi)**(1.0d0/3.0d0)*e2*residual
+ end function coulomb_exchange_spwf_residual
+
  subroutine conjug_grad (Solution,SourceTerm,sx,sy,sz,MaxIteration,iprint,Precis)
     !---------------------------------------------------------------------------
     ! This subroutine solves the Coulomb problem. The technique is identical to

@@ -156,6 +156,10 @@ module functional
     ! Separation of 2-body Centre-of-mass correction into particle-hole
     ! and pairing parts for diagnostic printing
     real(KIND=dp) :: COM2pp(2), COM2ph(2)
+    ! The Coulomb exchange residual of the spwf energy reconstruction
+    ! (calcspwfenergy): completes 0.5 Int rho U_x to the exchange energy;
+    ! E_x/3 for the point-Slater exchange (coulomb_exchange_spwf_residual).
+    real(KIND=dp) :: SpwfExchangeResidual = 0.0_dp
     ! Debugging quantities for the COM2body correction: a separation of all
     ! these energies according to Cartesian direction
     real(KIND=dp) :: COM2_pp_debug(3,2), COM2_ph_debug(3,2)
