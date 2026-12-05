@@ -59,6 +59,13 @@ one for use, the following table summarizes all the options you are required to 
 |                    |
 | USE_MPI            | whether (1) or not (0) to compile with MPI support 
 |                    | 
+| USE_OpenMP         | whether (1) or not (0) the build uses OpenMP. Must be
+|                    | set to 1 in the *-openmp make.inc files, whose OPTFLAGS
+|                    | carry the OpenMP compiler flag (-fopenmp, -qopenmp); the
+|                    | Makefile then passes -DUSE_OpenMP to the preprocessor,
+|                    | which guards e.g. the omp_lib use in timing.f90.
+|                    | Defaults to 0 for serial and MPI builds.
+|                    | 
 | USE_HDF5           | whether to offer HDF5 support, yes(1) or no (0)
 | HDF5_LIB           | linking statements for the HDF5 library
 | 

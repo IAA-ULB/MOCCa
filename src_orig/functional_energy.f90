@@ -112,7 +112,10 @@ contains
     ! Direct contribution of the Coulomb potential
     CoulombDirect   = coulomb_energy_direct(Rin, Fin)   
     ! Exchange contribution
-    CoulombExchange = coulomb_energy_exchange(Rin) 
+    CoulombExchange = coulomb_energy_exchange(Rin)
+    ! Residual completing the exchange part of the spwf energy
+    ! reconstruction (E_x/3 for the point-Slater exchange)
+    SpwfExchangeResidual = coulomb_exchange_spwf_residual(Rin)
 
     call calcrigid(Rin)
 #if(PASTA == 0 && $FAM == 0 )
@@ -442,7 +445,7 @@ $EREAR
 
     spwfenergy = spwfenergy + e_rear
     ! Add kinetic and CoulombExchange contributions
-    spwfenergy = spwfenergy + 0.5d0 * sum(kinetic) + CoulombExchange/3.d0
+    spwfenergy = spwfenergy + 0.5d0 * sum(kinetic) + SpwfExchangeResidual
 
     ! Add the 1-body COMcorrection. 
     if(COM1body.eq.1) then

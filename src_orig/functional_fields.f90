@@ -31,7 +31,6 @@ $ADD_POTENTIALS
   
     if(allocated(F1%Foldedcoul)) then
         F%Foldedcoul      = F1%Foldedcoul     + F2%Foldedcoul
-        F%Foldedexchange  = F1%Foldedexchange + F2%Foldedexchange
     endif
 end function Add_potentialvector
 
@@ -58,8 +57,7 @@ $MULTIPLY_POTENTIALS
     F%ExchangePotential = a*F1%ExchangePotential
  
     if(allocated(F1%Foldedcoul)) then
-      F%Foldedcoul      = a*F1%Foldedcoul     
-      F%Foldedexchange  = a*F1%Foldedexchange 
+      F%Foldedcoul      = a*F1%Foldedcoul
     endif
 end function multiply_potentialvector
 

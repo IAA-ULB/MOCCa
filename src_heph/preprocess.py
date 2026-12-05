@@ -62,7 +62,8 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
                          'run_single.f90', 'run_mpi.f90', \
                          'multirun_example.f90', 'nil8.f90', \
                          'pairing_strengths.f90', 'pairingcutoffs.f90', \
-                         'folding.f90', 'timing.f90', \
+                         'folding.f90', 'gaussian_expansions.f90', 'nucleon_charge_form_factors.f90', 'timing.f90', \
+                         'coulomb_exchange_dressing.f90', \
                          'fam_run.f90', 'fam_gmres.f90', \
                          'hdf5_auxiliary.f90', \
                          'IO_aux.f90', 'basis_transform.f90',
