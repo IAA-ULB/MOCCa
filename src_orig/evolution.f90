@@ -89,6 +89,7 @@ module evolution
     !   IMTIME    => Gradient Descent/Imaginary Time
     !   HEAVYBALL => Heavy-ball dynamics
     !   HBSANE    => "Sane" heavy-ball dynamics
+    !   LOBPCG    => fixed-block LOBPCG diagonalization per SCF iteration
 #if(USE_MPI > 0)
     character(len=20) :: Strategy = 'HBSANE'
 #else
@@ -151,6 +152,18 @@ module evolution
     !  fraction must stay well below 1 (see the spectrum page of the user
     !  guide for the full error-control chain).
     real(KIND=dp)        :: lobpcg_lock_fraction = 1.0e-2_dp
+    !  LOBPCG evolution strategy: the per-state residual criterion
+    !  sqrt(||r||^2), in MeV, of the per-SCF-iteration solve for the
+    !  OCCUPIED states. It bounds every eigenvalue error (Krylov-Weinstein)
+    !  and, occupation-weighted, the dispersion d2H the convergence test
+    !  judges: at 1E-4 each dispersion is ~1E-8, far below disp_prec.
+    real(KIND=dp)        :: lobpcg_residual_criterion = 1.0e-4_dp
+    !  LOBPCG evolution strategy, fixed-iteration mode: a positive value
+    !  caps every per-SCF-iteration solve at that many LOBPCG iterations
+    !  instead of full convergence - the next iteration warm-starts from
+    !  the partially converged states. <= 0 solves every block to its
+    !  criteria in one go.
+    integer              :: lobpcg_inner_iter = -1
     !  Stagnation fallback: an active spwf whose dispersion has not improved
     !  for stagnation_iter consecutive iterations is locked as well. Grows
     !  from the heavy-ball + GS structure: once a state's h-residual points
@@ -188,7 +201,8 @@ contains
         &                    stepsize_safety, freezeiter,                      &
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
         &                    max_inner_iter, locking_treshold,                &
-        &                    lobpcg_lock_fraction, stagnation_iter
+        &                    lobpcg_lock_fraction, stagnation_iter,           &
+        &                    lobpcg_residual_criterion, lobpcg_inner_iter
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -251,6 +265,8 @@ contains
             Evolve_subspace => Evolve_momentum
         elseif(adjustl(Strategy) .eq. 'HBSANE') then
             Evolve_subspace => Evolve_momentum_sane
+        elseif(adjustl(Strategy) .eq. 'LOBPCG') then
+            Evolve_subspace => Evolve_lobpcg
         else
             call stp('STRATEGY NOT RECOGNIZED.')
         endif
@@ -295,8 +311,14 @@ contains
         9 format(' Subspace rotation          :   ACTIVE')
        10 format(' Subspace rotation          : INACTIVE')
        44 format(' Locking: dispersion treshold = ', es10.3)
+       45 format(' LOBPCG residual criterion  : ', es10.3, ' (MeV)')
+       46 format(' LOBPCG iterations per SCF step : ', i0, ' (fixed)')
         print 1
         print 2, adjustl(Strategy)
+        if(adjustl(Strategy) .eq. 'LOBPCG') then
+           print 45, lobpcg_residual_criterion
+           if(lobpcg_inner_iter > 0) print 46, lobpcg_inner_iter
+        endif
         print 31, maxiter, printiter, max_inner_iter
         print 32, freezeiter, d2H_freeze
         if( EstimateParams) then
@@ -1359,6 +1381,231 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       call stop_timer(T_evolution)
     end subroutine Evolve_momentum_sane 
+
+    subroutine Evolve_lobpcg(F, iteration)
+        !-----------------------------------------------------------------------
+        ! Mean-field SCF step by fixed-block LOBPCG (prototype): at every
+        ! iteration the mesh hamiltonian of the current potentials is
+        ! diagonalized per symmetry block, warm-started from the spwfs in
+        ! memory. The wavefunctions enter the next iteration as the exact
+        ! lowest eigenstates of h, so the spwf evolution is exact and the
+        ! SCF iteration reduces to the potential self-consistency alone;
+        ! the heavy-ball step-size machinery is unused.
+        !
+        ! Same driver pattern as spectrum_lobpcg_blocks: h acts through
+        ! apply_sphamil with the block's reflection signs, derivatives on
+        ! the fly, kinetic shift-Laplacian preconditioner. States below the
+        ! Fermi surface carry the strict residual criterion
+        ! lobpcg_residual_criterion, whose occupation-weighted residual
+        ! squares form the dispersions and d2h/gradientnorm the convergence
+        ! test judges; unoccupied states are judged loosely, and the
+        ! occupied/tail mask is re-derived from the converged Ritz values
+        ! and re-solved warm until stable. With lobpcg_inner_iter > 0 every
+        ! solve is truncated at that many LOBPCG iterations instead of
+        ! running to its criteria - a fixed amount of spwf work per SCF
+        ! iteration, with the warm start carrying the progress over.
+        !
+        ! Side effects as for the other evolution routines: hfpsi,
+        ! spenergies and dispersions are overwritten (spenergies ascending
+        ! within every block), gradientnorm and d2h set (Evolve_momentum's
+        ! normalization of d2h).
+        !
+        ! Prototype: serial only; the spwf evolution ignores the pairing
+        ! field, so HF/BCS runs only.
+        !-----------------------------------------------------------------------
+        use geninfo,   only : mv, dv, neutrons, protons, stp
+        use pairing,   only : rho_can, rho_pairing, PairingType, FermiEnergy
+        use parameterization, only : COM1Body, nucleonmass, hbm
+        use derivatives, only : Derive_lap
+
+        type(PotentialVector), intent(in) :: F
+        integer, intent(in)               :: iteration
+
+        integer               :: b, si, i1, wg, iso, it, n, k, nround
+        real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
+$N3   real(dp), allocatable :: dddpr(:,:,:)
+        real(dp), allocatable :: x(:,:,:), thetas(:), resids(:), shift(:)
+        real(dp), allocatable :: tolerances(:)
+        logical, allocatable  :: strict(:)
+        logical               :: block_converged
+        real(dp)              :: reducedmass, a_kin, butler_t, butler_f
+
+        integer, parameter  :: precond_cg_iter = 200 ! CG ceiling per component
+        real(dp), parameter :: precond_cg_tol = 1d-10  ! relative CG tolerance
+        real(dp), parameter :: precond_shift_floor = 2.0_dp ! MeV
+        ! Residual criterion for the unoccupied states: they carry no
+        ! physics (the density and the energy see occupied states only),
+        ! so they are judged loosely like the spectrum driver's
+        ! overallocated tail; the reclassification below re-solves any
+        ! that turns out to belong to the occupied set.
+        real(dp), parameter :: tail_criterion = 1.0_dp ! MeV
+
+#if(USE_MPI > 0)
+        call stp('Evolve_lobpcg is not ready for MPI calculations.',        &
+             &   'Evolve_lobpcg')
+#endif
+        if(PairingType == 2)                                                &
+             &   call stp('LOBPCG evolution is not implemented for HFB.',   &
+             &               'Evolve_lobpcg')
+
+        call start_timer(T_evolution)
+
+        allocate(dpr(mv,3,4), ddpr(mv,6,4))
+$N3   allocate(dddpr(mv,10,4))
+
+        si           = 0
+        gradientnorm = 0.0_dp
+        d2h          = 0.0_dp
+        do b=1,8
+           n = HFBlocks(b) ; if(n == 0) cycle
+           iso = -1
+           if(b > 4) iso = +1
+           i1 = si + 1
+           si = si + n
+
+           allocate(x(mv,4,n), thetas(n), resids(n), shift(n))
+           x = hfpsi(:,:,i1:si)
+
+           ! Kinetic preconditioner: M^{-1} = (b_k + a D)^{-1} per state,
+           ! a = -hbm*reducedmass the frozen mesh kinetic coefficient,
+           ! b_k = |theta_k| of the current spectrum (floored), the shift
+           ! making the operator positive definite on the mesh. Same
+           ! reduced mass as apply_sphamil.
+           it = (iso+3)/2
+           Reducedmass = 1.0_dp
+#if(PASTA == 0)
+           select case(COM1Body)
+           case(2)
+              Reducedmass = (1.0_dp-nucleonmass(it)/                         &
+              &             (neutrons*nucleonmass(1)+protons*nucleonmass(2)))
+           case(3)
+              Butler_t = (1.5d0 * (neutrons + protons))**(1.d0/3.d0)
+              Butler_f = 2.d0/(Butler_t + 1.d0/(3*Butler_t))
+              Reducedmass = (1.0_dp-nucleonmass(it) * Butler_f/              &
+              &             (neutrons*nucleonmass(1)+protons*nucleonmass(2)))
+           end select
+#endif
+           a_kin = -hbm(it) * Reducedmass
+           do wg=i1,si
+              shift(wg-i1+1) = max(abs(spenergies(spwf_map(wg))),            &
+              &                    precond_shift_floor)
+           enddo
+
+           ! Per-state residual criterion: strict for the occupied states
+           ! (they carry the density, the energy and the convergence
+           ! criteria), loose for the unoccupied ones - the box-continuum
+           ! states there converge slowly against the excluded higher
+           ! states and contribute nothing to the physics. The mask is
+           ! predicted from the input spenergies and re-derived from the
+           ! converged Ritz values, re-solving warm until stable, as in
+           ! the spectrum driver.
+           allocate(tolerances(n), strict(n))
+           strict = spenergies(spwf_map(i1:si)) < FermiEnergy(it)
+           do nround=1,6
+              tolerances = merge(lobpcg_residual_criterion, tail_criterion,  &
+              &                  strict)
+              if(lobpcg_inner_iter > 0) then
+                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
+                      &            tolerances(1), thetas, resids,            &
+                      &            apply_m = lobpcg_apply_m,                 &
+                      &            tolerances = tolerances,                  &
+                      &            itmax = lobpcg_inner_iter,                &
+                      &            lock_fraction = lobpcg_lock_fraction,     &
+                      &            converged = block_converged)
+              else
+                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
+                      &            tolerances(1), thetas, resids,            &
+                      &            apply_m = lobpcg_apply_m,                 &
+                      &            tolerances = tolerances,                  &
+                      &            lock_fraction = lobpcg_lock_fraction)
+              endif
+              if(all(strict .eqv. (thetas < FermiEnergy(it))))                 &
+              &   exit
+              if(nround == 6)                                                  &
+              &   call stp('Evolve_lobpcg: the occupied/tail classification'// &
+              &               ' did not stabilize; a state sits at the '//    &
+              &               'Fermi surface.', 'Evolve_lobpcg')
+              strict = thetas < FermiEnergy(it)
+           enddo
+
+           hfpsi(:,:,i1:si) = x
+           do wg=i1,si
+              k = spwf_map(wg)
+              spenergies(k)  = thetas(wg - i1 + 1)
+              dispersions(k) = resids(wg - i1 + 1)**2
+              select case(pairingtype)
+              case(0,1)
+                 d2h          = d2h + rho_can(k)*dispersions(k)
+                 gradientnorm = gradientnorm + rho_can(k)*dispersions(k)
+              case(2)
+                 d2h          = d2h + rho_pairing(k,k)*dispersions(k)
+                 gradientnorm = gradientnorm + rho_pairing(k,k)*dispersions(k)
+              end select
+           enddo
+           deallocate(x, thetas, resids, shift, tolerances, strict)
+        enddo
+
+        gradientnorm = sqrt(gradientnorm)/(neutrons + protons)
+        d2h          = d2h/(neutrons + protons)
+
+        call stop_timer(T_evolution)
+
+      contains
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! h acting on one mesh spinor of the current block, via apply_sphamil
+      ! with the block's reflection signs and the current potentials;
+      ! derivatives are recalculated on the fly.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      function lobpcg_apply_h(m, xx) result(hxx)
+        integer, intent(in)  :: m
+        real(dp), intent(in) :: xx(m,4)
+        real(dp)             :: hxx(m,4)
+
+        hxx = apply_sphamil(xx, dpr, ddpr,                                   &
+$N3                             dddpr,                                       &
+        &                   sx(:,i1), sy(:,i1), sz(:,i1), iso, .true., F)
+      end function lobpcg_apply_h
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! M^{-1} acting on the residual of state k: per spinor component, a
+      ! conjugate-gradient solve of (b_k + a_kin D) p = r, the kinetic
+      ! shift-Laplacian preconditioner of the spectrum solve.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      subroutine lobpcg_apply_m(m, r, k, mr)
+        integer, intent(in)  :: m, k
+        real(dp), intent(in) :: r(m,4)
+        real(dp), intent(out):: mr(m,4)
+
+        real(dp) :: res(m), dir(m), adir(m), b_k
+        real(dp) :: initnorm, newnorm, oldnorm, acg, bcg
+        integer  :: c, iter
+
+        b_k = shift(k)
+        mr  = 0.0_dp
+        do c=1,4
+           res      = r(:,c)
+           initnorm = sum(res**2)*dv
+           if(initnorm < 1d-30) cycle
+           newnorm  = initnorm
+           dir      = res
+           do iter=1,precond_cg_iter
+              call Derive_lap(dir, sx(c,i1), sy(c,i1), sz(c,i1), adir)
+              adir = b_k*dir + a_kin*adir
+              acg  = newnorm/(sum(dir*adir)*dv)
+              mr(:,c)   = mr(:,c)   + acg*dir
+              res       = res       - acg*adir
+              oldnorm   = newnorm
+              newnorm   = sum(res**2)*dv
+              bcg       = newnorm/oldnorm
+              dir       = res + bcg*dir
+              if(newnorm < precond_cg_tol*initnorm) exit
+           enddo
+        enddo
+
+      end subroutine lobpcg_apply_m
+
+    end subroutine Evolve_lobpcg
 
     subroutine update_sphamil_constraints(sph)
         !-----------------------------------------------------------------------

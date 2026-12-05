@@ -164,12 +164,19 @@ contains
   !   lock_fraction - optional: fraction of the state criteria at which
   !               states lock as deflation constraints (see the module
   !               header). Absent: lobpcg_lock_fraction_default.
-  ! Errors out (stp) at the iteration ceiling: the caller's overallocation
-  ! covers the count, so non-convergence means the solve failed - no silent
-  ! truncation of the spectrum.
+  !   converged - optional: whether every state met its criterion. Present:
+  !               hitting the iteration ceiling returns the current state of
+  !               the block with converged = .false. instead of erroring out
+  !               - the caller owns the decision (the mean-field driver
+  !               truncates the solve on purpose and warm-starts the next
+  !               SCF iteration from the partial result).
+  ! Errors out (stp) at the iteration ceiling when converged is ABSENT: the
+  ! spectrum caller's overallocation covers the count, so non-convergence
+  ! means the solve failed - no silent truncation of the spectrum.
   !-----------------------------------------------------------------------------
   subroutine lobpcg_solve(apply_h, mv, n, dv, x, tolerance, thetas, residuals, &
-       &                 apply_m, tolerances, iterations, itmax, lock_fraction)
+       &                 apply_m, tolerances, iterations, itmax, lock_fraction,&
+       &                 converged)
 
     procedure(apply_h_interface)      :: apply_h
     procedure(apply_precond_interface), optional :: apply_m
@@ -187,6 +194,7 @@ contains
     integer, intent(out), optional :: iterations
     integer, intent(in), optional  :: itmax
     real(dp), intent(in), optional :: lock_fraction
+    logical, intent(out), optional :: converged
 
     real(dp), allocatable :: y(:,:,:), hy(:,:,:), yc(:,:,:), g(:,:), c(:,:), work(:)
     real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
@@ -197,7 +205,7 @@ contains
     real(dp)              :: defect, theta, dres, ov
     real(dp)              :: lfrac
     integer               :: ma, na, nc, k, j, jc, it, iceil, lwork, info
-    logical               :: x_broken, converged
+    logical               :: x_broken, all_converged
 
     external :: DSYEV
 
@@ -268,15 +276,15 @@ contains
     na = count(.not. locked)
     act(1:na) = pack([(k, k=1,n)], .not. locked)
     if(na == 0) then
-       converged = .true.
+       all_converged = .true.
        if(present(iterations)) iterations = 0
     else if(all(residuals < tolv)) then
        ! Every state already meets its criterion: exit before iterating
        ! (a reclassification round on a converged block costs nothing).
-       converged = .true.
+       all_converged = .true.
        if(present(iterations)) iterations = 0
     else
-       converged = .false.
+       all_converged = .false.
     endif
 
     do it=1, iceil
@@ -473,20 +481,17 @@ contains
        endif
        if(all(residuals < tolv)) then
           if(present(iterations)) iterations = it
-          converged = .true.
+          all_converged = .true.
           exit
        endif
 
     enddo
 
-    if(.not. converged)                                                         &
-         &   call stp('lobpcg_solve: the solve did not converge within the '//  &
-         &             'iteration ceiling; the block solve failed '//           &
-         &             'numerically.', 'lobpcg_solve')
-
     ! Ascending-theta output: the Ritz rotation orders only the active
     ! states among themselves, not against the locked ones (which carry
-    ! their pre-pass or earlier-round values).
+    ! their pre-pass or earlier-round values). Kept ahead of the
+    ! convergence handling so a truncated (fixed-iteration) solve also
+    ! returns its block ordered.
     do k=1,n-1
        j = k - 1 + minloc(thetas(k:n), dim=1)
        if(j == k) cycle
@@ -496,6 +501,17 @@ contains
           ynew(jc,:) = x(jc,:,k) ; x(jc,:,k) = x(jc,:,j) ; x(jc,:,j) = ynew(jc,:)
        enddo
     enddo
+
+    if(.not. all_converged) then
+       if(present(converged)) then
+          converged = .false.
+          return
+       endif
+       call stp('lobpcg_solve: the solve did not converge within the '//       &
+       &             'iteration ceiling; the block solve failed '//           &
+       &             'numerically.', 'lobpcg_solve')
+    endif
+    if(present(converged)) converged = .true.
 
   end subroutine lobpcg_solve
 
