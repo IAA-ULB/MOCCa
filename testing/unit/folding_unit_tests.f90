@@ -1000,6 +1000,9 @@ contains
           end do
         end do
       end do
+      ! The neutron has no expansion for the delta selection: its component
+      ! of the reverse output must be exactly zero, not uninitialized.
+      dev = max(dev, maxval(abs(revf(:, :, :, 1))))
       deallocate (folded, revf)
     end subroutine delta_case
 

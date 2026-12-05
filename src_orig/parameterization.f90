@@ -344,6 +344,24 @@ $CHECKPARAMS
 #endif
       endif
 
+      ! Resolve the string keyword onto the internal selection. Done before
+      ! the hocomform guard below, which tests the selection.
+      nucleon_ff_id = nucleon_ff_selection(nucleon_form_factor)
+      if (nucleon_ff_id < 0) then
+        print *, '============================================================='
+        print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
+        &        '" in parameterization ', adjustl(name), '.'
+        print *, ' Valid selections: gaussian, galster, delta.               '
+        print *, '============================================================='
+        call stp('')
+      !else if (nucleon_ff_id == FF_FW) then
+      !  print *, '============================================================='
+      !  print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
+      !  print *, ' Gaussian expansion and cannot be used for folding.          '
+      !  print *, '============================================================='
+      !  call stp('')
+      end if
+
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! e) deprecated form-factor keywords and resolution of the selection
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -389,24 +407,6 @@ $CHECKPARAMS
 #else
       folding_exact_interpolation = exact_coulomb_folding
 #endif
-
-      ! Resolve the string keyword onto the internal selection.
-      nucleon_ff_id = nucleon_ff_selection(nucleon_form_factor)
-      if (nucleon_ff_id < 0) then
-        print *, '============================================================='
-        print *, ' Unknown nucleon_form_factor = "', adjustl(nucleon_form_factor),&
-        &        '" in parameterization ', adjustl(name), '.'
-        print *, ' Valid selections: gaussian, galster, delta.               '
-        print *, '============================================================='
-        call stp('')
-      !else if (nucleon_ff_id == FF_FW) then
-      !  print *, '============================================================='
-      !  print *, ' The Friedrich-Walcher (fw) nucleon form factor has no       '
-      !  print *, ' Gaussian expansion and cannot be used for folding.          '
-      !  print *, '============================================================='
-      !  call stp('')
-      end if
-
 
       ! The delta selection folds a zero-range Gaussian: only the exact
       ! gamma_1D route can handle a vanishing width (the legacy gauss_1D

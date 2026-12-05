@@ -86,12 +86,6 @@ contains
     type(mesh_axis), intent(in)             :: ax, ay, az
     logical, intent(in), optional           :: exact_interpolation
     real(kind=dp), intent(out), allocatable :: folded(:, :, :)
-    integer                                 :: mx, my, mz
-
-    mx = size(ax%mesh)
-    my = size(ay%mesh)
-    mz = size(az%mesh)
-
     if (allocated(neutron%term) .and. allocated(proton%term)) then
       folded = fold_gaussian_terms(f(:, :, :, 1), neutron, ax, ay, az, &
       &                           exact_interpolation) &
@@ -182,6 +176,7 @@ contains
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
       allocate (folded(mx, my, mz, 2))
+      folded = 0.0_dp ! an unexpanded species contributes exactly zero
     else
       return ! early return if no folding is needed
     end if
@@ -226,6 +221,7 @@ contains
 
     if (allocated(neutron%term) .or. allocated(proton%term)) then
       allocate (folded(mx, my, mz, 2))
+      folded = 0.0_dp ! an unexpanded species contributes exactly zero
     else
       return ! early return if no folding is needed
     end if
