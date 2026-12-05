@@ -112,8 +112,10 @@ density undershoots). For this reason:
   the exchange dressing described here is active;
 - the `galster` and `gaussian` selections support the **dressed Slater
   exchange**: the exchange is evaluated with local-density correction
-  factors computed for the folded, form-factor-dressed density. This is the
-  default for `coultreatment = 1` and requires the exact folding route.
+  factors derived from the form-factor-dressed interaction, evaluated at
+  the point densities (evaluating them on the folded density is not
+  defined, since it takes negative values). This is
+  the default for `coultreatment = 1` and requires the exact folding route.
 - the `delta` selection reduces the dressing to its point-nucleon values
   while still exercising the full folding machinery.
 
