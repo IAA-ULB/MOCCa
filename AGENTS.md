@@ -41,6 +41,23 @@ only the touched files and their dependents recompile. Nothing in
 `exec/` is tracked by git (see `.gitignore`), nor is the local
 `make.inc`.
 
+## Code map
+
+`docs/map.md` is the thin map of the code base: a generated module index
+(machine-owned) plus hand-maintained contracts and gotchas. Regenerate
+the index after adding, removing or renaming modules or their
+procedures:
+
+    python3 scripts/gen_map.py
+
+Everything between the GENERATED markers of that file is machine-owned -
+never hand-edit it. The contracts and gotchas sections are
+hand-maintained: when a change moves, breaks or establishes a contract
+(a routine signature, a side-effect contract, marker semantics, an
+indexing convention), update the map entry in the same commit.
+`python3 scripts/gen_map.py --check` fails when the index is stale and
+is safe to wire into CI.
+
 ## Hephaestos and the `$`-markers
 
 The Makefile generates each variant with
