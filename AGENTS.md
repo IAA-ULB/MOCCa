@@ -253,6 +253,29 @@ that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`.
   single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C`
   config loop once silently no-op'd), logging to `/tmp` files.
 
+### Bootstrapping gfortran in the remote sandbox
+
+The remote sandbox has no gfortran, no root/sudo (apt is unusable),
+and curl/wget are blocked. pip and Python `urllib` (through the
+sandbox proxy) reach PyPI and GitHub. Working recipe, ~2 minutes:
+
+1. Fetch the micromamba static binary with Python `urllib`:
+   `https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64`,
+   `chmod +x`.
+2. `MAMBA_ROOT_PREFIX=/tmp/mamba micromamba create -y -p /tmp/fortran-env -c conda-forge gfortran_linux-64 libopenblas`
+   gives gfortran and OpenBLAS under `/tmp/fortran-env`.
+3. `pip install numpy scipy` for the system `python3` - Hephaestos
+   needs both.
+4. `make.inc` (gitignored): point `CXX` at
+   `/tmp/fortran-env/bin/x86_64-conda-linux-gnu-gfortran` and link with
+   `-L/tmp/fortran-env/lib -Wl,-rpath,/tmp/fortran-env/lib -lopenblas`.
+   Conda ships no `libopenblas.so` symlink - create it:
+   `ln -s ../libopenblasp-r*.so` under `/tmp/fortran-env/lib`.
+
+Start from `make_include/make.inc.gnu-serial`; keep `DEBUG_LEVEL = 0`
+for timed runs. OpenMP and HDF5 are available from conda-forge the
+same way if a test needs them.
+
 ## MPI
 
 - Serial by default here (`USE_MPI=0` in `make.inc`); enabling MPI uses the
