@@ -174,8 +174,7 @@ contains
     call solve_coulomb_worker(dR%chargedensity,                        &
     &                        F%CoulombPotential, sx, sy, sz)
     ! Linear response of the exchange potential, in the Slater approximation
-    ! applied to the point densities (and dressed with the form factors,
-    ! org item 038).
+    ! applied to the point densities possibly dressed with form factors
     call calculate_linear_response_coulomb_exchange(R, dR, F)
 
     ! Perform a folding of the potentials if needed
@@ -346,11 +345,11 @@ $REDUZ  coul_offset_z = 0
   !-----------------------------------------------------------------------------
   ! This routine calculates the Coulomb exchange potential, in the Slater
   ! approximation, from the POINT proton and neutron densities. When the
-  ! charge densities are folded with Gaussian form factors, the exchange is
-  ! not folded but dressed with the density-dependent renormalisation built
-  ! from the form factors: the proton and neutron blocks
-  ! receive
+  ! charge densities are folded with form factors, the exchange is not folded 
+  ! but dressed with the density-dependent renormalisation built from the form factors: 
+  ! the proton and neutron blocks receive
   !     U_s = -(3/pi)^(1/3) e2 rho_s^(1/3) mu_s(rho_s) .
+  !
   ! A point species carries no charge form factor beyond the mu = 1 limit
   ! for protons, and NO exchange at all for neutrons (G_En = 0).
   !
@@ -791,7 +790,7 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     !---------------------------------------------------------------------------
     ! Calculate the (exchange) electrostatic energy of the system in the Slater
     ! approximation. With folded charge densities (Gaussian form factors) the
-    ! exchange energy density is the dressed one (org item 038):
+    ! exchange energy density is dressed:
     !     E_x = Sum_s Int zeta_s(rho_s) e_Slater(rho_s) d^3r ,
     ! evaluated on the POINT densities; zeta = 1 recovers the Slater value.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
