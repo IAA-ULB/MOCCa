@@ -68,7 +68,10 @@ module timing
   integer :: T_fam, T_ZPE
   integer :: T_den_perturbed, T_den_perturbed_sym, T_den_perturbed_asym
   integer :: T_den_perturbed_pp, T_spme_perturbed_pp
+  integer :: T_lock_ladder, T_sph_pairs, T_mom_apply, T_ev_book
   integer :: T_spme_perturbed, T_spme_perturbed_sym, T_spme_perturbed_asym
+  integer :: T_spectrum_solve, T_lobpcg_ortho, T_lobpcg_proj, T_lobpcg_precon
+  integer :: T_spectrum_count, T_spectrum_ritz
 #if(USE_MPI > 0)
   integer :: T_transfer_psi_1to2,T_transfer_psi_2to1, T_allreduce
 #endif
@@ -594,7 +597,7 @@ contains
       call add_timer('Charge density folding', T_chargedensity)
       call add_timer('Collective MOIs', T_collective_moi)
       call add_timer('Microscopic pairing', T_microscopic_pairing)
-      call add_timer('Subspace rotation          ', T_Hortho)
+      call add_timer('Gradient orthogonalisation', T_Hortho)
       call add_timer('Construction HF transfo', T_HFDiag)
       call add_timer('Basis transformation', T_Basistransfo)
       call add_timer('Subspace rotation', T_subspace_rotation)
@@ -603,6 +606,16 @@ contains
       call add_timer('Calculation of h in subspace', T_calc_sph)
       call add_timer('Matrix elements of h', T_calc_sph_me)
       call add_timer('Update of h in subspace', T_update_sph)
+      call add_timer('Locking ladder', T_lock_ladder)
+      call add_timer('sphamil pairs', T_sph_pairs)
+      call add_timer('Momentum application', T_mom_apply)
+      call add_timer('Evolution bookkeeping', T_ev_book)
+      call add_timer('Spectrum LOBPCG solve', T_spectrum_solve)
+      call add_timer('LOBPCG orthonormalization', T_lobpcg_ortho)
+      call add_timer('LOBPCG projected eigensolve', T_lobpcg_proj)
+      call add_timer('LOBPCG preconditioner', T_lobpcg_precon)
+      call add_timer('Chebyshev spectrum count', T_spectrum_count)
+      call add_timer('Spectrum Rayleigh-Ritz', T_spectrum_ritz)
 #if( USE_MPI > 0)
       call add_timer('Layout transfer: 1D -> 2D', T_transfer_psi_1to2)
       call add_timer('Layout transfer: 2D -> 1D', T_transfer_psi_2to1)
