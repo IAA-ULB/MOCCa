@@ -4,6 +4,14 @@
 ! E. Chabanat et al. Nucl. Phys. A 635, 231 (1998).
 ! E. Chabanat et al. Nucl. Phys. A 643, 441 (1998).
 !-------------------------------------------------------------------------------
+! TEST FIXTURE, not a physics parameterization: SLy4 with the dressed
+! Slater exchange active (CoulTreatment = 1) on folded, finite-size
+! charge densities. Sole vehicle of the dressed-exchange smoke test
+! testing/integration/coulomb_exchange_dressed.sh, which checks that the
+! exchange stays finite and that E_fu - E_sp is consistent. Lives in
+! testing/parameterizations/ so it does not mix with the physics
+! parameterizations of parameterizations/.
+!-------------------------------------------------------------------------------
 &skf 
 name     = "SLy4exch" 
 func_file= 'NLO.func'
