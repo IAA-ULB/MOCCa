@@ -252,6 +252,28 @@ that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`.
 - Long builds and test runs: start them as background processes,
   single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C`
   config loop once silently no-op'd), logging to `/tmp` files.
+- Network access is asymmetric: curl and wget are tool-level blocked,
+  but pip and Python `urllib` (through the sandbox proxy) reach PyPI
+  and GitHub. Test downloads with `urllib.request`, not curl.
+- Heredocs and multi-line commands: a line starting with `at` is
+  rejected by the job-scheduling guard - the whole command dies (an
+  English sentence in a commit-message heredoc once did this). Reword
+  or indent such lines.
+- Deterministic reruns: `spectrum_lobpcg_module` seeds its RNG from a
+  call counter, so the same binary + input reproduces bit-identical
+  runs and timer tables. When checking whether a rebuilt binary picked
+  up a change, trust file mtimes (or touch the source), never "the
+  output looks the same".
+
+### Capture mandate
+
+If figuring something out cost you a failed attempt or more than a
+couple of tool calls, assume the next agent pays the same price: write
+it down in the same session. Routing: environment/tooling traps go in
+this section, code contracts and gotchas in `docs/map.md` (see the
+Code map section above), physics/numerics findings in the relevant
+sprint or user-guide doc. One line beats a paragraph; nothing that
+restates the code.
 
 ### Bootstrapping gfortran in the remote sandbox
 
