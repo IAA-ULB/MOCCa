@@ -439,8 +439,9 @@ contains
         exit
       end if
       err_prev = err
-      if (n == n_laguerre_max) error stop "dipole_gauss_terms: expansion did not converge"
     end do
+    ! Normal loop termination: no converged expansion up to n_laguerre_max.
+    if (n > n_laguerre_max) error stop "dipole_gauss_terms: expansion did not converge"
     expansion%normalized = .true.
   end function dipole_gauss_terms
 
@@ -514,8 +515,9 @@ contains
       end if
       err_prev = err
       best = expansion%term
-      if (n == n_laguerre_max) error stop "galster_gauss_terms: expansion did not converge"
     end do
+    ! Normal loop termination: no converged expansion up to n_laguerre_max.
+    if (n > n_laguerre_max) error stop "galster_gauss_terms: expansion did not converge"
     expansion%normalized = .false.
   end function galster_gauss_terms
 

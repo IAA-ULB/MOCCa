@@ -569,7 +569,8 @@ $BCASTPARAMS
     !---------------------------------------------------------------------------
     ! Reset all values that can be read from a .param file to defaults.
     !---------------------------------------------------------------------------
-    ! Reset physical constants 
+    use coulomb_exchange_dressing, only: reset_exchange_dressing
+    ! Reset physical constants
     hbm            = 20.73551910_dp 
     nucleonmass(1) = 939.565379_dp 
     nucleonmass(2) = 938.272046_dp 
@@ -589,6 +590,7 @@ $BCASTPARAMS
     nucleon_ff_id = FF_GAUSSIAN
     if (allocated(ff_proton%term))  deallocate(ff_proton%term)
     if (allocated(ff_neutron%term)) deallocate(ff_neutron%term)
+    call reset_exchange_dressing()
     ! Numerical safeguard
     eps        = 1d-20
     ! Rotational and vibrational corrections

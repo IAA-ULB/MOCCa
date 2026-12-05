@@ -63,7 +63,7 @@ module coulomb_exchange_dressing
   implicit none
 
   private
-  public :: build_exchange_dressing
+  public :: build_exchange_dressing, reset_exchange_dressing
   public :: exchange_dressing_active, species_has_expansion
   public :: zeta_exchange, slater_potential_factor, slater_response_factor
   public :: lens_alpha, lens_factor
@@ -114,6 +114,20 @@ contains
     dressing_active = (allocated(p_weight) .or. allocated(n_weight))
 
   end subroutine build_exchange_dressing
+
+  subroutine reset_exchange_dressing()
+    !---------------------------------------------------------------------------
+    ! Clears the dressing state: no tables, dressing inactive. Part of the
+    ! parameterization reset, so a re-read starts from a point nucleus.
+    !---------------------------------------------------------------------------
+
+    dressing_active = .false.
+    if (allocated(p_weight))     deallocate (p_weight)
+    if (allocated(p_r2_quarter)) deallocate (p_r2_quarter)
+    if (allocated(n_weight))     deallocate (n_weight)
+    if (allocated(n_r2_quarter)) deallocate (n_r2_quarter)
+
+  end subroutine reset_exchange_dressing
 
   pure function species_has_expansion(species) result(has)
     !---------------------------------------------------------------------------
