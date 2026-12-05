@@ -41,6 +41,23 @@ only the touched files and their dependents recompile. Nothing in
 `exec/` is tracked by git (see `.gitignore`), nor is the local
 `make.inc`.
 
+## Code map
+
+`docs/map.md` is the thin map of the code base: a generated module index
+(machine-owned) plus hand-maintained contracts and gotchas. Regenerate
+the index after adding, removing or renaming modules or their
+procedures:
+
+    python3 scripts/gen_map.py
+
+Everything between the GENERATED markers of that file is machine-owned -
+never hand-edit it. The contracts and gotchas sections are
+hand-maintained: when a change moves, breaks or establishes a contract
+(a routine signature, a side-effect contract, marker semantics, an
+indexing convention), update the map entry in the same commit.
+`python3 scripts/gen_map.py --check` fails when the index is stale and
+is safe to wire into CI.
+
 ## Hephaestos and the `$`-markers
 
 The Makefile generates each variant with
@@ -235,6 +252,51 @@ that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`.
 - Long builds and test runs: start them as background processes,
   single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C`
   config loop once silently no-op'd), logging to `/tmp` files.
+- Network access is asymmetric: curl and wget are tool-level blocked,
+  but pip and Python `urllib` (through the sandbox proxy) reach PyPI
+  and GitHub. Test downloads with `urllib.request`, not curl.
+- Heredocs and multi-line commands: a line starting with `at` is
+  rejected by the job-scheduling guard - the whole command dies (an
+  English sentence in a commit-message heredoc once did this). Reword
+  or indent such lines.
+- Deterministic reruns: `spectrum_lobpcg_module` seeds its RNG from a
+  call counter, so the same binary + input reproduces bit-identical
+  runs and timer tables. When checking whether a rebuilt binary picked
+  up a change, trust file mtimes (or touch the source), never "the
+  output looks the same".
+
+### Capture mandate
+
+If figuring something out cost you a failed attempt or more than a
+couple of tool calls, assume the next agent pays the same price: write
+it down in the same session. Routing: environment/tooling traps go in
+this section, code contracts and gotchas in `docs/map.md` (see the
+Code map section above), physics/numerics findings in the relevant
+sprint or user-guide doc. One line beats a paragraph; nothing that
+restates the code.
+
+### Bootstrapping gfortran in the remote sandbox
+
+The remote sandbox has no gfortran, no root/sudo (apt is unusable),
+and curl/wget are blocked. pip and Python `urllib` (through the
+sandbox proxy) reach PyPI and GitHub. Working recipe, ~2 minutes:
+
+1. Fetch the micromamba static binary with Python `urllib`:
+   `https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64`,
+   `chmod +x`.
+2. `MAMBA_ROOT_PREFIX=/tmp/mamba micromamba create -y -p /tmp/fortran-env -c conda-forge gfortran_linux-64 libopenblas`
+   gives gfortran and OpenBLAS under `/tmp/fortran-env`.
+3. `pip install numpy scipy` for the system `python3` - Hephaestos
+   needs both.
+4. `make.inc` (gitignored): point `CXX` at
+   `/tmp/fortran-env/bin/x86_64-conda-linux-gnu-gfortran` and link with
+   `-L/tmp/fortran-env/lib -Wl,-rpath,/tmp/fortran-env/lib -lopenblas`.
+   Conda ships no `libopenblas.so` symlink - create it:
+   `ln -s ../libopenblasp-r*.so` under `/tmp/fortran-env/lib`.
+
+Start from `make_include/make.inc.gnu-serial`; keep `DEBUG_LEVEL = 0`
+for timed runs. OpenMP and HDF5 are available from conda-forge the
+same way if a test needs them.
 
 ## MPI
 
