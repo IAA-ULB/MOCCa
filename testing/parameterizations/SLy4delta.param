@@ -3,8 +3,9 @@
 !
 ! Identical to SLy4, but with nucleon_form_factor = 'delta': the charge
 ! density is folded with a delta peak, which runs the full folding machinery
-! while reproducing the point-nucleon result exactly. Used by the
-! form_factor_delta integration test.
+! while reproducing the point-nucleon result exactly. Sole vehicle of the
+! form_factor_delta integration test. Lives in testing/parameterizations/
+! so it does not mix with the physics parameterizations.
 !-------------------------------------------------------------------------------
 &skf
 name     = "SLy4delta"
