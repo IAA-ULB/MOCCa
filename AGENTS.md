@@ -36,7 +36,7 @@ python3 Hephaestos.py <CONFIG> mf|fam <DENSUM> build/<CONFIG>/src_mf|src_fam <fi
 
 triggered automatically whenever any of these change: the matching `src_orig/*.f90` file, `configs/<CONFIG>.py`, any `src_heph/*.py` / `Hephaestos.py`, or the functional file referenced by the config.
 
-`src_orig/` code carries `$`-markers, e.g. `$TR` (230 uses), `$NTR` (610), `$PBROKEN` (155), `$OMP` (71), `$FAM` (43), `$REDUX/Y/Z`, `$N2*`/`$N3*`, `$TAUSCALAR`/`$TAUTENSOR`. They gate code per symmetry scenario and functional order: `$TR` regions only exist in time-reversal-conserving builds, `$NTR` only in TR-broken ones, `$FAM` only in the FAM executable, and so on.
+`src_orig/` code carries `$`-markers, e.g. `$TR`, `$NTR`, `$PBROKEN`, `$OMP`, `$FAM`, `$REDUX/Y/Z`, `$N2*`/`$N3*`, `$TAUSCALAR`/`$TAUTENSOR`. They gate code per symmetry scenario and functional order: `$TR` regions only exist in time-reversal-conserving builds, `$NTR` only in TR-broken ones, `$FAM` only in the FAM executable, and so on.
 
 Consequences when editing near markers:
 
@@ -69,7 +69,7 @@ cd testing/integration && bash golden_diff.sh minimal NLO   # run + golden compa
 ```
 
 - Integration tests (`testing/integration/*.sh`) follow the conventions of `testing/functions.sh`: an executable suffix argument; a transient `work/` directory destroyed at teardown; STDOUT logs written to `logs/<test>.<suffix>.out`. The `logs/` tree is gitignored except `*.reference.out`.
-- Unit tests: `testing/unit/fam_unit_tests.sh` runs the FAM module's standalone checks.
+- Unit tests: `testing/unit/fam_unit_tests.sh` runs the FAM module's standalone checks. The FAM sources also carry in-code validation tests: the `fam_testing` module (`src_orig/fam_testing.f90`), triggered by `unit_test = .true.` in the `&fam` namelist; the run stops after the tests. See `docs/user-guide/tests.md` for the full test inventory.
 - CI (`.github/workflows/CI.yml`) compiles gfortran and ifx builds in `ghcr.io/iaa-ulb/mocca-ci` containers and runs `minimal.sh`, the integration batch scripts (fission, cranking, blocking, fam_*, ...) and the unit suites above.
 
 ## Agent tooling gotchas
