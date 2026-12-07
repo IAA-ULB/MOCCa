@@ -124,6 +124,7 @@ module derivatives
  !==============================================================================
 
  use geninfo
+ use compilation, only: pi
  use timing
 
  implicit none

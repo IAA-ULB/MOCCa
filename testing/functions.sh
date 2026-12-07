@@ -13,6 +13,18 @@ export LC_NUMERIC=C
 # TODO: find some way to not hardcode this
 EXECDIR=../../exec/
 PARAMDIR=../../parameterizations/
+TESTPARAMDIR=../../testing/parameterizations/
+
+# Test-fixture parameterizations (test-only .param files) live in
+# testing/parameterizations/ and take precedence over the physics
+# parameterizations of parameterizations/.
+param_path () {
+  if [ -f "$TESTPARAMDIR$1.param" ]; then
+    echo "$TESTPARAMDIR$1.param"
+  else
+    echo "$PARAMDIR$1.param"
+  fi
+}
 
 setup_test_env () {
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -45,7 +57,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
-cp $PARAMDIR/"$param.param"  work/
+cp $(param_path "$param")    work/
 
 cd work
 }
@@ -87,7 +99,7 @@ fi
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
 cp $EXECDIR/$exefam          work/
-cp $PARAMDIR/"$param.param"  work/
+cp $(param_path "$param")    work/
 
 cd work
 }
@@ -120,7 +132,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
-cp $PARAMDIR/"$param.param"  work/
+cp $(param_path "$param")    work/
 cp $pot                      work/
 
 cd work
@@ -167,7 +179,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
-cp $PARAMDIR/"$param.param"  work/
+cp $(param_path "$param")    work/
 cp $pot                      work/
 
 cd work

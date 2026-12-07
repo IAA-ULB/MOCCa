@@ -44,8 +44,11 @@ module pairing_strengths
 ! Hephaestos keywords: [NONE at the moment]
 !
 !==============================================================================
- use geninfo
- use parameterization
+ use geninfo, only: mv, stp, meshgrid
+ use parameterization, only: hbm
+ use pairingcutoffs, only: pairingcut
+ use timing, only: start_timer, stop_timer, T_microscopic_pairing
+ use compilation, only: dp, pi
 
  implicit none
 

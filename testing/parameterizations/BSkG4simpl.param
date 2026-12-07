@@ -1,6 +1,13 @@
 &skf
 !-------------------------------------------------------------------------------
-! BSkG4 parameterization
+! TEST FIXTURE, not a physics parameterization: BSkG4 with the
+! collective corrections (rotational, vibrational, COM) switched off,
+! to isolate the lattice energy in testing/integration/lattice_energy.sh.
+! Use parameterizations/BSkG4.param for physics. Lives in
+! testing/parameterizations/ so it does not mix with the physics
+! parameterizations.
+!-------------------------------------------------------------------------------
+! Underlying BSkG4 parameterization:
 !
 ! Aspects of note
 !  * microscopic pairing prescription
