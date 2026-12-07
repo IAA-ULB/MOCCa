@@ -72,6 +72,8 @@ cd testing/integration && bash golden_diff.sh minimal NLO   # run + golden compa
 - Unit tests: `testing/unit/fam_unit_tests.sh` runs the FAM module's standalone checks. The FAM sources also carry in-code validation tests: the `fam_testing` module (`src_orig/fam_testing.f90`), triggered by `unit_test = .true.` in the `&fam` namelist; the run stops after the tests. See `docs/user-guide/tests.md` for the full test inventory.
 - CI (`.github/workflows/CI.yml`) compiles gfortran and ifx builds in `ghcr.io/iaa-ulb/mocca-ci` containers and runs `minimal.sh`, the integration batch scripts (fission, cranking, blocking, fam_*, ...) and the unit suites above.
 
+When adding a test, follow `docs/user-guide/test-writing.md` for the script conventions (precision statement, expected output, reference commit, authorship) — agents must meet those, not approximate them. Additionally, a new test must be added to the CI batch it belongs to or it will only ever run on your machine.
+
 ## Agent tooling gotchas
 
 - Editing tracked docs with string-replacement tools: old_strings containing the section sign or Fortran backslash sequences (`\nabla`) fail to match on a byte-encoding mismatch, not a bad anchor. Anchor the edit on a nearby line without those characters, or use `sed -i`; keep the same characters out of the sed pattern too by matching surrounding words.
