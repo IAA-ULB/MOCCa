@@ -751,13 +751,13 @@ subroutine write_header(iochannel)
       if(trim(to_upper(ofn(len_trim(ofn)-3:))).eq.'HDF5') then
 #if(USE_HDF5>0)
         call write_mocca_hdf5(ofn) !new hdf5 format
+        return
 #else
         call stp('HDF5 support was not enabled at compilation.')
 #endif
-      else
-        call write_mocca_wf(chan, ofn) ! old style in .wf file
       endif
     endif
+    call write_mocca_wf(chan, ofn) ! old style in .wf file
 
   end subroutine WriteWaveFunction
 #endif 
