@@ -39,9 +39,9 @@ module spectrum_count_module
   implicit none
 
   private
-  public :: chebyshev_count
+  public :: chebyshev_count, deterministic_start
 
-  integer, parameter    :: i64 = selected_int_kind(18)
+  integer, parameter, public :: i64 = selected_int_kind(18)
   integer(i64), private :: count_seed = 0
 
   abstract interface
@@ -186,5 +186,25 @@ contains
     enddo
 
   end subroutine next_probe_entries
+
+  !-----------------------------------------------------------------------------
+  ! Reproducible start vector from the xorshift64 stream, seeded from the
+  ! caller's base. Machine-independent by construction - unlike
+  ! random_number/random_seed, whose generator and PUT semantics are
+  ! compiler-defined. Callers keep their own seed namespaces.
+  !-----------------------------------------------------------------------------
+  subroutine deterministic_start(base, mv, v)
+    integer(i64), intent(in) :: base
+    integer, intent(in)      :: mv
+    real(dp), intent(out)    :: v(mv,4)
+
+    integer(i64) :: stream(mv*4)
+
+    count_seed = base
+    call next_probe_entries(mv, stream)
+    v = reshape(stream, (/mv,4/))
+    v = v / sqrt(sum(v*v))
+
+  end subroutine deterministic_start
 
 end module spectrum_count_module
