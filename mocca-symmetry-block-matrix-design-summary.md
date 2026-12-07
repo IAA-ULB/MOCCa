@@ -855,6 +855,14 @@ matmuls: migrating them needs a dense-to-block_matrix packer whose init
 inputs (tau, TR_composite) are producer knowledge the D-8
 scenario-blind consumer cannot supply - deferred to the qp/Bogoliubov
 phase together with the pair-mixing constructor.
+DIRECTION (2026-12-07, user): the dense-rotation intermediates are
+temporary. The end state is native producers - Canonical (HFB.f90) and
+the sphamil diagonalisation fill a sym_rotation by set_sector per
+MOCCa block during the diagonalisation itself, so sector-diagonality
+holds by construction and the dense cantransfo/HFtransfo arrays (and
+with them init_pair's post-hoc extraction) disappear. The dense
+currency at the CONSUMER side is not temporary: design 6 keeps
+contractions and elementwise reads at the call sites.
 
 ## 7. Performance notes
 
