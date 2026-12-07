@@ -38,7 +38,8 @@ module momentsofinertia
   use pairing
   use BCS
   use parameterization
-  use angular_momentum, only: Jmu_spme, AX_X, AX_Y, AX_Z
+  use block_matrix_module, only: block_matrix, sym_rotation
+  use angular_momentum, only: Jmu_spme_matrix, AX_X, AX_Y, AX_Z
 
   implicit none
 
@@ -738,6 +739,10 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     real(KIND=dp) :: jx_can_cut(nwt,nwt), jy_can_cut(nwt,nwt), jz_can_cut(nwt,nwt)
     ! Same, but Jx^2, Jy^2 and Jz^2 and only the diagonal elements
     real(KIND=dp) :: jx2_can(nwt), jy2_can(nwt), jz2_can(nwt)
+    ! The generators' block matrices and the per-pair rotation object
+    !  of the canonical-basis transforms (design 6a consumer migration)
+    type(block_matrix) :: Jm_x, Jm_y, Jm_z
+    type(sym_rotation) :: Rpair
     !---------------------------------------------------------------------------
     real(KIND=dp) :: J20(nwt,nwt, 3), J11(nwt,nwt,3) , cut_cr
     logical       ::  blocked
@@ -756,7 +761,7 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     !---------------------------------------------------------------------------
     ! First, the pair matrix elements jx/jy/jz in the HF basis, served by
     !  the angular-momentum generators (design 14.4 row 3): the
-    !  scenario-blind Jmu_spme hands every rank the honest operators
+    !  scenario-blind Jmu_spme_matrix hands every rank the honest operators
     !  while T is broken and the TR-folded composites
     !              jx_ij = Re < i | j_x T | j >
     !              jy_ij = Im < i | j_y T | j >
@@ -766,10 +771,21 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     !  with the generators wrapping the same per-pair kernel arithmetic.
     !  Serial semantics follow the generators (design 12): valid exactly
     !  in the single-node model of this sprint.
+    !  The canonical-basis transforms run through sym_rotation (design
+    !  6a): per signature pair, the per-sector diagonal blocks of
+    !  cantransfo enter the rotation - the pair shape kept deliberately,
+    !  the Bogoliubov machinery of the qp space will need two-blocks-at-
+    !  a-time transformations of the same pairs. The identity blocks
+    !  outside the pair make rotate exact elsewhere.
     !---------------------------------------------------------------------------
-    jx = Jmu_spme(AX_X)
-    jy = Jmu_spme(AX_Y)
-    jz = Jmu_spme(AX_Z)
+    call Jmu_spme_matrix(AX_X, Jm_x)
+    call Jmu_spme_matrix(AX_Y, Jm_y)
+    call Jmu_spme_matrix(AX_Z, Jm_z)
+    ! The pristine storage-basis dense expansions: the cutoff path below
+    !  transforms these into the HF basis and back.
+    jx = Jm_x%dense()
+    jy = Jm_y%dense()
+    jz = Jm_z%dense()
 
     !----------------------------------------------------------------------
     ! The calculation of the diagonal matrix elements <J^2> is much easier
@@ -816,29 +832,33 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
       T = N + N2
       it = 1 ; if(B.gt.4) it=2
       !-------------------------------------------------------------------------
-      ! First calculate matrix elements of Jx,Jy,Jz in the canonical basis
-      jx_can(si+1:si+T, si+1:si+T) = &
-      &  matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jx(si+1:si+T, si+1:si+T))
-      jy_can(si+1:si+T, si+1:si+T) = &
-      &  matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jy(si+1:si+T, si+1:si+T))
-      jz_can(si+1:si+T, si+1:si+T) = &
-      & matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jz(si+1:si+T, si+1:si+T))
+      ! The canonical-basis transform of the first legs, through
+      !  sym_rotation (design 6a): per signature pair the per-sector
+      !  diagonal blocks of cantransfo enter the rotation - the pair
+      !  shape kept deliberately, the Bogoliubov machinery of the qp
+      !  space will need two-blocks-at-a-time transformations of the
+      !  same pairs - and the generators' block matrices rotate in
+      !  place; the identity blocks outside the pair make every rotate
+      !  call exact elsewhere.
+      !-------------------------------------------------------------------------
+      call Rpair%init_pair(HFBlocks_global, B - 1, cantransfo)
+      call Jm_x%rotate(Rpair)
+      call Jm_y%rotate(Rpair)
+      call Jm_z%rotate(Rpair)
+      si = si + N + N2
+    enddo
+    ! The rotated operators' partner-reconstructed expansions: the
+    !  canonical-basis matrix elements the J2 contraction consumes.
+    jx_can = Jm_x%dense()
+    jy_can = Jm_y%dense()
+    jz_can = Jm_z%dense()
 
-      jx_can(si+1:si+T, si+1:si+T) = &
-      & matmul(jx_can(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
-      jy_can(si+1:si+T, si+1:si+T) = &
-      & matmul(jy_can(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
-      jz_can(si+1:si+T, si+1:si+T) = &
-      & matmul(jz_can(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
+    si = 0
+    do B = 1,8,2
+      N = HFBlocks_global(B)   ; if(N.eq.0) cycle   !<--- this is a loop over
+      N2= HFBlocks_global(B+1)                      !     global indices
+      T = N + N2
+      it = 1 ; if(B.gt.4) it=2
       !-------------------------------------------------------------------------
       ! ... and then proceed to calculate the matrix elements with cutoff
       if(rotcorr_cut) then

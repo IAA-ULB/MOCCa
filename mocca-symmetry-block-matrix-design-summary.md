@@ -835,6 +835,27 @@ ever made a block_matrix over a qp bookkeeping), the canonical-basis
 operator chains of the momentsofinertia / Ksum families, and the
 whole-matrix `transform_mat` call sites once their callers migrate.
 
+AMENDED 2026-12-07 (first consumer migration, commits 69061b3d..): the
+`sym_rotation` type gains the PAIR constructor `init_pair(HFBlocks, s, C,
+[tol])`: the identity rotation with the Kramers pair (s, IEOR(s,1))
+extracted from the full n x n array C, the pair's coupling sub-block
+checked vanishing (a mixed pair refused; the pair-restricted subset of
+init_from_dense's checks - sectors outside the pair are not looked at).
+The per-pair shape is DELIBERATE, user-directed: the Bogoliubov
+transformations of the qp space mix a Kramers pair and will need the
+generalized, pair-mixing successor of this constructor - the
+sector-diagonal pair entry is its seed, and the consumer code keeps the
+pair structure so that successor lands locally. First consumer:
+`calcJ2andBelyaev_HFB`'s first cantransfo legs (jx/jy/jz -> the
+canonical-basis j*_can) rotate the Jmu_spme_matrix objects per pair and
+serve the J2 contraction from the rotated dense expansions; validated
+bit-identical against the pre-migration binary on the landing toolchain.
+The cutoff round trip (HFtransfo) and the jx_can_cut legs stay dense
+matmuls: migrating them needs a dense-to-block_matrix packer whose init
+inputs (tau, TR_composite) are producer knowledge the D-8
+scenario-blind consumer cannot supply - deferred to the qp/Bogoliubov
+phase together with the pair-mixing constructor.
+
 ## 7. Performance notes
 
 - Link against an optimized real BLAS (OpenBLAS/MKL); the kernel calls

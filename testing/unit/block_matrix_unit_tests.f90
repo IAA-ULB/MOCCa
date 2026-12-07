@@ -105,6 +105,7 @@ program block_matrix_unit_tests
   call test_rotation()
   call test_full_trace()
   call test_antilinear()
+  call test_init_pair()
 
   print '(''block_matrix unit tests: '', i0, '' checks, '', i0, '' failures'')', &
   &     ntest, nfail
@@ -1227,5 +1228,100 @@ contains
       enddo
     enddo
   end subroutine test_antilinear
+
+  !----------------------------------------------------------------------------
+  subroutine test_init_pair()
+    !---------------------------------------------------------------------------
+    ! The two-blocks-at-a-time rotation constructor (design 6a, the
+    !  calcJ2andBelyaev_HFB consumer migration): init_pair(hf, s, C)
+    !  builds the identity rotation with the pair (s, IEOR(s,1)) taken
+    !  from the dense C. Judgments:
+    !  *) the pair's blocks are C's diagonal sub-blocks (a plane rotation
+    !     embedded in the sector-0 block is reproduced exactly);
+    !  *) the pair's coupling sub-blocks of a sector-diagonal C pass;
+    !  *) sectors outside the pair stay the identity;
+    !  *) a one-sided pair (partner sector empty) takes the single block.
+    !  The refusal of a C that MIXES the pair is driven by the companion
+    !  refusal program (scenario 13).
+    !---------------------------------------------------------------------------
+    type(sym_rotation) :: R, Rref
+    real(8), allocatable :: C(:, :), U8(:, :)
+    integer :: hf(8), i, j
+    real(8) :: c_, s_
+
+    ! Pattern 7: sectors 0 and 1 populated (the Kramers pair), plus 4, 5.
+    hf = patterns(7, :)
+
+    ! A plane rotation embedded in sector 0's 8x8 block.
+    c_ = 0.6d0 ; s_ = 0.8d0   ! exact on the grid of 1/2 multiples? no -
+                              ! orthonormal to 1e-16, tolerance 1e-12
+    allocate(U8(8, 8)) ; U8 = 0.0d0
+    do i = 1, 8
+      U8(i, i) = 1.0d0
+    enddo
+    U8(1, 1) = c_ ; U8(1, 2) = s_
+    U8(2, 1) = -s_ ; U8(2, 2) = c_
+
+    ! C: identity outside sector 0, U8 in it - sector-diagonal.
+    allocate(C(sum(hf), sum(hf)))
+    C = 0.0d0
+    do i = 1, sum(hf)
+      C(i, i) = 1.0d0
+    enddo
+    C(1:8, 1:8) = U8
+
+    call R%init_pair(hf, 0, C)
+    do i = 1, 8
+      do j = 1, 8
+        call check(abs(R%U(0)%U(i, j) - U8(i, j)) .le. 1.0d-13,               &
+        &          'init_pair: the pair block is C''s diagonal sub-block')
+      enddo
+    enddo
+    call check(maxval(abs(R%U(1)%U - identity_of(6))) .le. 1.0d-14,           &
+    &          'init_pair: the empty partner sector stays the identity')
+    call check(maxval(abs(R%U(4)%U - identity_of(5))) .le. 1.0d-14,           &
+    &          'init_pair: sectors outside the pair stay the identity')
+
+    ! One-sided pair: pattern 1 has sector 0 (12 states) populated,
+    !  sector 1 empty; the plane rotation is embedded in a 12x12 block.
+    deallocate(C)
+    allocate(C(sum(patterns(1, :)), sum(patterns(1, :))))
+    C = 0.0d0
+    do i = 1, sum(patterns(1, :))
+      C(i, i) = 1.0d0
+    enddo
+    C(1, 1) = c_ ; C(1, 2) = s_
+    C(2, 1) = -s_ ; C(2, 2) = c_
+    call R%init_pair(patterns(1, :), 0, C)
+    call check(maxval(abs(R%U(0)%U - C(1:12, 1:12))) .le. 1.0d-13,            &
+    &          'init_pair: one-sided pair takes the populated block')
+    call check(.not. allocated(R%U(1)%U),                                     &
+    &          'init_pair: the empty partner stays unallocated')
+
+    ! Consistency: the pair constructor reproduces init_from_dense's
+    !  object for a fully sector-diagonal C.
+    deallocate(C)
+    allocate(C(sum(patterns(7, :)), sum(patterns(7, :))))
+    C = 0.0d0
+    do i = 1, sum(patterns(7, :))
+      C(i, i) = 1.0d0
+    enddo
+    C(1:8, 1:8) = U8
+    call Rref%init_from_dense(patterns(7, :), C)
+    call R%init_pair(patterns(7, :), 0, C)
+    call check(maxval(abs(R%U(0)%U - Rref%U(0)%U)) .le. 1.0d-14,              &
+    &          'init_pair: agrees with init_from_dense on the pair')
+  end subroutine test_init_pair
+
+  !----------------------------------------------------------------------------
+  pure function identity_of(k) result(eye)
+    integer, intent(in) :: k
+    real(8) :: eye(k, k)
+    integer :: i
+    eye = 0.0d0
+    do i = 1, k
+      eye(i, i) = 1.0d0
+    enddo
+  end function identity_of
 
 end program block_matrix_unit_tests

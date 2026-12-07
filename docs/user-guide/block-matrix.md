@@ -100,7 +100,7 @@ linear map, and no rotation consumer exists.
 
 | Procedure | Meaning |
 |-----------|---------|
-| `init(HFBlocks, symmetry, herm, sty [, goodqn])` | Build the block list; zero-fill. Takes the **global** count array. Idempotent. |
+| `init(HFBlocks, symmetry, herm, sty, tau [, TR_composite][, goodqn][, lin])` | Build the block list; zero-fill. Takes the **global** count array. Idempotent. |
 | `fill_blocks(fill, params)` | Populate all stored blocks through a `block_filler` callback, once per block, overwriting the whole array handed out as `intent(out)`. |
 | `sector_of(i)` | Global index to sector word; -1 out of range. |
 | `dense()` | Partner-reconstructing dense $n\times n$ expansion (freshly allocated) — the shape behind `Qlm_spme_fm`. |
@@ -124,6 +124,19 @@ break the $ST_y$-invariance of the stored basis, and a rotation that
 mixes sector partners would destroy the good quantum numbers the whole
 type rests on. Both are refused loudly by the structure guards.
 
+Constructors: `init(HFBlocks)` is the identity; `init_from_dense`
+extracts every sector's block from a full $n\times n$ array and refuses
+any sector mixing; `set_sector` hands one block directly. The
+**pair constructor** `init_pair(HFBlocks, s, C)` is the
+two-blocks-at-a-time entry used by the consumer migration of
+`calcJ2andBelyaev_HFB`: it takes the Kramers pair
+$(s, \mathrm{IEOR}(s,1))$ from the dense `C`, checks that the pair's
+coupling sub-block vanishes (a mixed pair is refused — design §6a), and
+leaves every other sector at the identity, so a per-pair `rotate` is
+exact elsewhere. The pair shape is deliberate: the Bogoliubov
+transformations of the qp space mix a Kramers pair and will need the
+generalized (pair-mixing) successor of this constructor.
+
 ## The generator modules
 
 The three production generators all follow the same pattern: resolve the
@@ -136,8 +149,8 @@ consumer migration.
 | Module | Objects |
 |--------|---------|
 | `moments.f90` — `Qlm_spme_matrix` | Electric multipoles $r^l \mathrm{Re}/\mathrm{Im}\, Y_{lm}$; word $\mathrm{mod}(m,2) + 2\,\mathrm{mod}(l,2)$; `Qlm_spme_fm` returns the dense form |
-| `angular_momentum.f90` — `Jmu_spme_matrix`, `Jt_spme_matrix` | Honest $J_x, J_y, J_z$ (words 1/1/0) and the folded $J_{x,y}T$ pair (word 0) |
-| `linear_momentum.f90` — `Nabla_spme_matrix`, `NablaT_spme_matrix`, `Nabla_half_fm` | Honest $\nabla_\mu$ (words 3/3/2, all anti-Hermitian) and the folded pair; `Nabla_half_fm` is the dense form used by the centre-of-mass correction |
+| `angular_momentum.f90` — `Jmu_spme_matrix`, `get_J_block` | Honest $J_x, J_y, J_z$ (words 1/1/0); the folded $J_{x,y}T$ pair (word 0) is served through the `get_J_block` accessor, and `Jmu_spme` is the scenario-blind dense consumer request |
+| `linear_momentum.f90` — `Nabla_spme_matrix`, `get_nabla_block`, `Nabla_half_fm` | Honest $\nabla_\mu$ (words 3/3/2, all anti-Hermitian) and the folded pair behind the accessor; `Nabla_half_fm` is the dense form used by the centre-of-mass correction |
 
 For the gradient family, `get_nabla_block` implements the *implicit
 complete matrix* contract: any block of the doubled basis (stored states

@@ -50,6 +50,7 @@ program block_matrix_refusal_tests
   !  11: init refuses ANTILINEAR without TR_composite = .true.
   !  12: rotate refuses an ANTILINEAR TR composite (bilinear form,
   !      no U^T A U consumer; D-1 resolution by implementation)
+  !  13: init_pair refuses a C that mixes the Kramers pair
   !==============================================================================
   use block_matrix_module
 
@@ -159,8 +160,17 @@ program block_matrix_refusal_tests
     call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, TR_composite=.true.,    &
     &           lin=ANTILINEAR)
     call M%rotate(R)
+  case (13)
+    print *, 'expect refusal: init_pair with a C mixing the Kramers pair'
+    allocate(C(7, 7))
+    C = 0.0d0
+    do i = 1, 7
+      C(i, i) = 1.0d0
+    enddo
+    C(1, 5) = 0.5d0   ! sector 0 rows couple into sector 1 columns
+    call R%init_pair(pp, 0, C)
   case default
-    print *, 'usage: block_matrix_refusal_tests <scenario 1..12>'
+    print *, 'usage: block_matrix_refusal_tests <scenario 1..13>'
     stop 2
   end select
 

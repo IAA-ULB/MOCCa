@@ -223,6 +223,7 @@ module block_matrix_module
     type(sector_rotation) :: U(0:7)   ! populated sectors only
   contains
     procedure :: init            => init_sym_rotation
+    procedure :: init_pair       => init_pair_sym_rotation
     procedure :: init_from_dense => init_from_dense_sym_rotation
     procedure :: set_sector      => set_sector_sym_rotation
   end type sym_rotation
@@ -836,6 +837,92 @@ contains
       enddo
     enddo
   end subroutine init_sym_rotation
+  !----------------------------------------------------------------------------
+  subroutine init_pair_sym_rotation(this, HFBlocks, s, C, tol)
+    !---------------------------------------------------------------------------
+    ! Two-blocks-at-a-time construction: the IDENTITY rotation of the basis
+    !  described by HFBlocks, with the rotation blocks of the Kramers pair
+    !  (s, IEOR(s,1)) taken from the FULL n x n array C (basis_transform
+    !  convention, as init_from_dense). The pair's coupling sub-block must
+    !  vanish within the tolerance: a pair is rotated sector-diagonally or
+    !  refused. A generalized transform that MIXES the pair (the
+    !  Bogoliubov machinery of the qp space) is a different, future entry
+    !  point - this constructor is the sector-diagonal shape it will
+    !  replace, kept per-pair on purpose. Checks are the pair-restricted
+    !  subset of init_from_dense's; sectors outside the pair stay identity
+    !  and are NOT checked against C.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   HFBlocks : the GLOBAL count array (see init_sym_rotation)
+    !   s        : the pair's first sector, 0..7 with bit 0 clear
+    !   C        : the full n x n rotation array
+    !   tol      : optional tolerance, default 1e-12 (as init_from_dense)
+    !---------------------------------------------------------------------------
+    class(sym_rotation), intent(inout) :: this
+    integer, intent(in) :: HFBlocks(8)
+    integer, intent(in) :: s
+    real(8), intent(in) :: C(:, :)
+    real(8), intent(in), optional :: tol
+
+    integer :: sp, k1, k2, i1, i2, j1, j2
+    real(8) :: tol_, dev
+
+    call this%init(HFBlocks)
+
+    if (s < 0 .or. s > 7 .or. btest(s, 0)) then
+      print *, 'init_pair: s must be a pair''s first sector (bit 0 clear),',  &
+      &        ' got', s
+      stop 1
+    endif
+    if (size(C, 1) .ne. this%n .or. size(C, 2) .ne. this%n) then
+      print *, 'init_pair: C must be the full n x n rotation, got',          &
+      &         size(C, 1), 'x', size(C, 2), ' for n =', this%n
+      stop 1
+    endif
+
+    tol_ = 1.0d-12
+    if (present(tol)) tol_ = tol
+    if (tol_ .le. 0.0d0) then
+      print *, 'init_pair: tolerance must be positive, got', tol_
+      stop 1
+    endif
+
+    sp = ieor(s, 1)
+    k1 = this%st(s + 1) - this%st(s)
+    k2 = this%st(sp + 1) - this%st(sp)
+    i1 = this%st(s)  ; i2 = i1 + k1 - 1
+    j1 = this%st(sp) ; j2 = j1 + k2 - 1
+
+    if (k1 .gt. 0) then
+      this%U(s)%U = C(i1:i2, i1:i2)
+      dev = deviation_orthonormal(this%U(s)%U)
+      if (dev .gt. tol_) then
+        print *, 'init_pair: the block of sector', s, 'is not orthonormal:', &
+        &        ' max |U^T U - I| =', dev
+        stop 1
+      endif
+    endif
+    if (k2 .gt. 0) then
+      this%U(sp)%U = C(j1:j2, j1:j2)
+      dev = deviation_orthonormal(this%U(sp)%U)
+      if (dev .gt. tol_) then
+        print *, 'init_pair: the block of sector', sp, 'is not',             &
+        &        ' orthonormal: max |U^T U - I| =', dev
+        stop 1
+      endif
+    endif
+
+    if (k1 .gt. 0 .and. k2 .gt. 0) then
+      dev = maxval(abs(C(i1:i2, j1:j2)))
+      dev = max(dev, maxval(abs(C(j1:j2, i1:i2))))
+      if (dev .gt. tol_) then
+        print *, 'init_pair: the Kramers pair', s, '/', sp, 'is MIXED by',   &
+        &        ' C: coupling block has max abs', dev, '- a mixed pair is', &
+        &        ' not a sector-diagonal rotation (design 6a)'
+        stop 1
+      endif
+    endif
+  end subroutine init_pair_sym_rotation
   !----------------------------------------------------------------------------
   subroutine init_from_dense_sym_rotation(this, HFBlocks, C, tol)
     !---------------------------------------------------------------------------
