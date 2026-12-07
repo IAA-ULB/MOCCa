@@ -46,6 +46,10 @@ program block_matrix_refusal_tests
   !   7: set_sector refuses to act on an uninitialised rotation
   !   8: rotate refuses a rotation built from different HFBlocks
   !   9: full_trace refuses the TR-folded composite (D-7, 2026-11-20)
+  !  10: init refuses an unrecognised lin value
+  !  11: init refuses ANTILINEAR without TR_composite = .true.
+  !  12: rotate refuses an ANTILINEAR TR composite (bilinear form,
+  !      no U^T A U consumer; D-1 resolution by implementation)
   !==============================================================================
   use block_matrix_module
 
@@ -143,8 +147,20 @@ program block_matrix_refusal_tests
     print *, 'expect refusal: full_trace on the TR-folded composite'
     call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, TR_composite=.true.)
     tr = M%full_trace()
+  case (10)
+    print *, 'expect refusal: init with an unrecognised lin value'
+    call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, lin=7)
+  case (11)
+    print *, 'expect refusal: init ANTILINEAR without TR_composite'
+    call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, lin=ANTILINEAR)
+  case (12)
+    print *, 'expect refusal: rotate on an ANTILINEAR TR composite'
+    call R%init(hf)
+    call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, TR_composite=.true.,    &
+    &           lin=ANTILINEAR)
+    call M%rotate(R)
   case default
-    print *, 'usage: block_matrix_refusal_tests <scenario 1..9>'
+    print *, 'usage: block_matrix_refusal_tests <scenario 1..12>'
     stop 2
   end select
 

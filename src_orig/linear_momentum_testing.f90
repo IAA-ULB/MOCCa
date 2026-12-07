@@ -98,7 +98,7 @@ module linear_momentum_testing
   use wavefunctions,     only: HFBlocks_global
   use densities,         only: CompNablaMelements
   use block_matrix_module, only: block_matrix
-  use block_matrix_module, only: HERMITIAN, ANTIHERMITIAN
+  use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
   use block_matrix_module, only: KIND_SYMMETRIC
   use linear_momentum,   only: AX_X, AX_Y, AX_Z
@@ -791,30 +791,28 @@ contains
     ! Construct the folded twin through the PUBLIC block machinery
     !  (init + fill_blocks + the arm's own fold arithmetic): the retired
     !  eager entry point's object reconstruction. Class labels: the
-    !  folded table of design 15.2 (amended) - both twins word 2;
-    !  folded x HERMITIAN x STY_EVEN, folded y ANTIHERMITIAN x STY_ODD,
-    !  kinds symmetric as the mirror oracle measures; the composite
-    !  inherits the family tau.
+    !  folded table of design 15.2 (amended) - both twins word 2,
+    !  ANTILINEAR TR composites; herm is the antilinear adjoint class,
+    !  HERMITIAN for both by the fermionic-T theorem (T**2 = -1), so
+    !  kind = herm, symmetric as the mirror oracle measures. sty is
+    !  carried over from the honest operator and routes the stored
+    !  half; the composite inherits the family tau.
     !------------------------------------------------------------------------------
     integer, intent(in)   :: mu
     type(block_matrix), intent(out) :: M
 
     type(lin_twin_params) :: params
-    integer :: herm_class, sty_class
+    integer :: sty_class
 
     if (mu .eq. AX_Z) then
       print *, 'build_local_twin: no folded twin exists for the z component.'
       call stp('Use the honest object for AX_Z.')
     endif
 
-    herm_class = HERMITIAN
     sty_class = STY_EVEN
-    if (mu .eq. AX_Y) then
-      herm_class = ANTIHERMITIAN
-      sty_class = STY_ODD
-    endif
-    call M%init(HFBlocks_global, 2, herm_class, sty_class, TAU_NABLAFAM,       &
-    &           TR_composite=.true., goodqn=goodqn)
+    if (mu .eq. AX_Y) sty_class = STY_ODD
+    call M%init(HFBlocks_global, 2, HERMITIAN, sty_class, TAU_NABLAFAM,        &
+    &           TR_composite=.true., goodqn=goodqn, lin=ANTILINEAR)
     if (M%nblocks .eq. 0) return
 
     params%st = M%st

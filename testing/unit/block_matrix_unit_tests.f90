@@ -43,10 +43,10 @@ program block_matrix_unit_tests
   ! The tests are self-contained: no other MOCCa module is used. Compile
   !  together with src_orig/block_matrix_module.f90 and run.
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! The suite consists of nine routines, one per paragraph above (test_
+  ! The suite consists of ten routines, one per paragraph above (test_
   ! construction, test_reinit, test_sector_of, test_fill_blocks,
   ! test_goodqn, test_sty, test_dense_expansion, test_rotation,
-  ! test_full_trace), plus the
+  ! test_full_trace, test_antilinear), plus the
   ! check helper that registers every individual condition and the probed
   ! callbacks the fill and rotation tests use. The judgments of each test
   ! are documented in its own banner.
@@ -104,6 +104,7 @@ program block_matrix_unit_tests
   call test_dense_expansion()
   call test_rotation()
   call test_full_trace()
+  call test_antilinear()
 
   print '(''block_matrix unit tests: '', i0, '' checks, '', i0, '' failures'')', &
   &     ntest, nfail
@@ -1178,5 +1179,53 @@ contains
     call check(abs(tr) .le. 1.0d-13,                                            &
     &          'full_trace: word-1 signature flip gives no diagonal blocks')
   end subroutine test_full_trace
+
+  !----------------------------------------------------------------------------
+  subroutine test_antilinear()
+    !---------------------------------------------------------------------------
+    ! The ANTILINEAR species (D-1 resolution by implementation): init
+    !  accepts lin = ANTILINEAR with TR_composite = .true. only, and the
+    !  kind rule branches - kind = herm (the antilinear adjoint class),
+    !  no sty factor. Judgments, over all four (herm, sty) combinations
+    !  and both a sector-diagonal and a signature-flipping word:
+    !  *) kind = herm for every combination - in particular a
+    !     HERMITIAN x STY_ODD antilinear object stores SYMMETRIC, the
+    !     kernel-transpose / mirror oracle's measured kind for the
+    !     J_y.T and nabla_y.T composites;
+    !  *) sty, lin and TR_composite stored verbatim;
+    !  *) the block list is independent of the species: the same word
+    !     over the same pattern stores the same sector pairs as the
+    !     LINEAR init (the XOR pairing does not read kind).
+    !---------------------------------------------------------------------------
+    type(block_matrix) :: M, Mref
+    integer :: h, sc, word, p
+    integer :: herms(2), stys(2)
+
+    herms = [HERMITIAN, ANTIHERMITIAN]
+    stys = [STY_EVEN, STY_ODD]
+
+    do p = 1, 2
+      do word = 0, 7, 2
+        do h = 1, 2
+          do sc = 1, 2
+            call M%init(patterns(p, :), word, herms(h), stys(sc), TAU_EVEN,     &
+            &           TR_composite=.true., lin=ANTILINEAR)
+            call Mref%init(patterns(p, :), word, herms(h), stys(sc), TAU_EVEN)
+
+            call check(M%lin .eq. ANTILINEAR,                                   &
+            &   'antilinear: lin stored verbatim')
+            call check(M%TR_composite,                                          &
+            &   'antilinear: TR_composite stored verbatim')
+            call check(M%kind .eq. herms(h),                                    &
+            &   'antilinear: kind = herm, no sty factor')
+            call check(M%sty .eq. stys(sc),                                     &
+            &   'antilinear: sty stored verbatim')
+            call check(M%nblocks .eq. Mref%nblocks,                             &
+            &   'antilinear: block list independent of the species')
+          enddo
+        enddo
+      enddo
+    enddo
+  end subroutine test_antilinear
 
 end program block_matrix_unit_tests

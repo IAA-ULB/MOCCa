@@ -38,6 +38,7 @@ module block_matrix_module
   !    - hermitianness   : hermitian or antihermitian
   !    - y-time-simplex  : even or odd
   !    - time-reversal   : even or odd
+  !    - linearity       : linear operator or antilinear TR composite
   !
   ! Single-particle quantum numbers
   ! --------------------------------
@@ -105,6 +106,18 @@ module block_matrix_module
   !   antihermitian, STY-odd  -> real and symmetric     -> kind = +1
   !   antihermitian, STY-even -> imag and antisymmetric -> kind = -1
   !
+  ! ANTILINEAR operators - the TR composites <a|O T|b> - carry their
+  !  adjoint class in the antilinear sense, (O.T)^dagger = -(T**2) (O.T).
+  !  With MOCCa's fermionic time reversal (T**2 = -1) every composite of
+  !  a hermitian linear operator is antilinear-hermitian, a theorem that
+  !  needs no component or family input; its stored real numbers are
+  !  symmetric. The rule branches on the linearity: kind = herm*sty for
+  !  LINEAR objects, kind = herm for ANTILINEAR ones. The sty
+  !  classification only routes the stored half (real or imaginary part),
+  !  carried over from the honest operator. Every kind sign remains a
+  !  test assertion of the kernel-transpose / mirror oracles, never a
+  !  re-derivation.
+  !
   ! This classification is computed and stored in the integer "KIND"
   ! of each block_matrix object.
   !
@@ -142,6 +155,10 @@ module block_matrix_module
   ! Time-reversal character
   integer, parameter :: TAU_EVEN =  1
   integer, parameter :: TAU_ODD  = -1
+  ! Linearity: LINEAR operators act linearly on the spwfs, ANTILINEAR
+  !  ones (the TR composites) antilinearly; the kind rule differs.
+  integer, parameter :: LINEAR     =  1
+  integer, parameter :: ANTILINEAR = -1
 
   !------------------------------------------------------------------------------
   ! Type for a single symmetry block in a block_matrix
@@ -166,6 +183,7 @@ module block_matrix_module
     integer :: kind              ! real-symmetric or imaginary-antisymmetric
     integer :: sty               ! characteristic under the y-time-simplex
     integer :: tau               ! time parity of the operator
+    integer :: lin               ! LINEAR or ANTILINEAR: selects the kind rule
     logical :: TR_composite           ! .true. = the TR composite <a|O T|b>
     integer :: n                 ! total basis size, sum(HFBlocks)
     integer :: nblocks           ! number of stored blocks, <= 8
@@ -243,12 +261,13 @@ module block_matrix_module
   public :: KIND_SYMMETRIC, KIND_ANTISYMMETRIC
   public :: STY_EVEN, STY_ODD
   public :: TAU_EVEN, TAU_ODD
+  public :: LINEAR, ANTILINEAR
   public :: block_filler
 
 contains
 
   subroutine init_block_matrix(this, HFBlocks, symmetry, herm, sty, tau,          &
-  &                           TR_composite, goodqn)
+  &                           TR_composite, goodqn, lin)
     !---------------------------------------------------------------------------
     ! Construct a block_matrix based on the classification of the operator.
     !
@@ -257,13 +276,18 @@ contains
     !   HFBlocks(1:8) : GLOBAL spwf counts per MOCCa block (header table);
     !                   the rank-local twin must not be passed.
     !   symmetry      : operator symmetry word, 0..7
-    !   herm          : HERMITIAN or ANTIHERMITIAN, i.e. +1/-1
+    !   herm          : HERMITIAN or ANTIHERMITIAN, i.e. +1/-1; the adjoint
+    !                   class in the LINEAR or (for ANTILINEAR objects) the
+    !                   antilinear sense
     !   sty           : STY_EVEN or STY_ODD       , i.e. +1/-1
     !   tau           : TAU_EVEN or TAU_ODD       , i.e. +1/-1
     !   TR_composite   : optional, default .false. - .true. marks the object
     !                   as the TR composite <a|O T|b> of design 2d;
     !                   identity metadata, no fill logic reads it
     !   goodqn        : optional good-quantum-number mask of the basis
+    !   lin           : optional, default LINEAR - the species of the
+    !                   operator; selects the kind rule (header table).
+    !                   ANTILINEAR requires TR_composite = .true.
     !---------------------------------------------------------------------------
     class(block_matrix), intent(inout) :: this
     integer, intent(in)               :: HFBlocks(8)
@@ -273,8 +297,9 @@ contains
     integer, intent(in)               :: tau
     logical, intent(in), optional     :: TR_composite
     integer, intent(in), optional      :: goodqn
+    integer, intent(in), optional      :: lin
 
-    integer :: s, sp, b, qn, word, kind
+    integer :: s, sp, b, qn, word, kind, lin_
     integer :: counts(0:7)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -308,6 +333,19 @@ contains
       stop 1
     endif
 
+    lin_ = LINEAR ! Default: an ordinary linear operator
+    if (present(lin)) lin_ = lin
+    if (lin_ .ne. LINEAR .and. lin_ .ne. ANTILINEAR) then
+      print *, 'init_block_matrix: lin must be LINEAR or ANTILINEAR, got', lin_
+      stop 1
+    endif
+    if (lin_ .eq. ANTILINEAR .and. .not.                                          &
+    &   (present(TR_composite) .and. TR_composite)) then
+      print *, 'init_block_matrix: an ANTILINEAR object must be the',            &
+      &         ' TR composite (TR_composite = .true.)'
+      stop 1
+    endif
+
     ! The only place MOCCa's 1-based block ordering is converted to 0-based
     !  sector words: sector s = MOCCa block s + 1 (see table in module header).
     counts(0:7) = HFBlocks(1:8)
@@ -316,9 +354,17 @@ contains
     this%goodqn = qn
     this%n = sum(counts)
 
-    ! kind determines whether a matrix representation is symmetric or antisymmetric
+    ! kind determines whether a matrix representation is symmetric or
+    !  antisymmetric: kind = herm*sty for a LINEAR operator (design 2a),
+    !  kind = herm for an ANTILINEAR one (the antilinear adjoint class,
+    !  header table).
     this%sty  = sty
-    kind      = herm*sty
+    this%lin  = lin_
+    if (lin_ .eq. ANTILINEAR) then
+      kind = herm
+    else
+      kind = herm*sty
+    endif
     this%kind = kind
 
     ! identity metadata: tau, and honest operator or TR composite
@@ -518,6 +564,12 @@ contains
     if (this%TR_composite) then
       write(u, '(A)')                                                        &
       & '  TR composite <a|O T|b>: full_trace refuses this object'
+    endif
+    if (this%lin .eq. ANTILINEAR) then
+      write(u, '(A)')                                                        &
+      & '  antilinear operator: herm is the antilinear adjoint class,'
+      write(u, '(A)')                                                        &
+      & '  kind = herm (no sty factor)'
     endif
     if (this%tau .eq. TAU_EVEN) then
       line = 'time-even'
@@ -719,6 +771,12 @@ contains
     integer :: b, srow, scol
     real(8), allocatable :: tmp(:, :)
 
+    if (this%lin .eq. ANTILINEAR) then
+      print *, 'rotate: refusal - an ANTILINEAR TR composite transforms',      &
+      &        ' as a bilinear form (U^T A U), not as a linear map; no',        &
+      &        ' rotation consumer exists'
+      stop 1
+    endif
     if (R%n .ne. this%n .or. any(R%st .ne. this%st)) then
       print *, 'rotate: rotation and matrix must share the same global',       &
       &         ' HFBlocks (n or st differ)'

@@ -114,7 +114,7 @@ module linear_momentum
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: HFBlocks_global
   use block_matrix_module, only: block_matrix, block_filler
-  use block_matrix_module, only: HERMITIAN, ANTIHERMITIAN
+  use block_matrix_module, only: HERMITIAN, ANTIHERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
 
   implicit none
@@ -244,28 +244,26 @@ contains
 
     ! Class selection per the 15.2 table, oracle-arbitered. The honest
     !  kinds (-1/-1/+1) match the legacy partner fills (CompNablaMelements
-    !  slots (1,1), (2,2), (3,1)). The folded tags follow the mirror
-    !  oracle of linear_momentum_testing - the design's arbiter of
-    !  composite classes:
-    !       \nabla_x.T : HERMITIAN x STY_EVEN    -> kind +1 symmetric
-    !       \nabla_y.T : ANTIHERMITIAN x STY_ODD -> kind +1 symmetric
-    !  the same per-component (herm, sty) shape the angular-momentum
-    !  family landed with for K_x and K_y; antilinear composites do not
-    !  inherit the linear-operator argument of design 2a (the JxT/JyT
-    !  14.2b note). The oracle contradiction of the first-drafted tags
-    !  is the record of design 15.2.
+    !  slots (1,1), (2,2), (3,1)). The folded twins are ANTILINEAR
+    !  TR composites: their herm is the antilinear adjoint class - every
+    !  composite of a hermitian linear operator with MOCCa's fermionic T
+    !  is antilinear-hermitian, a theorem needing no component input -
+    !  and kind = herm, symmetric, as the mirror oracle of
+    !  linear_momentum_testing measures. The oracle contradiction of the
+    !  first-drafted tags is the record of design 15.2.
     word = 3
     if (mu .eq. AX_Z) word = 2
     if (folded) word = ieor(word, 1)
     sty_class = STY_EVEN
     if (mu .eq. AX_Y) sty_class = STY_ODD
 
-    if (folded .and. mu .eq. AX_X) then
+    if (folded) then
       call me%init(HFBlocks_global, word, HERMITIAN, sty_class,                &
-      &            TAU_NABLAFAM, TR_composite=folded, goodqn=goodqn)
+      &            TAU_NABLAFAM, TR_composite=.true., goodqn=goodqn,           &
+      &            lin=ANTILINEAR)
     else
       call me%init(HFBlocks_global, word, ANTIHERMITIAN, sty_class,            &
-      &            TAU_NABLAFAM, TR_composite=folded, goodqn=goodqn)
+      &            TAU_NABLAFAM, goodqn=goodqn)
     endif
 
     ! Symmetry-forbidden objects (or an empty basis) store zero matrices
