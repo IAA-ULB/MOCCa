@@ -159,6 +159,20 @@ module derivatives
  !------------------------------------------------------------------------------
  real*8, allocatable :: laplaX(:,:,:),laplaY(:,:,:),laplaZ(:,:,:)
  !------------------------------------------------------------------------------
+ ! Eigen-decompositions of the Laplacian blocks above, built in inilag for the
+ ! non-periodic case only: ilap(:,:,s) = orthogonal eigenvector matrix S of
+ ! lapla(:,:,s), wil(:,s) = its eigenvalues (strictly negative, odd half-grid
+ ! wavenumbers, no zero mode). Only the sectors Derive_lap applies are filled:
+ ! both parities on a symmetry-reduced axis, the full-line operator on a
+ ! non-reduced one (slot 2 remains zero and singular there). They back the
+ ! Kronecker-product inverse Laplacian, Derive_inv_lap_3D.
+ !------------------------------------------------------------------------------
+ real*8, allocatable :: ilapX(:,:,:),ilapY(:,:,:),ilapZ(:,:,:)
+ real*8, allocatable :: wilX(:,:),wilY(:,:),wilZ(:,:)
+ ! Mesh-sized work arrays of Derive_inv_lap_3D: the transform per axis cannot
+ ! run in place without BLAS aliasing.
+ real*8, allocatable, target :: inv_work1(:,:,:), inv_work2(:,:,:)
+ !------------------------------------------------------------------------------
  ! Complex copies of the operators above (zero imaginary part), used by the
  ! complex kernels below: the FAM/cranking fields are stored interleaved as
  ! true complex arrays, so the real operators enter ZGEMM as complex ones.
@@ -193,6 +207,14 @@ module derivatives
     module procedure derive_lap_1D_complex
     module procedure derive_lap_3D
     module procedure derive_lap_3D_complex
+ end interface
+
+ ! Inverse of the discrete Laplacian on a symmetry sector (real case only):
+ ! f -> (Sx (x) Sy (x) Sz) diag(1/(wx_i+wy_j+wz_k)) (Sx (x) Sy (x) Sz)^T f,
+ ! i.e. the inverse of exactly what Derive_lap applies (negative definite).
+ interface derive_inv_lap
+    module procedure derive_inv_lap_1D
+    module procedure derive_inv_lap_3D
  end interface
 
  interface derive_X
@@ -406,6 +428,49 @@ contains
       LaplaZ(:,:,2) = 0.0
     endif
 
+    !---------------------------------------------------------------------------
+    ! Eigen-decompositions backing the Kronecker-product inverse Laplacian
+    ! (Derive_inv_lap_3D): per axis and existing sector, S and w of
+    ! lapla = S diag(w) S^T. The blocks are exactly symmetric (the notes of
+    ! the inverse-laplacian analysis: C antisymmetric, D symmetric), so DSYEV
+    ! on the stored block reproduces exactly the operator Derive_lap applies.
+    !---------------------------------------------------------------------------
+    allocate(ilapX(nx,nx,4), ilapY(ny,ny,4), ilapZ(nz,nz,4))
+    allocate(wilX(nx,4), wilY(ny,4), wilZ(nz,4))
+    allocate(inv_work1(nx,ny,nz), inv_work2(nx,ny,nz))
+    ilapX = 0.0d0 ; ilapY = 0.0d0 ; ilapZ = 0.0d0
+    wilX  = 0.0d0 ; wilY  = 0.0d0 ; wilZ  = 0.0d0
+
+    if(linX .eq. 2*nx) then
+      ilapX(:,:,1) = laplaX(:,:,1)
+      call diag_lap_block(ilapX(:,:,1), nx, wilX(:,1))
+      ilapX(:,:,2) = laplaX(:,:,2)
+      call diag_lap_block(ilapX(:,:,2), nx, wilX(:,2))
+    else
+      ilapX(:,:,1) = laplaX(:,:,1)
+      call diag_lap_block(ilapX(:,:,1), nx, wilX(:,1))
+    endif
+
+    if(linY .eq. 2*ny) then
+      ilapY(:,:,1) = laplaY(:,:,1)
+      call diag_lap_block(ilapY(:,:,1), ny, wilY(:,1))
+      ilapY(:,:,2) = laplaY(:,:,2)
+      call diag_lap_block(ilapY(:,:,2), ny, wilY(:,2))
+    else
+      ilapY(:,:,1) = laplaY(:,:,1)
+      call diag_lap_block(ilapY(:,:,1), ny, wilY(:,1))
+    endif
+
+    if(linZ .eq. 2*nz) then
+      ilapZ(:,:,1) = laplaZ(:,:,1)
+      call diag_lap_block(ilapZ(:,:,1), nz, wilZ(:,1))
+      ilapZ(:,:,2) = laplaZ(:,:,2)
+      call diag_lap_block(ilapZ(:,:,2), nz, wilZ(:,2))
+    else
+      ilapZ(:,:,1) = laplaZ(:,:,1)
+      call diag_lap_block(ilapZ(:,:,1), nz, wilZ(:,1))
+    endif
+
 #else
     !---------------------------------------------------------------------------
     !NS:
@@ -614,6 +679,37 @@ contains
     laplaZc = cmplx(laplaZ, 0.0d0, KIND=dp)
 
  end subroutine inilag
+
+ subroutine diag_lap_block(A, n, w)
+    !---------------------------------------------------------------------------
+    ! Diagonalizes one symmetric Laplacian block with DSYEV, destroying A and
+    ! returning its eigenvector matrix in place; w receives the eigenvalues
+    ! ascending (most negative first). Workspace via the standard size query.
+    !---------------------------------------------------------------------------
+    integer, intent(in)          :: n
+    real(KIND=dp), intent(inout) :: A(n,n)
+    real(KIND=dp), intent(out)   :: w(n)
+
+    real(KIND=dp)                :: qwork(1)
+    real(KIND=dp), allocatable   :: work(:)
+    integer                      :: lwork, info
+
+    external dsyev
+
+    lwork = -1
+    call dsyev('V','U',n,A,n,w,qwork,lwork,info)
+    lwork = int(qwork(1))
+    allocate(work(lwork))
+    call dsyev('V','U',n,A,n,w,work,lwork,info)
+    if(info .ne. 0) then
+      write(*,'(a,i0,a)') 'ERROR: DSYEV failed on a Laplacian block, info = ', info, &
+                          ' (inverse-Laplacian initialization)'
+      stop
+    endif
+    deallocate(work)
+
+ end subroutine diag_lap_block
+
 
 $N2 subroutine Derive_tot_3D(f, px, py, pz, df, ddf)
 $N2    !---------------------------------------------------------------------------
@@ -1760,6 +1856,101 @@ $N3ALL end subroutine Derive_tot_1D
 
  end subroutine Derive_lap_1d_complex
 
+ subroutine Derive_inv_lap_3D(f, px, py, pz, df)
+    !---------------------------------------------------------------------------
+    ! Applies the inverse of the discrete Laplacian of Derive_lap_3D on one
+    ! symmetry sector, real case only: per axis the block is S diag(w) S^T
+    ! (ilap/wil, built in inilag), so the 3D operator inverts as
+    !   (Sx (x) Sy (x) Sz) diag(1/(wx_i+wy_j+wz_k)) (Sx (x) Sy (x) Sz)^T.
+    ! The result is negative definite; a kinetic preconditioner (-Delta)^-1
+    ! is its negative. No zero mode exists on the real mesh (the 1D spectra
+    ! hold the odd half-grid wavenumbers only).
+    !
+    ! The forward transforms use the same GEMM views and flags as
+    ! Derive_lap_3D (which applies math S^T when fed ilap instead of lapla),
+    ! the backward transforms flip the transpose flags.
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(in), target, contiguous  :: f(:,:,:)
+    real(KIND=dp), intent(out), target, contiguous :: df(:,:,:)
+    integer, intent(in)        :: px,py,pz
+
+    integer                    :: k, i, j, sx, sy, sz
+    real(KIND=dp)              :: w
+    real(KIND=dp), pointer, contiguous :: fxp(:,:), gxp(:,:)
+    real(KIND=dp), pointer, contiguous :: fyp(:,:), gyp(:,:)
+    real(KIND=dp), pointer, contiguous :: gz(:,:)
+
+#if(USE_Periodic>0)
+    write(*,'(a)') 'ERROR: the inverse Laplacian is not implemented for periodic configurations'
+    stop
+#endif
+
+    sx = (-px + 3)/2
+    sy = (-py + 3)/2
+    sz = (-pz + 3)/2
+
+    fxp(1:nx,1:ny*nz) => f
+    gxp(1:nx,1:ny*nz) => inv_work1
+
+    ! Forward: X on the flat mesh view, Y per z-plane, Z on the box view.
+    ! (On the Y/Z views a math operator M applies as the array product
+    ! f.M^T - the 'N','T' pattern of Derive_lap_3D - so math S^T is 'N','N'
+    ! with the stored S, and math S is 'N','T'.)
+    call dgemm('T','N',nx,ny*nz,nx, 1.0d0, ilapX(1,1,sx),nx, fxp,nx, 0.0d0,gxp,nx)
+    do k=1,nz
+      fyp(1:nx,1:ny) => inv_work1(:,:,k)
+      gyp(1:nx,1:ny) => inv_work2(:,:,k)
+      call dgemm('N','N',nx,ny,ny, 1.0d0, fyp,nx, ilapY(1,1,sy),ny, 0.0d0,gyp,nx)
+    enddo
+    gz(1:nx*ny,1:nz) => df
+    gxp(1:nx*ny,1:nz) => inv_work2
+    call dgemm('N','N',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, ilapZ(1,1,sz),nz, 0.0d0,gz,nx*ny)
+
+    ! Spectral division by the Kronecker-sum eigenvalues.
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          w = wilX(i,sx) + wilY(j,sy) + wilZ(k,sz)
+          df(i,j,k) = df(i,j,k) / w
+        enddo
+      enddo
+    enddo
+
+    ! Backward: same three views, transpose flags flipped.
+    gxp(1:nx,1:ny*nz) => df
+    gyp(1:nx,1:ny*nz) => inv_work1
+    call dgemm('N','N',nx,ny*nz,nx, 1.0d0, ilapX(1,1,sx),nx, gxp,nx, 0.0d0,gyp,nx)
+    do k=1,nz
+      fyp(1:nx,1:ny) => inv_work1(:,:,k)
+      gyp(1:nx,1:ny) => inv_work2(:,:,k)
+      call dgemm('N','T',nx,ny,ny, 1.0d0, fyp,nx, ilapY(1,1,sy),ny, 0.0d0,gyp,nx)
+    enddo
+    gz(1:nx*ny,1:nz) => df
+    gxp(1:nx*ny,1:nz) => inv_work2
+    call dgemm('N','T',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, ilapZ(1,1,sz),nz, 0.0d0,gz,nx*ny)
+
+ end subroutine Derive_inv_lap_3D
+
+ subroutine Derive_inv_lap_1d(f, px, py, pz, df)
+    !---------------------------------------------------------------------------
+    ! Flat-vector interface of Derive_inv_lap_3D, mirroring Derive_lap_1d.
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(in), target  :: f(:)
+    real(KIND=dp), intent(out), target :: df(:)
+    integer, intent(in)        :: px,py,pz
+    real(KIND=dp), pointer, contiguous :: f3(:,:,:), df3(:,:,:)
+
+    call start_timer(T_der_kernel)
+    f3(1:nx,1:ny,1:nz)   => f
+    df3(1:nx,1:ny,1:nz)  => df
+
+    call Derive_inv_lap_3d(f3, px,py,pz,df3)
+    call stop_timer(T_der_kernel)
+
+ end subroutine Derive_inv_lap_1d
+
  subroutine clean_derivatives()
       if (allocated(derX)) then
         deallocate(derX)
@@ -1784,5 +1975,38 @@ $N3ALL end subroutine Derive_tot_1D
       if (allocated(laplaZ)) then
         deallocate(laplaZ)
       end if
+
+      if (allocated(ilapX)) then
+        deallocate(ilapX)
+      end if
+
+      if (allocated(ilapY)) then
+        deallocate(ilapY)
+      end if
+
+      if (allocated(ilapZ)) then
+        deallocate(ilapZ)
+      end if
+
+      if (allocated(wilX)) then
+        deallocate(wilX)
+      end if
+
+      if (allocated(wilY)) then
+        deallocate(wilY)
+      end if
+
+      if (allocated(wilZ)) then
+        deallocate(wilZ)
+      end if
+
+      if (allocated(inv_work1)) then
+        deallocate(inv_work1)
+      end if
+
+      if (allocated(inv_work2)) then
+        deallocate(inv_work2)
+      end if
+
  end subroutine clean_derivatives
 end module derivatives

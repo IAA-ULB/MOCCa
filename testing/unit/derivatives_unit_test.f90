@@ -57,6 +57,7 @@ program derivatives_unit_test
   call test_fd_init
   call test_fd_polynomials
   call test_lagrange_gaussian
+  call test_inv_laplacian
 
   call clean_derivatives
 
@@ -238,5 +239,66 @@ contains
       sector_parity = 0
     endif
   end function sector_parity
+
+  !-----------------------------------------------------------------------------
+  ! Test 5: the Kronecker-product inverse Laplacian inverts the discrete
+  ! Laplacian: derive_lap after derive_inv_lap returns the input. Run for
+  ! every sector combination the configuration allows: both parities on a
+  ! reduced axis, no quantum number (full-line operator, sector slot 1) on a
+  ! full-line one.
+  !-----------------------------------------------------------------------------
+  subroutine test_inv_laplacian
+    integer          :: px,py,pz, ipx,ipy,ipz, i,j,k
+    real(KIND=dp)    :: fnorm, err, tol
+    real(KIND=dp), allocatable, target :: f(:,:,:), g(:,:,:), f2(:,:,:)
+
+    allocate(f(nx,ny,nz), g(nx,ny,nz), f2(nx,ny,nz))
+
+    ! Deterministic pseudo-random input, roughly O(1).
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          f(i,j,k) = sin(1.7_dp*i + 0.9_dp*j + 1.3_dp*k) * exp(-0.1_dp*(i+j+k))
+        enddo
+      enddo
+    enddo
+    fnorm = maxval(abs(f))
+
+    tol = 1.0e-11_dp
+    do ipx = 1,2
+     do ipy = 1,2
+      do ipz = 1,2
+          px = parities(reduX,ipx) ; py = parities(reduY,ipy) ; pz = parities(reduZ,ipz)
+          call derive_inv_lap(f, px,py,pz, g)
+          call derive_lap(g, px,py,pz, f2)
+          err = maxval(abs(f2 - f)) / fnorm
+          call check(err < tol, &
+              'inv_lap/lap round trip, sector'//trim(sector_name(px))//trim(sector_name(py))//trim(sector_name(pz)))
+      enddo
+     enddo
+    enddo
+
+    deallocate(f, g, f2)
+
+  end subroutine test_inv_laplacian
+
+  ! The parities derivable on an axis with the given symmetry reduction:
+  ! both parities when reduced, the full-line sector (quantum number 0)
+  ! twice on a full-line axis.
+  function parities(redu, which)
+    integer :: parities
+    integer, intent(in) :: redu, which
+    if(redu == 1) then
+      parities = 3 - 2*which    ! which=1 -> -1, which=2 -> +1
+    else
+      parities = 0
+    endif
+  end function parities
+
+  function sector_name(p)
+    character(3) :: sector_name
+    integer, intent(in) :: p
+    write(sector_name,'(i3)') p
+  end function sector_name
 
 end program derivatives_unit_test
