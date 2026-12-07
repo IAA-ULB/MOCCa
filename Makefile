@@ -297,9 +297,14 @@ mf: $(PRE_MF) $(MF_OBJ)
 fam: $(PRE_FAM) $(FAM_OBJ)
 	$(CXX) $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) -o exec/$(FAMNAME) $(FAM_OBJ) $(LINEAR_ALGEBRA_LIB) $(HDF5_LIB)
 
-# The following is an unused recipe which ensures that make does not treat the processed 
+# The following is an unused recipe which ensures that make does not treat the processed
 # source code files as intermediates
-all_src: $(MF_SRC_ALL) $(FAM_SRC_ALL) 
+all_src: $(MF_SRC_ALL) $(FAM_SRC_ALL)
+
+# Print any Makefile variable, e.g. `make print-PREPROCESSOR CONFIG=NLO`:
+# the unit-test scripts reuse the toolchain flags of the real build.
+print-%:
+	@echo $($*)
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Creation of required directories

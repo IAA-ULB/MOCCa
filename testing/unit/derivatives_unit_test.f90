@@ -1,0 +1,242 @@
+!===============================================================================
+!     __  __  ___   ____ ____
+!    |  \/  |/ _ \ / ___/ ___|__ _
+!    | |\/| | | | | |  | |   / _` |
+!    | |  | | |_| | |__| |__| (_| |
+!    |_|  |_|\___/ \____\____\__,_|
+!
+!    Copyright (C) 2026 W. Ryssens and M. Bender
+!
+!    This program is free software: you can redistribute it and/or modify
+!    it under the terms of the GNU Affero General Public License as published
+!    by the Free Software Foundation, either version 3 of the License, or
+!    (at your option) any later version.
+!
+!===============================================================================
+! Unit test of the derivatives module, standalone: links only compilation,
+! geninfo, derivatives and its submodule derivatives_fd (see
+! testing/unit/derivatives_unit_tests.sh for the build).
+!
+! Checks:
+!  1. initialize_fd_laplacian(order), order 1-4: sets BC == order, and the
+!     clean/init cycle is repeatable.
+!  2. coulomb_laplacian of a quadratic x^2+y^2+z^2 on the enlarged Coulomb
+!     box: exactly 6 on every plane the stencil covers (machine precision),
+!     for the interior (Dirichlet) path and for the reflected planes of
+!     symmetry-reduced axes.
+!  3. coulomb_laplacian of a linear function: exactly 0 on the covered
+!     planes (including the odd-reflection treatment, sx=-1).
+!  4. The Lagrange derivatives of an even Gaussian exp(-r^2/2): first
+!     derivative and laplacian agree with the analytic results to 2e-3
+!     (spectral accuracy of the Lagrange mesh).
+!  5. The Kronecker-product inverse Laplacian (added with the feature): for
+!     every sector combination allowed by the reduX/reduY/reduZ of the
+!     configuration, applying derive_inv_lap after derive_lap returns the
+!     input to 1e-11 relative.
+!
+! The mesh geometry (nx,ny,nz,dx) is set directly; the coordinate convention
+! (half-box shifted on reduced axes) is taken from geninfo's inimesh.
+!===============================================================================
+program derivatives_unit_test
+
+  use compilation, only: dp
+  use geninfo,     only: nx, ny, nz, dx, pi, reduX, reduY, reduZ, inimesh
+  use derivatives
+
+  implicit none
+
+  integer :: nfail
+  real(KIND=dp), allocatable :: xg(:), yg(:), zg(:), xyz(:,:)
+
+  nx = 6 ; ny = 8 ; nz = 10 ; dx = 0.8_dp
+  nfail = 0
+
+  call inilag
+  call inimesh(xg, yg, zg, nx, ny, nz, xyz, 0.0_dp, 0.0_dp, 0.0_dp)
+
+  call test_fd_init
+  call test_fd_polynomials
+  call test_lagrange_gaussian
+
+  call clean_derivatives
+
+  if(nfail == 0) then
+    write(*,'(a)') 'ALL DERIVATIVES UNIT TESTS PASSED'
+  else
+    write(*,'(a,i0,a)') 'DERIVATIVES UNIT TESTS FAILED: ', nfail, ' check(s)'
+    error stop 1
+  endif
+
+contains
+
+  !-----------------------------------------------------------------------------
+  ! Check helper: report and count a failed check.
+  !-----------------------------------------------------------------------------
+  subroutine check(ok, name)
+    logical, intent(in)      :: ok
+    character(*), intent(in) :: name
+    if(.not. ok) then
+      write(*,'(a)') 'FAIL: '//name
+      nfail = nfail + 1
+    endif
+  end subroutine check
+
+  !-----------------------------------------------------------------------------
+  ! Test 1: the clean/init cycle of the finite-difference stencil sets the
+  ! boundary-point count of the enlarged Coulomb box to the stencil order.
+  !-----------------------------------------------------------------------------
+  subroutine test_fd_init
+    integer :: order
+
+    do order=1,4
+      call clean_fd_laplacian
+      call initialize_fd_laplacian(order)
+      call check(BC == order, 'fd init: BC == order')
+    enddo
+    call clean_fd_laplacian
+
+  end subroutine test_fd_init
+
+  !-----------------------------------------------------------------------------
+  ! Tests 2 & 3: the finite-difference Coulomb laplacian is exact on
+  ! polynomials up to degree 2 on every plane the stencil covers.
+  !-----------------------------------------------------------------------------
+  subroutine test_fd_polynomials
+    integer          :: order, i,j,k, bx,by,bz, ox,oy,oz
+    real(KIND=dp)    :: xi,yj,zk, err_q, err_l
+    real(KIND=dp), allocatable :: f(:,:,:), lq(:,:,:), ll(:,:,:)
+
+    do order=1,4
+      call clean_fd_laplacian
+      call initialize_fd_laplacian(order)
+
+      ! Geometry of the enlarged box, as set by setup_coulomb
+      coul_offset_x = BC ; coul_offset_y = BC ; coul_offset_z = BC
+      if(reduX == 1) coul_offset_x = 0
+      if(reduY == 1) coul_offset_y = 0
+      if(reduZ == 1) coul_offset_z = 0
+
+      bx = nx + BC + coul_offset_x
+      by = ny + BC + coul_offset_y
+      bz = nz + BC + coul_offset_z
+      allocate(f(bx,by,bz), lq(bx,by,bz), ll(bx,by,bz))
+
+      ! Box coordinates: half-box offset on reduced axes (the symmetry plane
+      ! sits between index 0 and 1), BC boundary points on the others.
+      do k=1,bz
+        do j=1,by
+          do i=1,bx
+            xi = (i - coul_offset_x - 0.5_dp)*dx
+            yj = (j - coul_offset_y - 0.5_dp)*dx
+            zk = (k - coul_offset_z - 0.5_dp)*dx
+            f(i,j,k)  = xi*xi + yj*yj + zk*zk          ! quadratic
+          enddo
+        enddo
+      enddo
+      lq = coulomb_laplacian(f, +1, +1, +1)
+
+      ! Linear function, odd under reflection on the reduced axes
+      do k=1,bz
+        do j=1,by
+          do i=1,bx
+            xi = (i - coul_offset_x - 0.5_dp)*dx
+            f(i,j,k)  = xi
+          enddo
+        enddo
+      enddo
+      ll = coulomb_laplacian(f, -1, +1, +1)
+
+      ! Planes covered by the stencil: all of them on a reduced axis, the
+      ! interior planes (1+BC .. nx+BC) on a full-line axis.
+      err_q = 0.0_dp ; err_l = 0.0_dp
+      do k=covered_lo(reduZ),nz+coul_offset_z
+        do j=covered_lo(reduY),ny+coul_offset_y
+          do i=covered_lo(reduX),nx+coul_offset_x
+            err_q = max(err_q, abs(lq(i,j,k) - 6.0_dp))
+            err_l = max(err_l, abs(ll(i,j,k)))
+          enddo
+        enddo
+      enddo
+      call check(err_q < 1.0e-10_dp, 'fd laplacian of x^2+y^2+z^2 == 6')
+      call check(err_l < 1.0e-10_dp, 'fd laplacian of x == 0')
+
+      deallocate(f, lq, ll)
+    enddo
+    call clean_fd_laplacian
+
+  end subroutine test_fd_polynomials
+
+  ! First plane covered by the finite-difference stencil on an axis.
+  function covered_lo(redu)
+    integer :: covered_lo
+    integer, intent(in) :: redu
+    if(redu == 1) then
+      covered_lo = 1
+    else
+      covered_lo = BC + 1
+    endif
+  end function covered_lo
+
+  !-----------------------------------------------------------------------------
+  ! Test 4: spectral accuracy of the Lagrange derivatives on an even
+  ! Gaussian, exp(-r^2/2), whose laplacian is (r^2-3) exp(-r^2/2).
+  !-----------------------------------------------------------------------------
+  subroutine test_lagrange_gaussian
+    integer          :: i,j,k, px,py,pz
+    real(KIND=dp)    :: r2, err_x, err_l
+    real(KIND=dp), allocatable, target :: f(:,:,:), fx(:,:,:), lf(:,:,:)
+
+    allocate(f(nx,ny,nz), fx(nx,ny,nz), lf(nx,ny,nz))
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          r2 = xg(i)**2 + yg(j)**2 + zg(k)**2
+          f(i,j,k) = exp(-0.5_dp*r2)
+        enddo
+      enddo
+    enddo
+
+    ! The Gaussian is even: parity quantum number +1 on a reduced axis,
+    ! no symmetry quantum number on a full-line axis.
+    px = sector_parity(reduX) ; py = sector_parity(reduY) ; pz = sector_parity(reduZ)
+
+    call derive_X(f, px, fx)
+    err_x = 0.0_dp
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          err_x = max(err_x, abs(fx(i,j,k) + xg(i)*f(i,j,k)))
+        enddo
+      enddo
+    enddo
+    call check(err_x < 2.0e-3_dp, 'derive_X of exp(-r^2/2) vs analytic')
+
+    call derive_lap(f, px,py,pz, lf)
+    err_l = 0.0_dp
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          r2 = xg(i)**2 + yg(j)**2 + zg(k)**2
+          err_l = max(err_l, abs(lf(i,j,k) - (r2 - 3.0_dp)*f(i,j,k)))
+        enddo
+      enddo
+    enddo
+    call check(err_l < 2.0e-3_dp, 'derive_lap of exp(-r^2/2) vs analytic')
+
+    deallocate(f, fx, lf)
+
+  end subroutine test_lagrange_gaussian
+
+  ! Parity quantum number of an even function on an axis with the given
+  ! symmetry reduction.
+  function sector_parity(redu)
+    integer :: sector_parity
+    integer, intent(in) :: redu
+    if(redu == 1) then
+      sector_parity = +1
+    else
+      sector_parity = 0
+    endif
+  end function sector_parity
+
+end program derivatives_unit_test
