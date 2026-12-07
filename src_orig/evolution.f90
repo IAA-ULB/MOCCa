@@ -58,7 +58,7 @@ module evolution
 
     use wavefunctions
     use functional
-    use spectrum_count_module, only : chebyshev_count
+    use spectrum_count_module, only : chebyshev_count, deterministic_start, i64
     use spectrum_lobpcg_module, only : lobpcg_solve
     use preconditioning
     use timing
@@ -1954,8 +1954,7 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
       real(dp), parameter :: emax_margin = 5.0_dp   ! Above the power iteration
       real(dp), parameter :: emax_safety = 0.005_dp ! Fractional, on top of the margin
 
-      integer               :: b, si, i1, iso, it, s, nstab
-      integer, allocatable  :: seed(:)
+      integer               :: b, si, i1, iso, it, nstab
       real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
       real(dp)              :: v(mv,4), hv(mv,4), emax, emin, lmin, rq
@@ -1988,7 +1987,10 @@ $N3   allocate(dddpr(mv,10,4))
          si = si + HFBlocks(b)
 
          ! Upper bound: power iteration with the block's signs, seeded per
-         ! block after the house pattern (reproducible, golden_diff-safe).
+         ! block from the deterministic xorshift64 stream (namespace 2^21+b,
+         ! disjoint from the probes' 2^20+s): unlike random_number, the
+         ! stream is identical under every compiler, so the trajectory
+         ! validated on one machine transfers to the others.
          ! The mesh top eigenvalues form near-degenerate clusters, so a
          ! fixed step count stalls BELOW the true maximum (observed:
          ! 80 steps short by 6.5 MeV on a 1052 MeV spectrum edge, Pb208
@@ -1998,11 +2000,7 @@ $N3   allocate(dddpr(mv,10,4))
          ! cluster the Rayleigh quotient beats, and two consecutive values
          ! can agree while the iterate is still climbing (the LUCIA block-7
          ! divergence); the emax_margin covers the residual gap.
-         call random_seed(size=s)
-         allocate(seed(s)) ; seed = 961 + b
-         call random_seed(put=seed) ; deallocate(seed)
-         call random_number(v)
-         v = v / sqrt(sum(v*v))
+         call deterministic_start(ishft(1_i64,21) + b, mv, v)
          emax = 0.0_dp
          nstab = 0
          converged = .false.
@@ -2037,6 +2035,13 @@ $N3   allocate(dddpr(mv,10,4))
          ! count, re-overflowing positive in the extra_blocks sum,
          ! reaches add_spwfs as a garbage array size (the LUCIA
          ! segfault). Fail loudly instead.
+         ! The bound is printed BEFORE the count: a diverging block must
+         ! reveal its bound and iteration count in the log (the LUCIA
+         ! block-7 aborts were invisible here).
+         print '(a,i0,a,f9.2,a,i0,a)', '  spectrum count, block ', b,       &
+              &                 ': emax bound ', emax,                      &
+              &                 ' MeV, stabilized after ', it, ' steps'
+         flush(6)
          count_est = chebyshev_count(count_apply_h, mv, lmin, emax,         &
               &                    cutoff((b+3)/4), nprobes, kdegree)
          if(count_est <= 0.0_dp .or. count_est > real(4*mv, dp))            &
