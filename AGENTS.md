@@ -1,9 +1,10 @@
 # AGENTS.md — MOCCa
 
-Evergreen working notes for AI coding agents in this repository: facts that
-hold on any branch of MOCCa. If `AGENTS.sprint.md` exists in the repo root,
-it is binding as well and takes priority for sprint work. If this file
-disagrees with the code, the code wins — update this file.
+Working notes for AI coding agents in this repository. Everything below was
+verified against the code and tooling on 2026-11-16, on branch `matrix_refactor`
+at commit 9960e8b2; the documentation was restructured on 2026-11-19 (see the
+"Sprint documentation map"). If the file disagrees with the code, the code wins —
+update this file.
 
 MOCCa is a 3D mesh solver for Skyrme mean-field and linear response physics.
 There is no single "source code of the solver": the Fortran sources in
@@ -12,7 +13,7 @@ User-facing documentation lives in `README.md` and `docs/`; this file is for
 agents who edit and build the code.
 
 ## Maths and inconsistencies
- - This codebase blends a lot of coding and mathematics/physics.
+ - This is a challenging refactor that blends a lot of coding and mathematics/physics. 
  - Do not hesitate to point out inconsistencies / errors in my prompts/conventions/...
    or to ask for further clarification of the user.
  - Do NOT try to rederive conventions or guess the precise meaning of operators. Ask the user.
@@ -119,9 +120,10 @@ Consequences when editing near markers:
   keys, operator classes. Everything else gets one to three `!` lines of
   purpose, plus Input/Output lines only where the argument names do not
   carry the meaning.
-- Two-tier documentation structure: MODULE HEADERS carry the full physics
-  treatment - the classification of the objects handled, encodings as bit
-  tables, selection rules, conventions the rest of the code assumes, and a
+- Two-tier documentation structure (settled in block_matrix_module,
+  2026-11-20): MODULE HEADERS carry the full physics treatment - the
+  classification of the objects handled, encodings as bit tables,
+  selection rules, conventions the rest of the code assumes, and a
   "caveats" section for non-obvious traps. Type and constant
   DECLARATIONS get one-line comments only; a field's status
   (mandatory init input / derived / descriptive metadata) and its
@@ -135,7 +137,8 @@ Consequences when editing near markers:
   narrative - how partners behave, which invariant guarantees what.
   The module header carries the physics treatment once; do not repeat
   it per routine, and do not cite consumer call sites, design sections
-  or decision IDs inside banners.
+  or decision IDs inside banners (all removed in the 2026-11-20
+  block_matrix pass).
 - Statement comments sit on the line they comment: one short trailing
   clause naming the fact about that value ("qn = 15 ! Default: all
   spatial symmetries good, time-reversal broken"). Stacked multi-line
@@ -187,20 +190,28 @@ cd testing/integration && bash golden_diff.sh minimal NLO   # run + golden compa
   `work/` directory destroyed at teardown; STDOUT logs written to
   `logs/<test>.<suffix>.out`. The `logs/` tree is gitignored except
   `*.reference.out`.
-- Unit tests: `testing/unit/fam_unit_tests.sh`,
-  `testing/unit/moments_unit_tests.sh` (the moments suite also runs in
-  CI on the gfortran NLO/NLO-T/NLO-P artifacts; the script takes the CI
-  suffix scheme through an optional three-suffix interface,
+- Unit tests: `testing/unit/fam_unit_tests.sh` and
+  `testing/unit/moments_unit_tests.sh` (the moments suite also runs in CI:
+  the `moments_unit_tests` job of `.github/workflows/CI.yml`, on the
+  gfortran NLO/NLO-T/NLO-P artifacts; the script takes the CI suffix scheme
+  through an optional three-suffix interface,
   `moments_unit_tests.sh SUFFIX [SUFFIX_T SUFFIX_P]` - locally the -T/-P
-  suffixes derive from the base), and
-  `testing/unit/block_matrix_unit_tests.sh` (the standalone unit suite
-  of `block_matrix_module` itself - compiles the module on the fly, no
-  MOCCa executable needed; its CI job needs nothing but lint-and-format,
-  so it gives the fastest feedback of the whole workflow).
+  suffixes derive from the base).
+  Also `testing/unit/block_matrix_unit_tests.sh`: the standalone unit
+  suite of block_matrix_module itself (compiles the module on the fly,
+  no MOCCa executable needed) including the refusal scenarios of the
+  rotation structure guards (8) plus the full_trace folded-composite
+  refusal; its CI job `block_matrix_unit_tests` needs
+  nothing but lint-and-format, so it gives the fastest feedback of the
+  whole workflow.
+- Sprint unit arms (moments suite, the angular-momentum and
+  linear-momentum arms of the matrix_refactor refactor): armed by the
+  `unit_test` flag in `&mesh/` and run per executable from `Run_MOCCa` /
+  `mocca.f90`. Sprint status, scenario recipes and caveats live in
+  `SPRINT.md`, cross-sprint issues in the personal notes registry.
 - CI (`.github/workflows/CI.yml`) compiles gfortran and ifx builds in
-  `ghcr.io/iaa-ulb/mocca-ci` containers and runs `minimal.sh`, the
-  integration batch scripts (fission, cranking, blocking, fam_* , ...)
-  and the unit suites above.
+  `ghcr.io/iaa-ulb/mocca-ci` containers and runs `minimal.sh` plus the
+  integration batch scripts.
 
 ### Golden regression harness
 
@@ -208,9 +219,9 @@ cd testing/integration && bash golden_diff.sh minimal NLO   # run + golden compa
 with the working executable and compares its STDOUT, token by token and
 number by number, against `logs/<TEST>.<REFSUFFIX>.out` — stripping the
 volatile version banner and timers table, and allowing tolerances
-`|a-b| <= atol + rtol*max(|a|,|b|)` (defaults 1e-8/1e-7) for benign
-reassociation drift. `--no-run` re-diffs an existing log, `--update`
-promotes the current log to the golden reference deliberately.
+`|a-b| <= atol + rtol*max(|a|,|b|)` (defaults 1e-8/1e-7) for refactor-induced
+reassociation drift. `--no-run` re-diffs an existing log, `--update` promotes
+the current log to the golden reference deliberately.
 
 Golden references are ordinary test logs produced by a trusted executable
 under the `<SUFFIX>.reference` convention, e.g.
@@ -224,17 +235,21 @@ mawk truncates string-to-number conversion at the decimal point. Any awk
 that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`.
 `golden_diff.sh` does this; keep doing it in new scripts.
 
-## Agent tooling gotchas
+## Agent tooling gotchas (session-proven, 2026-11-20)
 
 - Editing tracked docs with string-replacement tools: old_strings
   containing the section sign or Fortran backslash sequences
   (`\nabla`) fail to match on a byte-encoding mismatch, not a bad
   anchor. Anchor the edit on a nearby line without those characters,
   or use `sed -i`; keep the same characters out of the sed pattern
-  too by matching surrounding words.
+  too by matching surrounding words. After any line-number surgery on
+  the sprint documents, re-read the region: one splice has mangled
+  neighbouring lines before.
 - Long builds and test runs: start them as background processes,
   single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C`
-  config loop once silently no-op'd), logging to `/tmp` files.
+  config loop once silently no-op'd), logging to `/tmp` files; the
+  resulting exes and the gate logs outlive the session via
+  `NOTES.local.md`.
 
 ## MPI
 
@@ -247,3 +262,79 @@ that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`.
 - New code should stay MPI-plausible: guard communication through the
   existing patterns; do not introduce bare rank-dependent logic.
   Testing validity with MPI remains the developer's explicit choice.
+
+## Module map
+
+49 Fortran modules over 51 source files in `src_orig/`. Regenerate with:
+
+From the repository root:
+
+```
+awk '/^[ \t]*module [A-Za-z0-9_]+/ && $2 != "procedure" {print $2" <- "FILENAME}' src_orig/*.f90 | sort
+```
+
+Grouped (module <- file where both are obvious):
+
+- Drivers: MOCCa <- mocca.f90, SCFiteration, convergence, evolution,
+  run_single.f90, fam (fam.f90), fam_run.f90, fam_testing, gmres <-
+  fam_gmres.f90
+- Numerics and mesh: constants, vectors, preconditioning <-
+  precondition.f90, derivatives, folding, sphericalharmonics, nil8
+- Wavefunctions and bases: wavefunctions, basis_transform, transform,
+  hartreefock <- hartree-fock.f90, BCS, HFB, HFB_direct, HFB_gradient
+- Symmetry-block matrices (the matrix_refactor sprint: marker-free,
+  plain Fortran 2003+, no module dependencies): block_matrix_module <-
+  block_matrix_module.f90, angular_momentum + angular_momentum_testing,
+  linear_momentum + linear_momentum_testing
+- Densities, functional, pairing: densities, functional, parameterization,
+  pairing, pairingcutoffs, pairing_strengths, Coulombmod <- coulomb.f90,
+  cranking, moments <- moments.f90 (incl. moments_testing), momentsofinertia,
+  fission_MOI
+- I/O and infrastructure: IO, IO_aux, IO_wf, HDF5_auxiliary, Printing <-
+  printing.f90, GenInfo <- geninfo.f90, compilation, timing, version
+
+The ME / expectation-value territory of the code: `wavefunctions.f90`
+(spwf storage, symmetry-block bookkeeping, the angmom_* / spin_* ME
+routines), `momentsofinertia.f90` (J_mu matrices and inertia tensors),
+`moments.f90` (multipole expectation values), `functional.f90`
+(incl. CompCOMCorrection), `cranking.f90`, `basis_transform.f90`
+(HF <-> canonical, HFBlocks usage), and `fam.f90` (drho, dkappa, FAM
+perturbations).
+
+## Sprint documentation map
+
+The refactor sprint on this branch keeps its state in four companion
+documents at the repo root. AGENTS.md carries evergreen repo facts only —
+no step-by-step, no per-commit state:
+
+| Document | Lifetime | Contents |
+|---|---|---|
+| `mocca-symmetry-block-matrix-design-summary.md` | permanent | The authoritative design: intent, conventions, amendments, measured records. Read first when touching `block_matrix_module` or any generator/consumer of `block_matrix` |
+| `SPRINT.md` | rewritten per step | Live status: one row per landed step (commits + gates), the NEXT UP pointer, sprint conventions, operational workflow |
+| `DECISIONS.md` | until decided | Wouter's decision queue: open user decisions, pending adjudications, and the resolved record |
+| `NOTES.local.md` (gitignored) | per machine | Parked executables, validation status of local binaries, scratch locations. Never quote as repo fact |
+
+## Documentation protocol (binding for agents)
+
+1. Before any sprint step, read `SPRINT.md` (status, NEXT UP, conventions),
+   `DECISIONS.md` (the queue — do not re-litigate closed entries) and the
+   design sections your step touches. This file is not a source of sprint
+   state.
+2. Git is the record of what happened; the docs record why and what is
+   decided. A landed step gets a commit plus ONE `SPRINT.md` table row. 
+   Never restate the narrative in a second document.
+3. `SPRINT.md` is rewritten, never appended to as a diary: flip the status
+   column when a step lands, move the NEXT UP pointer, and leave the rest
+   alone.
+4. Measured conventions and amendments go into the design summary at the
+   sections they amend, dated and commit-referenced. Every measured number
+   lives in exactly one place; the SPRINT row points at it.
+5. New out-of-scope findings get registered in the personal cross-sprint
+   notes registry (see the agent's personal instructions for its location;
+   never copy that path into tracked files) when found; new user decisions
+   get a `DECISIONS.md` entry. Close entries by flipping their status —
+   never delete them.
+6. Machine-local facts (executables, which binaries are validated) belong in
+   `NOTES.local.md`, never in tracked documents.
+7. If a document disagrees with the code, the code wins — fix the document
+   in the same commit that changed the code.
