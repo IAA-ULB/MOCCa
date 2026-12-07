@@ -1947,17 +1947,20 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
       integer, parameter  :: nprobes = 24    ! Stochastic probes (item 007: 20-32)
       integer, parameter  :: kdegree = 300   ! Chebyshev degree of the damped step
       integer, parameter  :: npower_max = 2000  ! emax power-iteration ceiling
+      integer, parameter  :: npower_min = 50    ! Iterations before stability counts
+      integer, parameter  :: nstable    = 5     ! Consecutive stable steps required
       real(dp), parameter :: emax_tol = 1.0e-5_dp   ! relative RQ stability
       real(dp), parameter :: emin_margin = 15.0_dp  ! Below the input spectrum
       real(dp), parameter :: emax_margin = 5.0_dp   ! Above the power iteration
       real(dp), parameter :: emax_safety = 0.005_dp ! Fractional, on top of the margin
 
-      integer               :: b, si, i1, iso, it, s
+      integer               :: b, si, i1, iso, it, s, nstab
       integer, allocatable  :: seed(:)
       real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
       real(dp)              :: v(mv,4), hv(mv,4), emax, emin, lmin, rq
       real(dp)              :: count_est
+      logical               :: converged
 
       if(mv <= 0) call stp('spectrum_count_blocks: mesh not initialized.',    &
            &               'spectrum_count_blocks')
@@ -1991,24 +1994,40 @@ $N3   allocate(dddpr(mv,10,4))
          ! 80 steps short by 6.5 MeV on a 1052 MeV spectrum edge, Pb208
          ! 20^3) - and a too-tight bound destabilizes the Chebyshev
          ! recurrence into garbage counts. Iterate to relative stability
-         ! instead; the emax_margin covers the residual gap.
+         ! over several consecutive steps instead: inside a near-degenerate
+         ! cluster the Rayleigh quotient beats, and two consecutive values
+         ! can agree while the iterate is still climbing (the LUCIA block-7
+         ! divergence); the emax_margin covers the residual gap.
          call random_seed(size=s)
          allocate(seed(s)) ; seed = 961 + b
          call random_seed(put=seed) ; deallocate(seed)
          call random_number(v)
          v = v / sqrt(sum(v*v))
          emax = 0.0_dp
+         nstab = 0
+         converged = .false.
          do it=1,npower_max
             hv  = count_apply_h(mv, v)
             rq  = sum(v*hv)
-            if(abs(rq - emax) < emax_tol*abs(rq)) then
-               emax = rq
-               exit
+            if(it > npower_min .and. abs(rq - emax) < emax_tol*abs(rq)) then
+               nstab = nstab + 1
+               if(nstab >= nstable) then
+                  emax = rq
+                  converged = .true.
+                  exit
+               endif
+            else
+               nstab = 0
             endif
             emax = rq
             v   = hv / sqrt(sum(hv*hv))
          enddo
          emax = emax + max(emax_margin, emax_safety*abs(emax))
+         if(.not. converged)                                             &
+              &   call stp('spectrum_count_blocks: the emax power '//    &
+              &            'iteration did not stabilize within the '//   &
+              &            'step ceiling; the spectral bounds would be '//&
+              &            'unreliable.', 'spectrum_count_blocks')
 
          ! The estimate is a state count: it must lie in (0, 4*mv), the
          ! dimension of the block's sector. A diverged Chebyshev
