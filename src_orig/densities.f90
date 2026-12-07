@@ -116,7 +116,7 @@ module densities
 ! characteristics from bare `use` statements - see the interface bodies below
 ! for which submodules these are.
 use compilation, only: dp
-use geninfo, only: mv, nx, ny, nz, mpi_rank
+use geninfo, only: mv, nx, ny, nz, mpi_rank, store_derivatives, meshx, meshy, meshz, stp
 use wavefunctions,                            &
                only: nwt, nwn, nwt_local, hfpsi,               &
                      hftransfo, canpsi, candpsi, canddpsi,     &

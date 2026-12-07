@@ -123,7 +123,10 @@ module derivatives
  ! the previous hand loops were competitive.
  !==============================================================================
 
- use geninfo
+ ! The mesh geometry of GenInfo is the only dependency of this module on
+ ! the rest of MOCCa; the explicit only-list keeps GenInfo's other entities
+ ! from leaking to every consumer of the derivatives module.
+ use geninfo, only: nx, ny, nz, dx, pi
  use timing
 
  implicit none
