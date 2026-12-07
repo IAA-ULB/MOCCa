@@ -175,9 +175,9 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` (spectrum_lobpcg_module.f90) errors out at its iteration
   ceiling unless the optional `converged` output is passed; the caller then
   owns the partial (sorted) result.
-- Integration tests (`testing/integration/*.sh`) run from inside their
-  directory, follow `testing/functions.sh` conventions, and expect
-  `exec/MOCCa.<SUFFIX>.exe`.
+- Integration tests (`testing/integration/*.sh`) expect
+  `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
+  of AGENTS.md.
 
 ## Gotchas
 
@@ -189,9 +189,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` errors out at its iteration ceiling unless the optional
   `converged` output is passed; the caller then owns the partial result.
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
-  `heph_symmetries.py`; a change that compiles for one CONFIG proves
-  nothing for the others - build NLO and NLO-T at least when touching
-  marked regions.
+  `heph_symmetries.py`; per-CONFIG build discipline is in the
+  "$-markers" section of AGENTS.md.
 """
 
 
