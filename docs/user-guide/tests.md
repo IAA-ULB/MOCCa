@@ -118,6 +118,36 @@ Unit tests verify the correctness of specific code components.
 bash fam_unit_tests.sh [EXESUFFIX] [--pairing HF|HFB] [--parameterisation PARAM] [--nw NW]
 ```
 
+### Derivatives Unit Tests
+
+| Test Script | Description | Default Parameters | Verification |
+|-------------|-------------|-------------------|--------------|
+| [`derivatives_unit_tests.sh`](../testing/unit/derivatives_unit_tests.sh) | Standalone tests of the derivatives module: finite-difference Coulomb stencil and Lagrange derivatives | Configuration: NLO | Exit status; "ALL DERIVATIVES UNIT TESTS PASSED" |
+
+The driver is compiled on the fly against the Hephaestos-generated sources of
+the selected configuration (`compilation.f90`, `timing.f90`, `geninfo.f90`,
+`derivatives.f90`, `derivatives_fd.f90`); no MOCCa executable is needed. The
+tests check:
+
+- `initialize_fd_laplacian` sets the boundary-point count `BC` of the
+  enlarged Coulomb box to the requested stencil order (orders 1-4);
+- the finite-difference Coulomb laplacian is exact to machine precision
+  (1e-10) on quadratic (`x^2+y^2+z^2` → 6.0) and linear (→ 0.0) functions
+  on every plane the stencil covers — both the interior/Dirichlet path and
+  the reflected planes of symmetry-reduced axes;
+- the Lagrange first derivative and laplacian of an even Gaussian agree
+  with the analytic results to 2e-3 (spectral accuracy of the mesh).
+
+The symmetry paths exercised depend on the `REDUCE` flags of the
+configuration: all-reduced configurations (NLO, default) cover the
+reflected planes, configurations with a full-line axis (NLO-TP) cover the
+Dirichlet interior path — run both to cover everything.
+
+**Usage:**
+```bash
+bash derivatives_unit_tests.sh [CONFIG]
+```
+
 ---
 
 ## Integration Tests
