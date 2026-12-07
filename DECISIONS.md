@@ -8,7 +8,7 @@ before deciding.
 
 ## Open - user to decide
 
-### D-1 Folded-composite class labelling (JxT/JyT) — OPEN (raised 2026-11-19)
+### D-1 Folded-composite class labelling (JxT/JyT) — DECIDED (2026-12-07, by implementation)
 
 The measured folded-kinds resolution (design §14.1/§14.2/§2d) is operational,
 not principled: both folded kernels measure symmetric kind +1 storage, and the
@@ -25,6 +25,21 @@ path that names the antilinear composites honestly?
 Constraint whichever way: the kernel-transpose oracle (and for derivatives
 the mirror-kind oracle) stays the arbiter of every kind sign - never re-derive,
 re-measure.
+
+Resolution (2026-12-07, commit 69061b3d): neither of the two originally
+framed options - the type grows a `lin` classification component
+(LINEAR / ANTILINEAR, optional init input, default LINEAR). The kind rule
+branches on the species: kind = herm*sty for LINEAR objects, kind = herm
+for ANTILINEAR ones, whose `herm` is the adjoint class in the antilinear
+sense - HERMITIAN for every TR composite of a hermitian linear operator,
+by the fermionic-T theorem (O.T)† = −(T²)(O.T) = +(O.T). The
+ANTIHERMITIAN kind-completing label is retired; `herm` states a physical
+adjoint class for every object the type can hold. Guards: init refuses an
+unrecognised lin and ANTILINEAR without TR_composite; rotate refuses
+ANTILINEAR objects (bilinear U^T A U law, no consumer). The oracle
+constraint above is unchanged - the theorem replaces only the label, never
+a measurement. Design amendments: sections 2a, 2d, 3, 14.1, 15.2 of this
+date; user-guide "Linear and antilinear operators".
 
 ### D-7 Time-reversal representation of operator matrices — DECIDED (2026-11-20)
 

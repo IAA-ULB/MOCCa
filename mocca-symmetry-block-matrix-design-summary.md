@@ -162,6 +162,17 @@ eigenstate and a sigma_z = Rz.T invariant - MOCCa stores Rz eigenstates,
 so no second, z-simplex-based reality constraint exists and STy is the one
 antiunitary characteristic the type carries.
 
+AMENDED 2026-12-07 (D-1 resolution, commit 69061b3d): the (herm, sty)
+machinery above is the LINEAR-operator classification. The type gained the
+`lin` component (LINEAR / ANTILINEAR), and the kind rule branches on it:
+kind = herm*sty for LINEAR objects, kind = herm for ANTILINEAR ones, whose
+herm carries the adjoint class in the ANTILINEAR sense (the (O.T)† =
+−(T²)(O.T) convention; with fermionic T every composite of a hermitian
+linear operator is antilinear-hermitian, a theorem needing no component or
+family input). The sty input keeps its role for both species: routing the
+stored half, carried over from the honest operator. Section 3 records the
+type change; sections 14.1 and 15.2 the per-family tables.
+
 
 ### 2b. Bijection with MOCCa's HFBlocks bookkeeping (confirmed)
 
@@ -406,6 +417,13 @@ deductions consumers used to re-argue per family (trace over the
 doubled basis, mirror factors, structural zeros) become centrally
 implemented contracts (section 15.8), asserted once by the unit arms.
 
+AMENDED 2026-12-07 (D-1 resolution, commit 69061b3d): the CAVEAT above is
+resolved representationally - the sty-odd composite's ANTIHERMITIAN
+kind-completing label is retired. The composites init with the lin =
+ANTILINEAR species and herm = HERMITIAN, the antilinear adjoint class;
+kind = herm follows without the sty factor (section 3 amendment, the
+14.1/15.2 tables updated).
+
 ## 3. Type definitions
 
 Per-block storage is a rank-2 allocatable, not an offset into one flat buffer.
@@ -435,15 +453,17 @@ type :: block_matrix
                             ! 2026-11-20 - the 15.8 doubling-layer scenario);
                             ! 15 = every grading/characteristic good,
                             ! doubling layer off (the standalone default)
-  integer :: kind            ! storage kind DERIVED in init as kind =
-                            ! herm * sty (§2a): KIND_SYMMETRIC or
-                            ! KIND_ANTISYMMETRIC, never zero
+  integer :: kind            ! storage kind DERIVED in init: kind = herm*sty
+                            ! for LINEAR objects (§2a), kind = herm for
+                            ! ANTILINEAR ones (D-1 resolution, 2026-12-07):
+                            ! KIND_SYMMETRIC or KIND_ANTISYMMETRIC, never zero
   integer :: sty            ! y-time-simplex characteristic (§2a), the input
                             ! class verbatim: STY_EVEN / STY_ODD. No block
                             ! structure: tells producers and consumers which
                             ! part of the complex matrix elements the stored
                             ! real numbers are (real part / imaginary part).
-                            ! herm is recoverable as kind * sty
+                            ! herm is recoverable as kind * sty for LINEAR
+                            ! objects only
   integer :: tau            ! operator time parity: T O T^-1 = tau*O
                             ! (physical; composites inherit per 15.8).
                             ! D-7 metadata (2026-11-20): producer-supplied,
@@ -453,6 +473,11 @@ type :: block_matrix
                             ! (2d), not the honest operator. D-7 metadata
                             ! (2026-11-20): descriptive identity only,
                             ! stored verbatim, like goodqn's bit 3
+  integer :: lin            ! LINEAR / ANTILINEAR: the operator species;
+                            ! selects the kind rule (D-1 resolution,
+                            ! 2026-12-07). ANTILINEAR requires folded;
+                            ! init refuses otherwise. rotate refuses
+                            ! ANTILINEAR objects (bilinear U^T A U law)
   integer :: n               ! total basis size, sum(HFblocks)
   integer :: nblocks         ! number of stored blocks, <= 8
   type(sym_block) :: blocks(8)
@@ -494,6 +519,21 @@ disambiguates and states the operator identity. The design text keeps
 "folded composite/twin" as the concept vocabulary; only the COMPONENT
 name changed. The type-listing snippet above retains the historical name
 as the record of the landing.
+
+AMENDED 2026-12-07 (D-1 resolution by implementation, commit 69061b3d):
+the type gains the `lin` component (LINEAR / ANTILINEAR = +1 / -1, the
+2a constant pattern), an OPTIONAL init input defaulting to LINEAR so
+every honest call site is unchanged. For ANTILINEAR objects `herm` is
+the adjoint class in the antilinear sense - HERMITIAN for every TR
+composite of a hermitian linear operator, by the fermionic-T theorem -
+and kind = herm: the sty-odd composites' kind-completing ANTIHERMITIAN
+label (the D-1 overload) is retired. Guards: init refuses an
+unrecognised lin and refuses ANTILINEAR without TR_composite = .true.;
+rotate refuses ANTILINEAR objects, whose correct law would be the
+bilinear U^T A U (no consumer exists). Unit net: test_antilinear (the
+kind rule over the four (herm, sty) combinations) and refusal
+scenarios 10-12. The kind signs stay oracle-arbitrated; the theorem
+replaces only the LABEL, never a measurement.
 
 The (anti-)Hermitian operator relates partner blocks of the stored real
 numbers by `A(s',s) = kind * A(s,s')^T` with `kind = ±1`. A block
@@ -1222,6 +1262,11 @@ covered; the word-1 honest objects are structural zeros there too.
   grows an honest folded-composite constructor that does not reuse
   `herm` for a non-adjoint sign, is Wouter's decision; either way the
   oracle remains the arbiter of every kind sign, never re-derivation.
+  RESOLVED 2026-12-07 (commit 69061b3d, section 3 amendment): the
+  ANTIHERMITIAN* row above is retired - the twins init lin = ANTILINEAR,
+  herm = HERMITIAN (the antilinear adjoint class, the fermionic-T
+  theorem), kind = herm = +1 as measured. The table keeps the
+  historical labels as the record of the measurement era.
 - `J_z` needs no folded twin: the `$TR` branch consumes honest
   `angmom_z_real` within the half (J_z preserves the grading).
 
@@ -1549,6 +1594,11 @@ the bug), invisible to every consumer because CompOMCorrection
 contracts squares. The folded y row was confirmed as drafted. Both
 folded objects now carry the same per-component (herm, sty) shape as
 the landed angular-momentum family's K_x / K_y.
+AMENDED 2026-12-07 (commit 69061b3d): with the lin field (D-1
+resolution, section 3) the folded rows' herm is the antilinear adjoint
+class - HERMITIAN for both twins, lin = ANTILINEAR, kind = herm = +1
+symmetric as measured; the ANTIHERMITIAN kind-completing label of the
+nabla_y.T row is retired.
 
 - The tau column is the time parity of section 15.8's mechanism 1:
   the gradient as written is time-EVEN (T antilinear means the i of

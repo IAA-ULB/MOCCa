@@ -69,14 +69,32 @@ In a build that conserves the time simplex (`goodqn` bit 3 set — true for
 every configuration in the tree), the omitted half is identically zero and
 the stored matrix *is* the complete operator.
 
-The TR-folded composites ($J_\mu T$, $\nabla_\mu T$ — the objects whose
-ket is the time-reversed state, with MOCCa's fermionic time reversal
-$T^2 = -1$) are a special case: their class tags do not follow from the
-linear-operator algebra. They are pinned to the kernel-transpose and
-mirror oracles of the respective unit arms, which measure the mirror
-character directly at every run. **Never re-derive a composite kind
-sign**: the unit arms are the arbiter (see the design summary, sections
-14.2b and 15.2).
+## Linear and antilinear operators
+
+An operator carries one further classification: its **linearity**
+(`lin = LINEAR` or `ANTILINEAR`, an optional `init` input defaulting to
+`LINEAR`). The storage rule branches on it:
+
+- **Linear** operators: $k = \text{herm} \times \text{sty}$, as above.
+- **Antilinear** operators — the TR-folded composites
+  ($J_\mu T$, $\nabla_\mu T$; the ket is the time-reversed state, and
+  MOCCa's time reversal is fermionic, $T^2 = -1$): `herm` is the adjoint
+  class in the **antilinear** sense, and $k = \text{herm}$. Every
+  composite of a Hermitian linear operator is antilinear-Hermitian (a
+  theorem: $(OT)^\dagger = -(T^2)(OT) = +(OT)$), so production composites
+  init `herm = HERMITIAN, lin = ANTILINEAR` and store symmetric blocks.
+  `sty` keeps its role for both species: it routes which half (real or
+  imaginary part) of the complex elements is stored, carried over from
+  the honest operator.
+
+The measured kind signs of the composites remain pinned to the
+kernel-transpose and mirror oracles of the respective unit arms, which
+re-measure them at every run. **Never re-derive a composite kind sign**:
+the unit arms are the arbiter (see the design summary, sections 14.2b
+and 15.2). Two guards protect the species: `init` refuses
+`lin = ANTILINEAR` without `TR_composite = .true.`, and `rotate` refuses
+antilinear objects — a bilinear form transforms as $U^T A\, U$, not as a
+linear map, and no rotation consumer exists.
 
 ## The type-bound surface
 
