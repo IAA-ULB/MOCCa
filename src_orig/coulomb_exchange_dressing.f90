@@ -51,9 +51,12 @@ module coulomb_exchange_dressing
   ! The form factors enter as Gaussian expansions (module
   ! nucleon_charge_form_factors), G_E(q) = sum_t w_t exp[-(q r_t / 2)^2], so the
   ! square is a double sum of Gaussians and each integral has the closed form
-  ! f(alpha), alpha = k_F^2 (r_t^2 + r_u^2)/4, implemented below.  zeta(rho) is
-  ! an O(N^2) closed-form evaluation per mesh point: deterministic, no
-  ! quadrature, no fitted constants.
+  ! f(alpha), alpha = k_F^2 (r_t^2 + r_u^2)/4, implemented below.  zeta(rho)
+  ! and mu(rho) are pure functions of k_F: they are tabulated once on a
+  ! uniform k_F grid and recovered by cubic interpolation, since the direct
+  ! O(N^2) closed-form evaluation per mesh point dominates the
+  ! dressed-exchange cost.  nu(rho) is only needed for linear response and is
+  ! evaluated directly.  Deterministic, no quadrature, no fitted constants.
   !
   ! Units: rho in fm^-3, k_F in fm^-1, e^2 = 1.439964 MeV fm.
   !==============================================================================
@@ -90,6 +93,17 @@ module coulomb_exchange_dressing
   real(kind=dp), allocatable :: p_weight(:), p_r2_quarter(:)
   real(kind=dp), allocatable :: n_weight(:), n_r2_quarter(:)
 
+  !------------------------------------------------------------------------------
+  ! Uniform k_F grids of zeta = (4/3)F and mu = (4F + k_F F')/3 per species,
+  ! built in build_exchange_dressing; grid spacing 2e-3 fm^-1 so the cubic
+  ! interpolation error (~kf_step^4) is far below the 1e-8 test tolerances.
+  ! Unallocated for point species (their factors are the constants 1).
+  !------------------------------------------------------------------------------
+  real(kind=dp), parameter :: kf_table_max = 4.0_dp   ! fm^-1: rho ~ 1.35 fm^-3
+  integer, parameter :: kf_table_intervals = 2000
+  real(kind=dp), allocatable :: p_zeta(:), p_mu(:)
+  real(kind=dp), allocatable :: n_zeta(:), n_mu(:)
+
   ! Closed form of the lens integral f(alpha) loses precision by cancellation
   ! below this alpha; the Taylor series (f(0) = 3/4) takes over there.
   real(kind=dp), parameter :: alpha_series_max = 1.0e-3_dp
@@ -113,7 +127,71 @@ contains
 
     dressing_active = (allocated(p_weight) .or. allocated(n_weight))
 
+    if (allocated(p_weight)) then
+      call build_factor_tables(proton_species, p_zeta, p_mu)
+    else
+      if (allocated(p_zeta)) deallocate (p_zeta)
+      if (allocated(p_mu)) deallocate (p_mu)
+    end if
+    if (allocated(n_weight)) then
+      call build_factor_tables(neutron_species, n_zeta, n_mu)
+    else
+      if (allocated(n_zeta)) deallocate (n_zeta)
+      if (allocated(n_mu)) deallocate (n_mu)
+    end if
+
   end subroutine build_exchange_dressing
+
+  subroutine build_factor_tables(species, zeta_table, mu_table)
+    !---------------------------------------------------------------------------
+    ! Fills the uniform-k_F tables of zeta and mu of one species by direct
+    ! lens-factor evaluation; a one-time O(N_grid N_pair^2) cost.
+    !---------------------------------------------------------------------------
+    ! Input:  species - proton_species or neutron_species
+    ! Output: zeta_table, mu_table - the tabulated factors on the
+    !         [0, kf_table_max] grid
+    !---------------------------------------------------------------------------
+    integer, intent(in)                     :: species
+    real(kind=dp), allocatable, intent(out) :: zeta_table(:), mu_table(:)
+
+    integer  :: i
+    real(kind=dp) :: kf
+
+    allocate (zeta_table(0:kf_table_intervals), mu_table(0:kf_table_intervals))
+    do i = 0, kf_table_intervals
+      kf = kf_table_max*i/kf_table_intervals
+      zeta_table(i) = (4.0_dp/3.0_dp)*lens_factor(kf, 0, species)
+      mu_table(i) = lens_factor(kf, 1, species)/3.0_dp
+    enddo
+  end subroutine build_factor_tables
+
+  pure function table_lookup(table, kf) result(value)
+    !---------------------------------------------------------------------------
+    ! Cubic Lagrange interpolation on the uniform k_F grid; k_F is clamped
+    ! to the tabulated range (densities beyond kf_table_max are unphysical).
+    !---------------------------------------------------------------------------
+    ! Input:  table - values on [0, kf_table_max], spacing
+    !                 kf_table_max/kf_table_intervals
+    !         kf    - the Fermi momentum (fm^-1)
+    ! Output: value - the interpolated table value
+    !---------------------------------------------------------------------------
+    real(kind=dp), intent(in) :: table(:)
+    real(kind=dp), intent(in) :: kf
+    real(kind=dp)             :: value
+
+    real(kind=dp) :: step, x, s
+    integer       :: i, n
+
+    n = size(table)
+    step = kf_table_max/kf_table_intervals
+    x = max(0.0_dp, min(kf, kf_table_max))/step
+    i = min(max(int(x) + 1, 2), n - 2)
+    s = x - (i - 1)
+    value = -s*(s - 1.0_dp)*(s - 2.0_dp)/6.0_dp*table(i - 1)                &
+    &     + (s + 1.0_dp)*(s - 1.0_dp)*(s - 2.0_dp)/2.0_dp*table(i)          &
+    &     - (s + 1.0_dp)*s*(s - 2.0_dp)/2.0_dp*table(i + 1)                 &
+    &     + (s + 1.0_dp)*s*(s - 1.0_dp)/6.0_dp*table(i + 2)
+  end function table_lookup
 
   subroutine reset_exchange_dressing()
     !---------------------------------------------------------------------------
@@ -126,6 +204,10 @@ contains
     if (allocated(p_r2_quarter)) deallocate (p_r2_quarter)
     if (allocated(n_weight))     deallocate (n_weight)
     if (allocated(n_r2_quarter)) deallocate (n_r2_quarter)
+    if (allocated(p_zeta))   deallocate (p_zeta)
+    if (allocated(p_mu))     deallocate (p_mu)
+    if (allocated(n_zeta))   deallocate (n_zeta)
+    if (allocated(n_mu))     deallocate (n_mu)
 
   end subroutine reset_exchange_dressing
 
@@ -181,7 +263,19 @@ contains
     end if
 
     kf = (3.0_dp*pi*pi*rho)**(1.0_dp/3.0_dp)
-    zeta = (4.0_dp/3.0_dp)*lens_factor(kf, 0, species)
+    if (species == proton_species) then
+      if (.not. allocated(p_zeta)) then
+        zeta = 1.0_dp
+        return
+      end if
+      zeta = table_lookup(p_zeta, kf)
+    else
+      if (.not. allocated(n_zeta)) then
+        zeta = 1.0_dp
+        return
+      end if
+      zeta = table_lookup(n_zeta, kf)
+    end if
   end function zeta_exchange
 
   elemental function slater_potential_factor(rho, species) result(mu)
@@ -205,7 +299,19 @@ contains
     end if
 
     kf = (3.0_dp*pi*pi*rho)**(1.0_dp/3.0_dp)
-    mu = lens_factor(kf, 1, species)/3.0_dp
+    if (species == proton_species) then
+      if (.not. allocated(p_mu)) then
+        mu = 1.0_dp
+        return
+      end if
+      mu = table_lookup(p_mu, kf)
+    else
+      if (.not. allocated(n_mu)) then
+        mu = 1.0_dp
+        return
+      end if
+      mu = table_lookup(n_mu, kf)
+    end if
   end function slater_potential_factor
 
   elemental function slater_response_factor(rho, species) result(nu)
