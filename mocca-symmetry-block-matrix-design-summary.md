@@ -835,7 +835,7 @@ ever made a block_matrix over a qp bookkeeping), the canonical-basis
 operator chains of the momentsofinertia / Ksum families, and the
 whole-matrix `transform_mat` call sites once their callers migrate.
 
-AMENDED 2026-12-07 (first consumer migration, commits 69061b3d..): the
+AMENDED 2026-12-07 (first consumer migration, commits 69061b3d, 9ecd23b6): the
 `sym_rotation` type gains the PAIR constructor `init_pair(HFBlocks, s, C,
 [tol])`: the identity rotation with the Kramers pair (s, IEOR(s,1))
 extracted from the full n x n array C, the pair's coupling sub-block
