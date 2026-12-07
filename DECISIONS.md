@@ -174,7 +174,8 @@ future consumer, not before.
   reduced-mesh chamber residues, not kernel errors (design §14.2b RESOLVED);
   the "jz_ij is always a real number" premise is judged green. One genuine
   transcription bug existed in a dead kernel and was fixed (caller-less,
-  FOUND_BUGS.md F-2).
+  former F-2, commit 2421931f; the measure-never-trust-the-tag lesson
+  lives in the personal notes registry's pitfalls file).
 - 2026-11-19: parity-odd FAM fields in parity-conserving builds NaN by
   construction, identically in the parked pre-refactor anchor - not a
   regression; making them available is a long-term goal of this refactor.

@@ -7,7 +7,10 @@ amendment sections - never restated here.
 - Authoritative design: `mocca-symmetry-block-matrix-design-summary.md`
   (repo root). Read it before touching block_matrix_module or any generator.
 - Sprint constraints and operational workflow: sections below.
-- Open user decisions: `DECISIONS.md`. Out-of-scope findings: `FOUND_BUGS.md`.
+- Open user decisions: `DECISIONS.md`. Out-of-scope findings: registered
+  in the personal cross-sprint notes registry (former FOUND_BUGS.md,
+  removed from the repo 2026-11; F-1..F-12 remain traceable in git
+  history), with F-3/F-7/F-8 cross-referenced as items 076/079/080 there.
 - Machine-local state (executables, anchors, scratch dirs):
   `NOTES.local.md` (gitignored).
 
@@ -92,7 +95,8 @@ Deferred / parked (not lost - do not re-litigate):
 - Parity-odd FAM FIELDS in parity-conserving builds NaN by construction (the
   FAM machinery cannot represent a parity-breaking excitation; identical in
   the parked pre-refactor anchor). The working scenario is the parity-broken
-  build. NLO-P fam validation scenarios: see FOUND_BUGS.md F-7 and NOTES.local.
+  build. NLO-P fam validation scenarios: see registry item 079 and
+  NOTES.local.
 - The unit_test flag lives in &mesh/ (geninfo) and arms every executable's
   own suite: moments from Run_MOCCa, fam from fam_run, plus the
   angular-momentum and linear-momentum arms (wired in mocca.f90, before
@@ -105,7 +109,7 @@ Deferred / parked (not lost - do not re-litigate):
 - Quick compile iterations: debug profile -
   `make CONFIG=X clean` then `make CONFIG=X mf INCLUDE=gnu-debug` (-O0,
   bounds checks, no HDF5). The debug profile is again usable for every
-  CONFIG now that the Coulomb crash of FOUND_BUGS.md F-1 is fixed.
+  CONFIG now that the Coulomb crash (former F-1, fixed in 0d883c19) is fixed.
 - The root `make.inc` stays frozen (-O3 + HDF5) and must back every numerical
   gate or golden comparison (it is the trust anchor for the golden logs and
   parked executables). make.inc is outside the dependency graph: an
@@ -122,4 +126,5 @@ Deferred / parked (not lost - do not re-litigate):
   mid-run - judge oracle numbers on production-like inputs only). The hook
   fires per calc_collective_inertia call - keep maxiter small in dev runs.
 - fam_unit_tests.sh needs --parameterisation SLy4 under NLO fam builds - the
-  t0t3 default stops silently without running anything (FOUND_BUGS.md F-6).
+  t0t3 default stops silently without running anything (former F-6, fixed
+  in b10916c8).

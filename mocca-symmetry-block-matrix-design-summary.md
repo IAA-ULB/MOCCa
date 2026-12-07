@@ -12,7 +12,8 @@ measured records - each amendment stays inline in the section it amends,
 dated and commit-referenced. It deliberately carries no running progress
 narrative: live step status (one row per landed step, commit hashes and
 executed gates) is in `SPRINT.md`, open user decisions in `DECISIONS.md`,
-and out-of-scope findings in `FOUND_BUGS.md` - all at the repo root.
+and out-of-scope findings in the personal cross-sprint notes registry
+(see SPRINT.md's header note) - the tracked ones at the repo root.
 
 ## 1. Purpose and scope
 
