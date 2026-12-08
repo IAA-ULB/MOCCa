@@ -358,15 +358,6 @@ $POTENTIALPRECON
 #endif
 
 
-  module subroutine clean_potentials()
-    !---------------------------------------------------------------------------
-    ! Clean up the allocated potentials for multiple runs.
-    !---------------------------------------------------------------------------
-    call reset_potential_history()
-
-  end subroutine clean_potentials
-
-
 module subroutine save_potential_history(F_in, F_out)
     !---------------------------------------------------------------------------
     ! Update the history of the mean-field densities, before calculating an

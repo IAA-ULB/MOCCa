@@ -75,9 +75,11 @@ hand-maintained contracts and gotchas. Regenerate the index with
   owns the partial (sorted) result.
 - The Anderson history (`Potential_iterates`/`Potential_updates`,
   functional.f90) is only valid for one fixed-point map: `reset_potential_history`
-  clears it and must be called at regime jumps (potential freeze release) and
-  between runs (`clean_potentials` does the latter). `save_potential_history`
-  reallocates on the next call.
+  clears it and is called at regime jumps (potential freeze release). Note the
+  `clean_*` family (BCS, coulomb, derivatives, evolution, geninfo, HFB,
+  moments, pairing, pairingcutoffs, wavefunctions) is dead code with no
+  caller, so no multi-run cleanup path exists; a second `Run_MOCCa` in one
+  process inherits stale state.
 - Integration tests (`testing/integration/*.sh`) expect
   `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
   of AGENTS.md.

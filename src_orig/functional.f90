@@ -342,8 +342,6 @@ $DECLARATION
     type(PotentialVector), intent(in) :: F_in, F_out
     type(PotentialVector)             :: F
   end function precondition_potentials
-    module subroutine clean_potentials()
-  end subroutine clean_potentials
     module subroutine save_potential_history(F_in, F_out)
     type(PotentialVector), intent(in) :: F_in, F_out
   end subroutine save_potential_history
