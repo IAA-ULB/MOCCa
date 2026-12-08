@@ -115,6 +115,15 @@ calcJ2andBelyaev_HFB and any later ME consumer): land them marker-free
 and scenario-blind from the start, not as a later cleanup. Accessor/api
 designs must be judged against this constraint.
 
+FOLLOW-UP DISCHARGED 2026-12-08 (SPRINT row 25, user direction): the
+folded flag of Nabla_half_fm is gone - the choice on goodqn bit 4
+inside the producer, the $TR/$NTR gate at the CompCOMCorrection call
+site deleted. The $TR/$NTR contraction gates of the migrated
+calcJ2andBelyaev_HFB (J2_pairing_cut loops) stay PARKED on D-5 by user
+direction: they encode distinct physics (half- vs full-density
+weights, folded x/y pairing terms only while T is conserved), not a
+flag residue.
+
 ### D-9 Angular-momentum house-cleaning: the diagonal-only path — DECIDED (2026-12-08, user directive)
 
 The remaining mesh-space angular-momentum matrices scattered over

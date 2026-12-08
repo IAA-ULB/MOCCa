@@ -103,6 +103,7 @@ module linear_momentum_testing
   use block_matrix_module, only: KIND_SYMMETRIC
   use linear_momentum,   only: AX_X, AX_Y, AX_Z
   use linear_momentum,   only: Nabla_spme_matrix, Nabla_half_fm
+  use linear_momentum,   only: NablaT_half_fm
   use linear_momentum,   only: get_nabla_block, TAU_NABLAFAM
   use linear_momentum,   only: get_nabla_complete
 
@@ -822,32 +823,47 @@ contains
 !===============================================================================
   subroutine check_halffm(mu, M, ifail)
     !------------------------------------------------------------------------------
-    ! Production-lane check (D-7, 15.9 row 2): the demoted twin machinery
-    !  serves production only through Nabla_half_fm's folded branch - the
-    !  CompCOMCorrection lane. Its dense output must agree with this
-    !  arm's own twin construction, so the private engine stays covered
-    !  through its public face.
+    ! Production-lane check (D-7, 15.9 row 2, amended by the D-8
+    !  follow-up): the twin engine is private and production reaches it
+    !  only through the scenario-blind Nabla_half_fm while T is
+    !  conserved. The explicit NablaT_half_fm reference must agree with
+    !  this arm's own twin construction, and while T is conserved the
+    !  scenario-blind lane itself must serve the same twin - the
+    !  producer-side choice of goodqn bit 4, asserted here.
     !------------------------------------------------------------------------------
     integer, intent(in)   :: mu
     type(block_matrix), intent(in) :: M
     integer, intent(out)  :: ifail
 
-    real(KIND=dp), allocatable :: D(:, :), Dloc(:, :)
+    real(KIND=dp), allocatable :: D(:, :), Dloc(:, :), Dsc(:, :)
     real(KIND=dp) :: dev, amax
 
     ifail = 0
     dev = 0.0d0
     amax = 0.0d0
-    D = Nabla_half_fm(mu, .true., 'HF')
+    D = NablaT_half_fm(mu, 'HF')
     Dloc = M%dense()
     dev = maxval(abs(D - Dloc))
     if (dev .gt. 0.0d0) amax = max(maxval(abs(D)), maxval(abs(Dloc)))
     if (dev .gt. tol*max(1.0d0, amax)) then
       ifail = 1
-      print *, '  halffm FAIL: production lane differs from the twin, max',   &
-      &         dev
+      print *, '  halffm FAIL: twin reference differs from the local twin,',   &
+      &         ' max', dev
     else
-      print *, '  halffm: production lane agrees with the twin. max', dev
+      print *, '  halffm: twin reference agrees with the twin. max', dev
+    endif
+
+    if (btest(goodqn, 4)) then
+      Dsc = Nabla_half_fm(mu, 'HF')
+      dev = maxval(abs(Dsc - Dloc))
+      if (dev .gt. tol*max(1.0d0, amax)) then
+        ifail = 1
+        print *, '  halffm FAIL: scenario-blind lane does not serve the',     &
+        &         ' twin, max', dev
+      else
+        print *, '  halffm: scenario-blind lane serves the twin. max', dev
+      endif
+      deallocate (Dsc)
     endif
     deallocate (D)
     deallocate (Dloc)

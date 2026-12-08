@@ -58,11 +58,13 @@ module linear_momentum
   !       in reverse, consumer-invisible because every consumer
   !       contracts squares; the record lives in design 15.2.
   !
-  ! D-7 / design 15.9 row 2 (2026-11-20): the five-object public
-  !  interface collapses. The public face is the honest generator, the
-  !  Nabla_half_fm packaging (its folded branch is the private twin
-  !  engine, the CompCOMCorrection production lane) and the accessor;
-  !  the eager twin sibling entry is private since this row.
+  ! D-7 / design 15.9 row 2 (2026-11-20), D-8 follow-up (2026-12-08):
+  !  the five-object public interface collapses. The public face is
+  !  the honest generator, the scenario-blind Nabla_half_fm packaging
+  !  (its folded branch is the private twin engine, the CompCOMCorrection
+  !  lane while T is conserved), the accessor and the explicit
+  !  NablaT_half_fm twin reference of the unit arm; the eager twin
+  !  sibling entry is private since this row.
   !
   ! The generators wrap the legacy per-pair arithmetic VERBATIM - one
   !  dv*sum per stored pair, the exact component contractions of
@@ -149,6 +151,7 @@ module linear_momentum
   public :: Nabla_params
   public :: Nabla_spme_matrix
   public :: Nabla_half_fm
+  public :: NablaT_half_fm
   public :: get_nabla_block
   public :: get_nabla_complete
 
@@ -485,33 +488,59 @@ contains
     endif
   end subroutine Nabla_basis_derive
   !----------------------------------------------------------------------------
-  function Nabla_half_fm(mu, folded, spwf_basis) result(me)
+  function Nabla_half_fm(mu, spwf_basis) result(me)
     !---------------------------------------------------------------------------
     ! Dense legacy shape of the stored half of the selected object, the
     !  Qlm_spme_fm precedent: the partner-reconstructing dense expansion of
     !  the block_matrix built by the generators, real(nwt, nwt).
+    !  Scenario-blind (D-8): the honest \nabla_mu for z in every build and
+    !  for x/y while T is broken (goodqn bit 4 clear); while T is
+    !  conserved the same x/y request serves the TR-folded composite -
+    !  the CompCOMCorrection convention. The scenario stays with the
+    !  object's bits, never a Hephaestos marker at the call site.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
-    !   mu        : component selector, AX_X / AX_Y (/ AX_Z if not folded)
-    !   folded    : .true. for the \nabla_mu.T composite
+    !   mu        : component selector, AX_X / AX_Y / AX_Z
     !   spwf_basis: 'HF' / 'CAN' / 'DEN'
     ! Output:
     !   me        : the dense stored half, real(nwt, nwt)
     !---------------------------------------------------------------------------
     integer, intent(in)          :: mu
-    logical, intent(in)          :: folded
     character(len=*), intent(in) :: spwf_basis
     real(KIND=dp), allocatable   :: me(:, :)
 
     type(block_matrix) :: M
 
-    if (folded) then
-      call NablaT_spme_matrix(mu, spwf_basis, M)
-    else
+    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
       call Nabla_spme_matrix(mu, spwf_basis, M)
+    else
+      call NablaT_spme_matrix(mu, spwf_basis, M)
     endif
     me = M%dense()
   end function Nabla_half_fm
+  !----------------------------------------------------------------------------
+  function NablaT_half_fm(mu, spwf_basis) result(me)
+    !---------------------------------------------------------------------------
+    ! Dense reference of the TR-folded composite \nabla_mu.T, the unit
+    !  arm's explicit access to the private twin engine. No production
+    !  consumer: production reaches the twin through the scenario-blind
+    !  Nabla_half_fm while T is conserved.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu        : component selector, AX_X / AX_Y
+    !   spwf_basis: 'HF' / 'CAN' / 'DEN', see Nabla_spme_matrix
+    ! Output:
+    !   me        : the dense stored half of the composite
+    !---------------------------------------------------------------------------
+    integer, intent(in)          :: mu
+    character(len=*), intent(in) :: spwf_basis
+    real(KIND=dp), allocatable   :: me(:, :)
+
+    type(block_matrix) :: M
+
+    call NablaT_spme_matrix(mu, spwf_basis, M)
+    me = M%dense()
+  end function NablaT_half_fm
   !----------------------------------------------------------------------------
   subroutine get_nabla_block(mu, srow, scol, spwf_basis, A)
     !---------------------------------------------------------------------------

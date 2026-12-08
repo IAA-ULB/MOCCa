@@ -645,17 +645,16 @@ $NTR    endif
 
       ! The gradient matrix elements from the linear_momentum generators
       ! on block_matrix (design 15), in the canonical 'DEN' basis of rho_can
-      ! and kappa_can: the honest trio in TR-broken builds, the TR-folded
-      ! twins plus the honest nabla_z in TR-conserving ones - the same
-      ! array contents the legacy compNablaMelements carried (the unit
-      ! arm of linear_momentum_testing is the A/B), one dense array per
-      ! component in the legacy half conventions: x/z the Re half
-      ! [legacy slot (mu,1)], y the Im half [legacy slot (2,2)].
-$NTR   NablaME_x = Nabla_half_fm(AX_X, .false., 'DEN')
-$NTR   NablaME_y = Nabla_half_fm(AX_Y, .false., 'DEN')
-$TR    NablaME_x = Nabla_half_fm(AX_X, .true. , 'DEN')
-$TR    NablaME_y = Nabla_half_fm(AX_Y, .true. , 'DEN')
-      NablaME_z = Nabla_half_fm(AX_Z, .false., 'DEN')
+      ! and kappa_can - scenario-blind per D-8: the honest trio in
+      ! TR-broken builds, the TR-folded twins plus the honest nabla_z in
+      ! TR-conserving ones, the choice on goodqn bit 4 inside the
+      ! producer - the same array contents the legacy compNablaMelements
+      ! carried (the unit arm of linear_momentum_testing is the A/B), one
+      ! dense array per component in the legacy half conventions: x/z
+      ! the Re half [legacy slot (mu,1)], y the Im half [legacy slot (2,2)].
+      NablaME_x = Nabla_half_fm(AX_X, 'DEN')
+      NablaME_y = Nabla_half_fm(AX_Y, 'DEN')
+      NablaME_z = Nabla_half_fm(AX_Z, 'DEN')
       call start_timer(T_com2_summation)
 
       COMCorrection(2,:) = 0.0
@@ -1036,7 +1035,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     ! ('DEN') basis from the linear_momentum generator on block_matrix (design
     ! 15.5 row 3): the honest z-component, Re half - identical content to the
     ! legacy compNablaMElements slot (3,1).
-    Psp            =  Nabla_half_fm(AX_Z, .false., 'DEN')
+    Psp            =  Nabla_half_fm(AX_Z, 'DEN')
     if(pairingtype.eq.2) then
       ! Attention, in a HFB calculation these are the matrix elements in the 
       ! canonical basis, while Bogoliubov refers to the HF basis. So, we 

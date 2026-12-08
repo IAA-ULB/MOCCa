@@ -1611,6 +1611,22 @@ Hephaestos marker, no folded flag, no scenario branching at the
 consumer). It is the J analogue of Nabla_half_fm minus the folded
 argument the gradient entry still carries.
 
+AMENDED 2026-12-08 (D-8 follow-up, SPRINT row 25): the gradient entry
+loses that last folded argument. Nabla_half_fm(mu, spwf_basis) is
+scenario-blind - honest \nabla_mu for z in every build and for x/y
+while T is broken, the TR-folded composite for x/y while T is
+conserved, the choice on goodqn bit 4 inside the producer - and the
+`$TR`/`$NTR` gate at the CompCOMCorrection call site
+(functional_energy) disappears; the Psp call loses the explicit
+.false. The arm's explicit folded access moves to the public
+NablaT_half_fm reference (no production consumer), and check_halffm
+additionally asserts the scenario-blind lane serves the twin while
+bit 4 is set - measured 0.0 on NLO and NLO-P, skipped by design on
+NLO-T. The `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB
+(J2_pairing_cut loops) are NOT this amendment: they encode distinct
+physics (half- vs full-density weights, folded x/y terms only while
+T is conserved) and stay parked on D-5 by user direction.
+
 AMENDED 2026-12-08 (the step-22 defect fix): the family interface is
 three public honest generators (`Jmu_honest_matrix`, the 2026-11-19
 `Jmu_spme_matrix` renamed so every call site declares its intent) plus
