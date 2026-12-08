@@ -167,15 +167,27 @@ Observations:
   default unchanged), the (30/35) run above reproduces the same
   trajectory bit-for-bit at the same cost (36 730 vs 36 962 h
   applications, same 92 SCF iterations, same energy): the tail states
-  were never the binding constraint. The two real costs are
-  tolerance-independent: the deflation pre-pass applies h to every
-  state of the block at every solve call, and the cold-phase occupied/
-  tail classification churns to its 6-round cap (~23 real solve calls
-  per SCF iteration over the first ~15 iterations). The levers that
-  matter are therefore structural: skip converged tail states across
-  SCF iterations (their only role is the classification), add
-  hysteresis to the strict/tail mask, and/or restrict reclassification
-  rounds to the states near the Fermi surface.
+  were never the binding constraint.
+- Negative result: capping the reclassification rounds changes
+  nothing. With the `nround` loop capped at 2 (and a warning print
+  replacing the abort when the classification does not stabilize),
+  the (30/35) run is again bit-identical (36 962 h applications,
+  92 SCF iterations, same energy, same d2h) and the cap never
+  engages: the strict/tail mask is stable after ONE round at every
+  SCF iteration, cold phase included. The earlier reading of a
+  6-round churn (~23 solve calls per SCF iteration) was a parsing
+  error - those were the inner LOBPCG iterations, not solve calls.
+  The reclassification machinery is not a cost driver here.
+- Where the h applications actually go at (30/35): ~4 solve calls per
+  SCF iteration (one per block), each opening with a deflation
+  pre-pass that applies h to ALL states of the block: 4 x 65 = ~260
+  of the ~400 per-SCF-iteration applications are pre-pass re-checks,
+  two-thirds of them on unoccupied states; the remainder are the
+  inner LOBPCG iterations of the active set (~20 early, decaying to
+  1 per block). The structural lever that matters is therefore the
+  pre-pass: cache converged tail states across SCF iterations (their
+  only role is the classification; skip their h application unless
+  they sit within a margin of the Fermi energy or the mask moved).
 
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 

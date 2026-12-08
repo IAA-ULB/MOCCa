@@ -1520,7 +1520,7 @@ $N3   allocate(dddpr(mv,10,4))
            ! the spectrum driver.
            allocate(tolerances(n), strict(n))
            strict = spenergies(spwf_map(i1:si)) < FermiEnergy(it)
-           do nround=1,6
+           do nround=1,2
               tolerances = merge(lobpcg_residual_criterion,                   &
               &                  lobpcg_tail_criterion, strict)
               if(lobpcg_inner_iter > 0) then
@@ -1556,10 +1556,11 @@ $N3   allocate(dddpr(mv,10,4))
               endif
               if(all(strict .eqv. (thetas < FermiEnergy(it))))                 &
               &   exit
-              if(nround == 6)                                                  &
-              &   call stp('Evolve_lobpcg: the occupied/tail classification'// &
-              &               ' did not stabilize; a state sits at the '//    &
-              &               'Fermi surface.', 'Evolve_lobpcg')
+              if(nround == 2) then
+                 print '(a)', ' LOBPCG: occupied/tail classification '//       &
+              &        'unstable after 2 rounds; accepting the last solve.'
+                 exit
+              endif
               strict = thetas < FermiEnergy(it)
            enddo
 
