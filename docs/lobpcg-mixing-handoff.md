@@ -1,0 +1,188 @@
+# Hand-off: LOBPCG mean-field evolution — status and the mixing plan
+
+Working notes for a future instance picking up the LOBPCG evolution work
+on the branch `vibe/lobpcg-meanfield-fd9e2b`. Assumes AGENTS.md context.
+The org registry item for the plan below is
+`spectrum/069_lobpcg_anderson_mixing.org` (ID 069).
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+## 1. Where things stand
+
+All of this is on `vibe/lobpcg-meanfield-fd9e2b`, merged from
+`derivatives-submodule-dev` (67abd3b5):
+
+1. `Evolve_lobpcg` (src_orig/evolution.f90): fixed-block LOBPCG per
+   symmetry block, warm-started, dispatch by `strategy='LOBPCG'` in
+   `&evolution`. Serial and HF/BCS only; errors out for MPI and HFB.
+2. The preconditioner `lobpcg_apply_m` applies the shifted Kronecker
+   inverse Laplacian directly, `(b_k + a_kin D)^-1 =
+   (1/a_kin)(D + b_k/a_kin)^-1` per spinor component via `Derive_inv_lap`
+   (commit 29af8357). This replaced a per-component CG solve.
+3. The potentials are combined once per solve; `lobpcg_apply_h` uses
+   `apply_sphamil_prec` (commit 8d4fd10a).
+4. Fixed on the way (blocking, pre-existing): the item-043 diagnostics in
+   `spectrum_lobpcg_module.f90` evaluated `residuals(k)` with `k=0`
+   inside a single `.or.` — Fortran does not short-circuit; every
+   `Evolve_lobpcg` run crashed under bounds checking. Nested branches.
+
+### Benchmarks (minimal.sh NLO variant with `strategy='LOBPCG'`)
+
+O16/SLy4, 12^3 mesh, gfortran -O3, serial, idle machine, 3 runs each:
+
+| Configuration                          | Wall clock     |
+|----------------------------------------|----------------|
+| CG preconditioner                      | 28.2–29.7 s    |
+| Direct inverse-Laplacian preconditioner | 11.4–11.9 s    |
+| Heavy-ball (default strategy)           | 2.9–3.1 s      |
+
+Key observations from the timer tables:
+
+- The SCF trajectory is bit-identical between CG and direct
+  preconditioner (617 SCF iterations, 614 inner LOBPCG iterations,
+  energy -128.513125 MeV): the CG was already near-exact, the 2.5x is
+  purely cheaper preconditioner applications.
+- Steady state is ~1 inner LOBPCG iteration per symmetry block per SCF
+  update (6 summed over the active blocks; 35 on the cold first
+  iteration, decaying within ~18 SCF iterations). That is the floor the
+  algorithm admits; capping via `lobpcg_inner_iter` buys nothing here.
+- After the preconditioner fix the bottleneck is the h applications
+  (~48% of the run: potential action 26%, on-the-fly derivatives 22%),
+  then the projected eigensolve (11%), then preconditioner (7%) and
+  orthonormalization (6.5%). The projected-eigensolve items (org 042)
+  matter at hundreds of states per block, not here.
+
+### Open loose ends
+
+- A clean idle-machine timing of commit 8d4fd10a (the
+  `apply_sphamil_prec` swap) is still pending: functionally verified
+  (energy and trajectory unchanged, the `SpHamil: pot copy+combine` timer
+  ~4.5% is gone from the table), but the measured runs were polluted by
+  external load. Expected gain: only that 4.5%.
+- The local `make.inc` was switched from -O0 (bounds check) to -O3 for
+  the benchmarks. Revert the OPTFLAGS line for debug work; a make.inc
+  change does not trigger recompiles (AGENTS.md).
+- Benchmarking recipe (nothing committed): copy `minimal.sh`, add
+  `strategy='LOBPCG'` to the `&evolution` namelist, copy `$outfile` out
+  before `teardown_test_env` (teardown destroys logs/), 3 runs with
+  `/usr/bin/time`. The solver is deterministic (RNG seeded from a call
+  counter), so A/B comparisons of the iteration trajectory are exact.
+
+## 2. The plan: Anderson/DIIS mixing under LOBPCG
+
+### 2.1 What exists already
+
+No new algorithm is needed. `AndersonMixPotentials`
+(src_orig/scfiteration.f90, compiled for $FAM == 0) is Anderson
+acceleration on preconditioned potential updates, in the Herbst–Levitt
+formulation (arXiv:2109.14018). It is dispatched by `mixingscheme = 1`
+in `&scfiteration`, depth from `memory`, step from `mixstepsize`. The
+history (`Potential_iterates`, `Potential_updates`) is maintained by
+`save_potential_history` (functional_potentials.f90); the stored updates
+are already preconditioned by `precondition_potentials` (Kerker-type
+high-pass, `kerker_k0`; Skyrme fields via the $POTENTIALPRECON block).
+
+So the input keywords already exist; no interface change is needed
+unless their semantics change.
+
+### 2.2 Why it never worked with heavy-ball (and why LOBPCG is different)
+
+Anderson/DIIS requires a deterministic fixed-point map: the density —
+hence the output potentials — must be a single-valued function of the
+input potentials, i.e. the spwfs fed to the density must be the exact
+eigenstates of the current potential. With heavy-ball they lag (partial
+gradient-flow step plus momentum), so R(V_n) depends on the whole spwf
+trajectory, not on V_n alone. The residual `δF_n = P^-1(F(R_n) - V_n)`
+then conflates potential self-consistency error with spwf lag; the lag
+is history-dependent, so the Anderson subspace mixes iterates that do
+not lie on any single fixed-point map. Ill-conditioned Gram matrices
+(the routine prints a condition number for exactly this reason) and
+extrapolation that amplifies instead of accelerating follow.
+
+With the LOBPCG evolution the spwfs are the (near-)exact lowest
+eigenstates of the current potentials at every SCF iteration, so
+V -> F(R(V)) is a true single-valued fixed-point map and `δF_n` measures
+pure potential inconsistency. This is the standard DFT pairing —
+converged inner eigensolve + preconditioned DIIS/Anderson outer loop.
+Expectation: the 617-iteration SCF trajectory on minimal.sh compresses
+substantially; this is the route by which LOBPCG could beat heavy-ball
+overall.
+
+### 2.3 Work items
+
+In dependency order:
+
+1. **Regularize the least-squares.** `AndersonMixPotentials` already
+   diagonalizes the Gram matrix for its condition diagnostic and then
+   ignores it, solving with DSYSV instead. Solve in the eigenbasis and
+   drop eigenvalues below a cutoff (regularized pseudo-inverse). Few
+   lines; the DSYEV is already there. This is the classic DIIS
+   robustness fix and the reason the condition number was printed.
+2. **Silence the debug output.** The condition number, `MIXCOEFFS` and
+   2x2-submatrix prints fire every SCF iteration; put them behind
+   `printiter` or delete them.
+3. **Clear the history on regime jumps.** Stale iterates poison the
+   subspace whenever the map changes discontinuously: the potential
+   freeze logic (`freezeiter` / `d2H_freeze` release in
+   iterate_mean_field), pairing-window changes, spectrum reclassification
+   events. Add a history reset at those points.
+4. **Failure guard.** Herbst–Levitt's paper is actually about a robust
+   line search; MOCCa took the mixing without it. Cheap fallback: if
+   the new residual norm is worse than the plain preconditioned
+   update's, take the plain update and reset the history.
+5. **Inner-solve noise floor.** `lobpcg_residual_criterion` is 1e-4;
+   the Anderson Gram matrix is built from potential differences that
+   shrink toward that noise level exactly when acceleration matters
+   most. Decide (with Ryssens): tighten the criterion when
+   `mixingscheme > 0`, or scale it to the convergence target, or
+   budget the final precision explicitly.
+6. **Optionally:** depth and step-size defaults. `memory` controls the
+   subspace; keep it modest (5–10). Memory cost is `memory` x full
+   potential vector; the Gram matrix costs O(memory^2 * mv) per
+   iteration — negligible next to the block solves.
+
+Both `Evolve_lobpcg` and `AndersonMixPotentials` are serial; no MPI
+conflict. No `$`-marker regions are touched by items 1–4 beyond the
+existing $POTENTIALPRECON preconditioning path; build at least NLO and
+one TR-broken/parity config anyway per AGENTS.md.
+
+### 2.4 Test plan and acceptance
+
+1. minimal.sh NLO variant, `strategy='LOBPCG'` + `mixingscheme=1`,
+   depth 5: SCF iteration count should drop well below 617 at
+   unchanged final energy (-128.513125 MeV, 1 keV tolerance). Minimal
+   is spherical and easy — treat the gain here as a lower bound.
+2. A denser-spectrum case (deformed nucleus, weakly-bound states;
+   Pb208-scale once org 043's classification stall is under control).
+   Watch: the occupied/tail reclassification under Anderson-steered
+   potentials, and the inner-iterations-per-block count (should stay
+   near 1; a growth means the preconditioner is weakening, see item 046
+   remarks).
+3. Regression: heavy-ball runs with `mixingscheme=1` must not get worse
+   than before (they were already bad; just do not corrupt anything),
+   and `mixingscheme=0` paths must be bit-identical.
+4. Determinism helps: same binary + input reproduces bit-identical
+   trajectories, so A/B is exact, not statistical.
+
+### 2.5 Open questions for Ryssens
+
+- Should the Anderson residual use the same Kerker preconditioner as
+  the plain mixing, or a lighter one (the direct inverse Laplacian of
+  item 046 makes (B + A*D)^-1 cheap enough to reconsider the choice)?
+- Item 5 above: fixed tighter `lobpcg_residual_criterion` under
+  Anderson, or coupled to the SCF convergence target?
+- HFB: `Evolve_lobpcg` is HF/BCS only; pairing correlations enter the
+  map only through the density. Is BCS-with-Anderson in scope, or does
+  HFB wait for an HFB-capable LOBPCG evolution?
+
+### 2.6 Related org items
+
+- 046 (numerics): Kronecker inverse Laplacian — the preconditioner and
+  potential-preconditioning technology used above.
+- 042 (spectrum): projected-eigensolve cost — the next per-iteration
+  lever at larger blocks, NOT for the minimal case.
+- 043 (spectrum): Pb208-scale LOBPCG stall — the pathology to watch in
+  step 2 of the test plan.
+- 062 (spectrum): batched h application — the structural per-iteration
+  fix at larger N.
+- 069 (spectrum, this plan): the org-registry entry.
