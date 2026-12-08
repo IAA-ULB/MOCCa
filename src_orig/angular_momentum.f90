@@ -430,10 +430,8 @@ contains
     !  (the stored-k <-> image-k correspondence). The block is served by
     !  the cheapest valid mechanism (design 15.8):
     !    1. both sectors stored: the honest generator's own block - a
-    !       zero rectangle when the word does not pair the two sectors.
-    !       The whole matrix is (re)built per call in this first version:
-    !       straightforwardness first, cache at the call site when a
-    !       consumer needs many blocks of one object.
+    !       zero rectangle when the word does not pair the two sectors,
+    !       filled by the generator's per-pair kernel loop directly.
     !    2. both sectors image: J_z is signature-conserving, its
     !       image-image block is A = TAU_ANGFAM * the stored counterpart
     !       block, by <Tu|O|Tv> = tau * conj(<u|O|v>) and the real
@@ -478,7 +476,7 @@ contains
     real(KIND=dp) :: psi_i(mv, 4)
     real(KIND=dp) :: psi_j(mv, 4)
     real(KIND=dp) :: derpsi_j(mv, 3, 4)
-    type(block_matrix) :: M
+    type(Jm_params) :: params
     real(KIND=dp), allocatable :: S(:, :)
 
     ! Sizes: an image sector counts its stored partner's states; a sector
@@ -502,10 +500,18 @@ contains
       return
     endif
 
+    ! The stored-stored blocks are served through the generator's own
+    !  fill callback, keyed on the global sector bounds.
+    params%mu = mu
+    params%st(0) = 1
+    do k = 0, 7
+      params%st(k + 1) = params%st(k) + HFBlocks_global(k + 1)
+    enddo
+
     if ((.not. row_img) .and. (.not. col_img)) then
       ! 1. Stored-stored: the honest generator's own block.
-      call Jmu_honest_matrix(mu, M)
-      call Jm_copy_block(M, srow, scol, A)
+      allocate (A(nrow, ncol))
+      call Jm_fill_block(srow, scol, A, params)
       return
     endif
 
@@ -515,14 +521,9 @@ contains
       if (mu .eq. AX_Z) then
         rrow = ieor(srow, 1)
         rcol = ieor(scol, 1)
-        call Jmu_honest_matrix(mu, M)
-        call Jm_copy_block(M, rrow, rcol, S)
-        if (.not. allocated(S)) then
-          allocate (A(nrow, ncol))
-          A = 0.0d0
-          return
-        endif
         allocate (A(nrow, ncol))
+        allocate (S(nrow, ncol))
+        call Jm_fill_block(rrow, rcol, S, params)
         A = TAU_ANGFAM * S
         deallocate (S)
       else
@@ -600,39 +601,6 @@ contains
       glob = sum(HFBlocks_global(1:partner)) + k
     endif
   end function Jm_image_index
-  !----------------------------------------------------------------------------
-  subroutine Jm_copy_block(M, srow, scol, A)
-    !---------------------------------------------------------------------------
-    ! Copy the block (srow, scol) - or its kind-weighted partner - out of
-    !  the block_matrix M into a freshly allocated rectangle; unallocated A
-    !  when no part of M covers the requested pair.
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   M         : the matrix whose block list is searched
-    !   srow, scol: sector words 0..7 of the requested block
-    ! Output:
-    !   A         : the copied block, allocated when found
-    !---------------------------------------------------------------------------
-    type(block_matrix), intent(in) :: M
-    integer, intent(in) :: srow, scol
-    real(KIND=dp), allocatable, intent(out) :: A(:, :)
-
-    integer :: b
-
-    do b = 1, M%nblocks
-      if (M%blocks(b)%srow .eq. srow .and. M%blocks(b)%scol .eq. scol) then
-        allocate (A(size(M%blocks(b)%A, 1), size(M%blocks(b)%A, 2)))
-        A = M%blocks(b)%A
-        return
-      endif
-      if (M%blocks(b)%srow .eq. scol .and. M%blocks(b)%scol .eq. srow) then
-        allocate (A(size(M%blocks(b)%A, 2), size(M%blocks(b)%A, 1)))
-        A = M%kind * transpose(M%blocks(b)%A)
-        return
-      endif
-    enddo
-    if (allocated(A)) deallocate (A)
-  end subroutine Jm_copy_block
   !----------------------------------------------------------------------------
   subroutine get_J_complete(mu, me)
     !---------------------------------------------------------------------------!
