@@ -177,6 +177,12 @@ future consumer, not before.
 
 ## Decided / resolved (record)
 
+- 2026-12-08: D-9 — sequencing constraint (user directive): no HFB/Bogoliubov
+  work is tackled before a complete HF calculation is operational. The
+  qp/Bogoliubov-phase deferrals (cutoff round trip, jx_can_cut legs, the
+  pair-mixing successor of init_pair) stay parked until then; the remaining
+  HF-side sym_rotation consumers (FAM qp-space factor, Ksum/momentsofinertia
+  chains) are unaffected and remain the NEXT UP work.
 - 2026-11-19: matvec and matmat are DROPPED from block_matrix and the plan -
   the consumer audit found no caller (design §6/§10, commit 1230f34a).
 - 2026-11-19: basis rotations are sector-diagonal real orthogonal ONLY
