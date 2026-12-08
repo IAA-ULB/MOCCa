@@ -188,6 +188,28 @@ Observations:
   pre-pass: cache converged tail states across SCF iterations (their
   only role is the classification; skip their h application unless
   they sit within a margin of the Fermi energy or the mask moved).
+- Positive result: the strict criterion is loose in an exactly
+  bounded way. With `lobpcg_residual_criterion` = 1E-3 instead of
+  1E-4 MeV (cache off), the (30/35) run keeps the IDENTICAL
+  92-iteration SCF trajectory at 28 314 h applications (-23%) and
+  28.0 s (-21%); the energy agrees with the 1E-4 run to 1E-10 MeV and
+  the plateau d2h is unchanged (2.6E-11 vs 2.4E-11). The plateau
+  dispersion is set by the potential self-consistency, not by the
+  spwf residual criterion: the warm-started solves exit at residuals
+  far below the criterion, so loosening it only trims the early-phase
+  iterations. The free range ends near 1E-2, where the per-state
+  dispersion (~criterion^2) meets the 1E-5 d2H convergence target.
+- Prototype status (on-the-fly classification + tail cache, flagged
+  `lobpcg_tail_cache`, default off and verified bit-identical when
+  off): NOT working yet. Both variants tried - promotion margin 2 MeV,
+  and margin-0 promotion with a 3-iteration cache age expiry - fail
+  the same way: the SCF needs >200 iterations instead of 92 (d2h
+  plateaus at ~2E-09). The in-solve promotion is not equivalent to
+  the caller's re-solve rounds; the remaining divergence channel is
+  not pinned down (suspects: cached states' stale thetas feeding the
+  strict-mask prediction and the Fermi-energy criterion, and the
+  pre-pass early-exit path interacting with the endgame). Diagnose
+  before trusting; the flag keeps the default path safe meanwhile.
 
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 
