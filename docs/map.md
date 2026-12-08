@@ -12,8 +12,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 
 | Module | File | Procedures | Uses |
 |---|---|---|---|
-| BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration | pairingcutoffs, vectors, wavefunctions |
-| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +9 more | densities, geninfo, parameterization, timing |
+| BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration, BCSQPEnergies, ... +5 more | pairingcutoffs, vectors, wavefunctions |
+| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +9 more | derivatives, geninfo |
 | GenInfo | `geninfo.f90` | ReadGenInfo, vector_product, inimesh, find_nml_error, stp, transform_memory, ... +4 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
 | HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +13 more | HFB_direct, HFB_gradient, geninfo, pairingcutoffs, vectors, wavefunctions |
@@ -30,8 +30,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | constants | `constants.f90` |  | compilation |
 | convergence | `convergence.f90` | Converged | geninfo |
 | cranking | `cranking.f90` | check_cranking, readcranking, updateAM, printcranking_init, PrintCranking, crank_spin_potential, ... +2 more | compilation, densities, derivatives, geninfo, nil8, pairing, wavefunctions |
-| densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo, wavefunctions |
-| derivatives | `derivatives.f90` | inilag, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, Derive_X_single_1D_complex, ... +24 more | geninfo, timing |
+| densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo |
+| derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | geninfo |
 | evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_spectrum, spectrum_dt_mu, ... +20 more | HFB, functional, preconditioning, spectrum_count_module, spectrum_lobpcg_module, timing, wavefunctions |
 | fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing |
 | fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, pairing |
@@ -48,7 +48,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | pairing_strengths | `pairing_strengths.f90` | print_micro_pairing_info, vmicro_complex, vmicro_real, Cao, integrand, tanh_sinh, ... +5 more | geninfo, parameterization |
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
 | parameterization | `parameterization.f90` | readparameterization, resetparameterization, printparameterization | pairingcutoffs |
-| preconditioning | `precondition.f90` | PreconditionPotential, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
+| preconditioning | `precondition.f90` | PreconditionPotential, PreconditionPotentialCG, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
 | spectrum_count_module | `spectrum_count_module.f90` | chebyshev_count, step_coefficients, next_probe_entries | compilation, geninfo |
 | spectrum_lobpcg_module | `spectrum_lobpcg_module.f90` | lobpcg_solve, rotate_basis, block_overlap, random_state, orthonormalize_block, mgs_repair | compilation, geninfo, timing |
 | sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
@@ -56,7 +56,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
 | vectors | `vectors.f90` | construct_charge_density, memory_for_densities | geninfo |
 | version | `version.f90` | print_header | - |
-| wavefunctions | `wavefunctions.f90` | ReadWFdata, allocate_memory_derivatives, deallocate_derivatives, loadbalance, print_loadbalancing_information, iniwavefunctions, ... +28 more | derivatives, nil8, timing |
+| wavefunctions | `wavefunctions.f90` | ReadWFdata, allocate_memory_derivatives, deallocate_derivatives, loadbalance, print_loadbalancing_information, iniwavefunctions, ... +28 more | derivatives, geninfo, nil8, timing |
 
 <!-- END GENERATED by scripts/gen_map -->
 

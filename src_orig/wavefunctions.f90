@@ -84,11 +84,9 @@ module wavefunctions
  use nil8
  use timing
 
-#if(USE_MPI > 0)
-  use geninfo
-  ! This include statement is not particularly elegant, but appending it with an 
-  ! 'only'-list seems to generate behaviour that is not consistent across compilers.
-#endif
+ ! GenInfo is used directly: derivatives imports the mesh geometry only,
+ ! so its former blanket re-export of GenInfo is gone.
+ use geninfo
 
  implicit none 
  

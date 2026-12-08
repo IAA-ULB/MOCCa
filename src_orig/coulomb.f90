@@ -46,6 +46,10 @@ module Coulombmod
  !==============================================================================
 
  use geninfo,          only: nx, ny, nz, dx, dp, stp
+ use derivatives,      only: BC, coul_offset_x, coul_offset_y, coul_offset_z, &
+ &                           initialize_fd_laplacian, coulomb_laplacian, &
+ &                           coulomb_inv_laplacian, coulomb_boundary_fold, &
+ &                           clean_fd_laplacian
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
  use timing,           only: start_timer, stop_timer, T_coulomb
@@ -57,13 +61,9 @@ module Coulombmod
  !Precision required of the Coulomb Solvers; gets dynamically set as a function
  ! of dx down below
  real(KIND=dp)              :: Prec
- !------------------------------------------------------------------------------
- ! Number of boundary conditions to put on all sides of the box.
-#if(USE_Periodic==1)
- integer :: BC = 0
-#else
- integer :: BC = 2
-#endif
+ ! The geometry of the enlarged Coulomb box: BC and the coul_offset_* offsets
+ ! of the physical mesh, together with the finite-difference stencil that
+ ! applies to it, are provided by the derivatives module.
  !------------------------------------------------------------------------------
  ! Arrays containing,
  ! 1) the values of the spherical harmonics on the extended mesh and
@@ -81,29 +81,16 @@ module Coulombmod
  ! has been shown to be sufficient in MOCCa.
  integer, parameter :: max_moment_coulomb=8 ! 2 for Kouhei, 8 default
  !------------------------------------------------------------------------------
- ! Offsets for the Coulomb box.
- integer :: coul_offset_x, coul_offset_y, coul_offset_z
+ ! Offsets for the Coulomb box: provided by the derivatives module.
  !------------------------------------------------------------------------------
  ! Flag indicating whether or not the direct and exchange Coulomb potentials
  ! were read from file. This is by default .false.; it should only happen when
  ! reading .pot files.
  logical :: Coulomb_read_from_file = .false.
  !------------------------------------------------------------------------------
- ! Coefficients of the Coulomb laplacian
+ ! The coefficients of the Coulomb laplacian and the routines that apply
+ ! them live in the submodule derivatives_fd of the derivatives module.
  !------------------------------------------------------------------------------
- real(KIND=dp), allocatable :: CoulCoefs(:)
- real(KIND=dp),parameter,dimension(3) :: CoulCoefs_3=[ &
- &  1.0_dp,-2.0_dp,1.0_dp ]
- real(KIND=dp),parameter,dimension(5) :: CoulCoefs_5=[ &
- & -1.0_dp/12.0_dp,4.0_dp/3.0_dp,-5.0_dp/2.0_dp,4.0_dp/3.0_dp, -1.0_dp/12.0_dp]
- real(KIND=dp),parameter,dimension(7) :: CoulCoefs_7 =[ &
- &     1.0_dp/90.0_dp, -3.0_dp/20.0_dp, 3.0_dp/2.0_dp, -49.0_dp/18.0_dp,       &
- &     3.0_dp/2.0_dp,  -3.0_dp/20.0_dp, 1.0_dp/90.0_dp]
- real(KIND=dp),parameter,dimension(9) :: CoulCoefs_9 =[ &
- & -9.0_dp/8064.0_dp, 128.0_dp/8064.0_dp, -1008.0_dp/8064.0_dp, 1.0_dp,     &
- & -14350.0_dp/8064.0_dp, 1.0_dp, -1008.0_dp/8064.0_dp, 128.0_dp/8064.0_dp, &
- & -9.0_dp/8064.0_dp ]
-
  interface solve_coulomb_worker
   module procedure solve_coulomb_worker_real
   module procedure solve_coulomb_worker_complex
@@ -272,32 +259,11 @@ contains
 
     call start_timer(T_coulomb)
 
-    if(.not.allocated(CoulCoefs)) then
-     ! Determine the coefficients of the finite difference scheme
-     select case(coulorder)
-       case(1)
-        BC = 1
-        allocate(CoulCoefs(3)) ; CoulCoefs = CoulCoefs_3
-       case(2)
-        BC = 2
-        allocate(CoulCoefs(5)) ; CoulCoefs = CoulCoefs_5
-       case(3)
-        BC = 3
-        allocate(CoulCoefs(7)) ; CoulCoefs = CoulCoefs_7
-       case(4)
-        BC = 4
-        allocate(CoulCoefs(9)) ; CoulCoefs = CoulCoefs_9
-        CoulCoefs = Coulcoefs * (8064.0_dp)/(5040.0_dp) !Legacy from CR8
-       case DEFAULT
-        call stp('This order for the Coulomb discretisation is not supported.')
-     end select
-     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     ! If periodic boundary conditions are active, we need no additional points
-     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-#if(USE_Periodic==1)
-     BC=0
-#endif
-    endif
+    ! Build the finite-difference stencil for the requested discretisation
+    ! order; this also sets the number of boundary points BC of the
+    ! enlarged Coulomb box.
+    call initialize_fd_laplacian(coulorder)
+
 
     ! Determine the offsets of the original mesh inside the larger Coulomb mesh
     coul_offset_x = BC ; coul_offset_Y = BC ; coul_offset_z = BC
@@ -341,10 +307,12 @@ $REDUZ  coul_offset_z = 0
     call coulomb_bound(Source, sx, sy, sz, coulomb_potential)
 #endif
     !---------------------------------------------------------------------------
-    ! Solve for the direct coulomb potential
+    ! Solve for the direct coulomb potential: the Kronecker pseudo-inverse
+    ! of the interior finite-difference operator, with the Dirichlet
+    ! boundary values of coulomb_bound folded into the source.
     ! Note that the symmetry properties (+1,+1,+1) are never changed:
     ! Hephaestos modifies directly the Coulomb_Laplacian routine when necessary
-    call conjug_grad (coulomb_potential,Source, sx,sy,sz,1000,.false.,prec)
+    call solve_coulomb_direct(coulomb_potential, Source, sx, sy, sz)
 
     ! Calculate the exchange potential
     call calculate_coulomb_exchange_potential(charge_density, exchange_potential)
@@ -744,6 +712,43 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     Cenergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
  end function coulomb_energy_exchange
 
+ subroutine solve_coulomb_direct(Solution, SourceTerm, sx, sy, sz)
+    !---------------------------------------------------------------------------
+    ! Direct solve of the interior finite-difference Poisson problem through
+    ! the Kronecker pseudo-inverse of derivatives_fd: one application of the
+    ! inverse instead of the conjugate-gradient iterations.
+    !
+    ! The boundary treatment: the Dirichlet values coulomb_bound wrote on the
+    ! boundary planes of Solution enter the interior equations only through
+    ! the stencil terms that reach those planes. coulomb_boundary_fold is
+    ! exactly those terms, precomputed per axis at initialization, so the
+    ! inhomogeneous problem turns into the homogeneous one the pseudo-
+    ! inverse solves at the cost of a few slab operations.
+    !
+    ! Periodic builds carry no boundary planes, and the operator has the
+    ! constant zero mode: coulomb_inv_laplacian drops it and returns the
+    ! mean-zero potential.
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(inout)         :: Solution(:,:,:), SourceTerm(:,:,:)
+    integer, intent(in)                  :: sx, sy, sz
+
+    integer                              :: ox, oy, oz
+    real(KIND=dp), allocatable           :: source(:,:,:)
+
+    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+
+    allocate(source(nx,ny,nz))
+    source = SourceTerm(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                  &
+&            - coulomb_boundary_fold(Solution)
+
+    Solution(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                             &
+&      = coulomb_inv_laplacian(source, sx, sy, sz)
+
+    deallocate(source)
+
+ end subroutine solve_coulomb_direct
+
  subroutine conjug_grad (Solution,SourceTerm,sx,sy,sz,MaxIteration,iprint,Precis)
     !---------------------------------------------------------------------------
     ! This subroutine solves the Coulomb problem. The technique is identical to
@@ -846,206 +851,11 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     return
   end subroutine conjug_grad
 
-  function coulomb_laplacian(f, sx, sy, sz) result(lf)
-    !---------------------------------------------------------------------------
-    ! Subroutine applying a finite difference operator (of order two) to the
-    ! function f. Note that this function should be defined on the box + BC
-    ! points in every direction, as boundary conditions are necessary.
-    !
-    ! Note that these boundary conditions are not touched by this procedure.
-    !---------------------------------------------------------------------------
-    real(KIND=dp), intent(in) ::  f(:,:,:)
-    real(KIND=dp)             :: lf(nx+BC+coul_offset_x, &
-    &                               ny+BC+coul_offset_y, &
-    &                               nz+BC+coul_offset_z)
-    ! The array lf cannot be allocatable, because the function results are
-    !  often assigned to non-allocatable arrays; if this happens IFORT
-    !  compilers tend to generate memory leaks.
-
-    integer, intent(in)       :: sx, sy, sz
-    integer                   :: i,j,k,l, ox, oy, oz, trash
-
-    ! Statement to stop the compiler complaining about unused dummy arguments
-    trash = sx ; trash = sy ; trash = sz
-
-    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
-
-    lf = 0.0_dp
-#if(USE_Periodic==0)
-    !---------------------------------------------------------------------------
-    ! X-direction
-    do k=oz+1,oz+nz
-        do j=oy+1,oy+ny
-            do i=1+BC,nx+ox
-              do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i+l,j,k)
-              enddo
-            enddo
-        enddo
-    enddo
-
-$REDUX    do k=oz+1,oz+nz
-$REDUX      do j=oy+1,oy+ny
-$REDUX        do i=1,BC
-$REDUX          ! Forwards and backwards difference without plane reflection
-$REDUX          do l=-i+1,BC
-$REDUX            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i+l,j,k)
-$REDUX          enddo
-$REDUX          ! Backwards difference (with plane reflection)
-$REDUX          do l=-BC,-i
-$REDUX            lf(i,j,k) = lf(i,j,k) + sx * CoulCoefs(l+BC+1) * f(-i-l+1,j,k)
-$REDUX          enddo
-$REDUX        enddo
-$REDUX      enddo
-$REDUX    enddo
-
-    !---------------------------------------------------------------------------
-    ! Y-direction
-    do k=oz+1,oz+nz
-        do j=1+BC,ny+oy
-            do i=ox+1,ox+nx
-              do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j+l,k)
-              enddo
-            enddo
-        enddo
-    enddo
-
-$REDUY    do k=oz+1,oz+nz
-$REDUY      do j=1,BC
-$REDUY        do i=ox+1,ox+nx
-$REDUY          ! Forwards and backwards difference without plane reflection
-$REDUY          do l=-j+1,BC
-$REDUY            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j+l,k)
-$REDUY          enddo
-$REDUY          ! Backwards difference (with plane reflection)
-$REDUY          do l=-BC,-j
-$REDUY            lf(i,j,k) = lf(i,j,k) + sy * CoulCoefs(l+BC+1) * f(i,-j-l+1,k)
-$REDUY          enddo
-$REDUY        enddo
-$REDUY      enddo
-$REDUY    enddo
-
-    !---------------------------------------------------------------------------
-    ! Z-direction
-    !---------------------------------------------------------------------------
-    do k=1+BC,nz+oz
-        do j=oy+1,oy+ny
-            do i=ox+1,ox+nx
-              do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j,k+l)
-              enddo
-            enddo
-        enddo
-    enddo
-
-$REDUZ    do k=1,BC
-$REDUZ      do j=oy+1,oy+ny
-$REDUZ        do i=ox+1,ox+nx
-$REDUZ          ! Forwards and backwards difference without plane reflection
-$REDUZ          do l=-k+1,BC
-$REDUZ            lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j,k+l)
-$REDUZ          enddo
-$REDUZ          ! Backwards difference (with plane reflection)
-$REDUZ          do l=-BC,-k
-$REDUZ            lf(i,j,k) = lf(i,j,k) + sz * CoulCoefs(l+BC+1) * f(i,j, -k-l+1)
-$REDUZ          enddo
-$REDUZ        enddo
-$REDUZ      enddo
-$REDUZ    enddo
-
-#else
-    !NS: impose periodic BC of order=coulorder
-    !---------------------------------------------------------------------------
-    ! X-direction
-    do k=1,nz
-        do j=1,ny
-            do i=1+coulorder,nx-coulorder
-              do l=-coulorder,+coulorder
-                lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i+l,j,k)
-              enddo
-            enddo
-            do i=1,coulorder
-              !derivatives without extrapoints from boundary conditions
-              do l=-i+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i+l,j,k)
-                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(nx+1-i-l,j,k)
-              enddo
-              !Boundary conditions
-              do l=-coulorder,-i
-$REDUX               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(1-i-l,j,k)
-$REDUX               lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(nx+i+l,j,k)
-$REDUX               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(nx+i+l,j,k)
-                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+coulorder+1)*f(1-i-l,j,k)
-              enddo
-            enddo
-        enddo
-    enddo
-
-
-    !---------------------------------------------------------------------------
-    ! Y-direction
-    do k=1,nz
-        do i=1,nx
-            do j=1+coulorder,ny-coulorder
-              do l=-coulorder,+coulorder
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i,j+l,k)
-              enddo
-            enddo
-            do j=1,coulorder
-              do l=-j+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j+l,k)
-                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,ny+1-j-l,k)
-              enddo
-              do l=-coulorder,-j
-$REDUY               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,1-j-l,k)
-$REDUY               lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,ny+j+l,k)
-$REDUY               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,ny+j+l,k)
-                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+coulorder+1)*f(i,1-j-l,k)
-              enddo
-            enddo
-        enddo
-    enddo
-
-
-    !---------------------------------------------------------------------------
-    ! Z-direction
-    !---------------------------------------------------------------------------
-    do j=1,ny
-        do i=1,nx
-            do k=1+coulorder,nz-coulorder
-              do l=-coulorder,+coulorder
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+coulorder+1) * f(i,j,k+l)
-              enddo
-            enddo
-            do k=1,coulorder
-              do l=-k+1,coulorder
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,k+l)
-                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,nz+1-k-l)
-              enddo
-              do l=-coulorder,-k
-$REDUZ               lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,1-k-l)
-$REDUZ               lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,nz+k+l)
-$REDUZ               cycle
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+coulorder+1) *f(i,j,nz+k+l)
-                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+coulorder+1)*f(i,j,1-k-l)
-              enddo
-            enddo
-        enddo
-    enddo
-#endif
-
-    !---------------------------------------------------------------------------
-    lf = lf/(dx**2)
-
-  end function coulomb_laplacian
 
   subroutine clean_coulomb()
 
     if(allocated(r))                 deallocate(r)
-    if(allocated(Coulcoefs))         deallocate(coulcoefs)
+    call clean_fd_laplacian()
     if(allocated(coulmeshx))         deallocate(coulmeshx, coulmeshy, coulmeshz)
 
   end subroutine clean_coulomb
