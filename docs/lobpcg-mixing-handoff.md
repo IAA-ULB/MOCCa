@@ -199,6 +199,18 @@ Observations:
   far below the criterion, so loosening it only trims the early-phase
   iterations. The free range ends near 1E-2, where the per-state
   dispersion (~criterion^2) meets the 1E-5 d2H convergence target.
+- The free range extends to 1E-2: 93 SCF iterations (one more than
+  baseline), 21 725 h applications (-41%), 19.8 s, energy agreeing to
+  2.5E-8 MeV, d2h plateau 3.75E-09. Head-to-head with heavy-ball at
+  the same (30/35) case: heavy-ball needs 229 SCF iterations
+  (16 187 h applications, ~8 s wall, d2h plateauing at 1.8E-08 - its
+  mixing-limited floor). Per dispersion quality LOBPCG@1E-2 is
+  cheaper from d2h ~1E-7 down (it reaches 1E-07 with ~9 300
+  applications where heavy-ball needs ~14 800, and heavy-ball can
+  never go below ~1.8E-08); for plain full convergence heavy-ball
+  remains ~25% cheaper in h applications and ~2.5x faster in wall
+  time, because its per-iteration cost is ~3x lower (71 vs 234
+  applications/iteration).
 - Prototype status (on-the-fly classification + tail cache, flagged
   `lobpcg_tail_cache`, default off and verified bit-identical when
   off): NOT working yet. Both variants tried - promotion margin 2 MeV,
