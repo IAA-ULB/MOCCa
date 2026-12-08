@@ -1422,6 +1422,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         integer, intent(in)               :: iteration
 
         integer               :: b, si, i1, wg, iso, it, n, k, nround
+        type(PotentialVector) :: Fcombined
         real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
         real(dp), allocatable :: x(:,:,:), thetas(:), resids(:), shift(:)
@@ -1447,6 +1448,10 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
              &               'Evolve_lobpcg')
 
         call start_timer(T_evolution)
+
+        ! All blocks see the same potentials: combine once, then apply.
+        Fcombined = F
+        call combine_potentials(Fcombined)
 
         allocate(dpr(mv,3,4), ddpr(mv,6,4))
 $N3   allocate(dddpr(mv,10,4))
@@ -1551,18 +1556,19 @@ $N3   allocate(dddpr(mv,10,4))
       contains
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-      ! h acting on one mesh spinor of the current block, via apply_sphamil
-      ! with the block's reflection signs and the current potentials;
-      ! derivatives are recalculated on the fly.
+      ! h acting on one mesh spinor of the current block, via
+      ! apply_sphamil_prec with the block's reflection signs and the once-
+      ! combined potentials; derivatives are recalculated on the fly.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       function lobpcg_apply_h(m, xx) result(hxx)
         integer, intent(in)  :: m
         real(dp), intent(in) :: xx(m,4)
         real(dp)             :: hxx(m,4)
 
-        hxx = apply_sphamil(xx, dpr, ddpr,                                   &
+        hxx = apply_sphamil_prec(xx, dpr, ddpr,                               &
 $N3                             dddpr,                                       &
-        &                   sx(:,i1), sy(:,i1), sz(:,i1), iso, .true., F)
+        &                   sx(:,i1), sy(:,i1), sz(:,i1), iso, .true.,        &
+        &                   Fcombined)
       end function lobpcg_apply_h
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
