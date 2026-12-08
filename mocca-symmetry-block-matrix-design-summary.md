@@ -1681,6 +1681,25 @@ minimal + symmetries.sh A/B + moments net; row 4 = the BCS/HF Belyaev
 loops on Jmu_spme dense, gates fission.sh A/B vs the pre-migration
 binary + blocking.sh.
 
+Measured at the landing (2026-12-08, this checkout's gfortran 13.3
+-O3 sandbox; references keyed to astropc19 are not comparable here -
+every judgment is an A/B against a worktree build of the pre-step
+commit): block unit net 52060 checks / 0 failures, refusal scenarios
+1-14 (13/14: dense/rotate on diagonal_only objects); the arm's
+diagonal test identical on NLO (fold route), NLO-T (t-kernel route)
+and NLO-P, the identity-rotation service exact; minimal NLO A/B
+bit-identical in physical content (timers only); the moments suite
+green on all three builds (HF) and the BCS maxiter-40 log
+content-identical; cranking.sh NLO-T - the J/omega/gradient Mg24
+scenarios - passes its own hardcoded checks on the migrated build
+and all three final energies match the anchor to 9+ digits, the
+iteration stream drifting at reassociation level (gradn/Jz residual
+last digits), the canonical per-spwf tables at degenerate-
+representative level; the first landing's stored-frame CAN defect is
+recorded above. The J2(z) $NTR HF double count (registry item 068,
+user-directed fix in row 4) shows in the A/B as the one deliberate
+J2_pairing_cut(3) delta; Belyaev(3) unchanged everywhere.
+
 ## 15. Gradient operators: the linear_momentum module
 
 Target (agreed 2026-11-19, design stage): the single-particle matrix

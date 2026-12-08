@@ -228,199 +228,146 @@ contains
     ! Calculate the expectation value of J^2_mu in the many-body state and the
     ! Belyaev moment of inertia in the case of a Hartree-Fock calculation.
     !
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Note for the future: I suspect this routine can be sped up by switching 
-    ! the loops over i <-> j, since the latter needs more communication.
-    !
-    ! In case of time-reversal breaking, I suspect the loops for the Z
-    ! and (X,Y) matrix elements can be combined. 
+    ! The single-particle matrix elements are served by the scenario-blind
+    !  angular-momentum generators (design 14.3, D-8): the TR-folded
+    !  composites while T is conserved, the honest operators while broken -
+    !  the packagings this routine's legacy loops built by hand, wrapping
+    !  the same per-pair kernels. Serial semantics follow the generators
+    !  (design 12).
     !---------------------------------------------------------------------------
-    integer       :: i,j, b, it, ii, jj, si, N, N2, locali, localj
-    integer       :: calc_rank, ranki, rankj, designated_rank(8)
+    integer       :: i,j, b, it, ii, jj, si, N, N2
     real(KIND=dp) :: ME(3), fi, fj, dfde
-    real(KIND=dp) :: psi_i(mv,4), psi_j(mv,4), der_psi_j(mv,3,4)
-#if(USE_MPI>0)
-    integer :: mpi_err
-#endif
+    real(KIND=dp), allocatable :: jx(:,:), jy(:,:), jz(:,:)
+    type(block_matrix) :: Jm_x, Jm_y, Jm_z
 
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    designated_rank = -1 
-    do B=1,8
-      ! First, we designate a rank to do the calculations
-      !    = the first rank storing spwfs in a symmetry block
-      N = HFBlocks_global(B) ;  if(N.eq.0) cycle
-      designated_rank(B) = rank_map(sum(HFBlocks_global(1:B-1))+1)
-    enddo
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    call Jmu_spme_matrix(AX_X, Jm_x)  ;  jx = Jm_x%dense()
+    call Jmu_spme_matrix(AX_Y, Jm_y)  ;  jy = Jm_y%dense()
+    call Jmu_spme_matrix(AX_Z, Jm_z)  ;  jz = Jm_z%dense()
 
     J2_pairing_cut = 0  ;  Belyaev = 0
- 
-    si = 0  
-    do B = 1,8,2                     ! <----- loop over global indices of spwfs
-      N = HFBlocks_global(B) ; if(N.eq.0) cycle 
-      N2= HFBlocks_global(B+1)
 
+    si = 0
+    do B = 1, 8, 2
+      N  = HFBlocks_global(B)   ;  if(N.eq.0 .and. HFBlocks_global(B+1).eq.0) cycle
+      N2 = HFBlocks_global(B+1)
       it = 1
       if(B.gt.4) it = 2
 
-      calc_rank = designated_rank(B) ! <---- this rank will do the integrations
-                                     !       of the spwf matrix elements
-      do j=1, N
-        jj    = si + j            ! global index of the spwf
-        localj= spwf_inverse(jj)  ! local index of the spwf
-        rankj = rank_map(jj)      ! MPI rank storing the spwf
+$TR   do j=1, N
+$TR     jj = si + j            ! global index of the spwf
+$TR     do i=1, N
+$TR       ii = si + i          ! global index of the spwf
+$TR       fi = rho_can(ii)/2.0d0 ; fj = rho_can(jj)/2.0d0
 
-#if(USE_MPI>0)
-        call Transfer_psi(psi_j, localj, 'HF', rankj, calc_rank)
-        call Transfer_derpsi_complete(der_psi_j,localj,'HF',rankj, calc_rank)
-#else
-        call Transfer_psi(psi_j, localj, 'HF')
-        call Transfer_derpsi_complete(der_psi_j,localj,'HF')
-#endif
-        do i=1,N
-          ii    = si + i            ! global index of the spwf
-          locali= spwf_inverse(ii)  ! local index of the spwf
-          ranki = rank_map(ii)      ! MPI rank storing the spwf
+          ! |< k | j_x T | -l >|^2 ,  |< k | j_y T | -l >|^2
+$TR       ME(1)= jx(ii,jj)**2
+$TR       ME(2)= jy(ii,jj)**2
+          ! |< k | j_z |  l >|^2
+$TR       ME(3)= jz(ii,jj)**2
 
-#if(USE_MPI>0)
-          call Transfer_psi(psi_i, locali, 'HF', ranki, calc_rank)
-#else
-          call Transfer_psi(psi_i, locali, 'HF')
-#endif
+$TR       J2_pairing_cut(1:2,it) = J2_pairing_cut(1:2,it) +  ME(1:2) * fi*(1-fj)
+$TR       J2_pairing_cut(3,it)   = J2_pairing_cut(3,it)   +  ME(3)  * fi*(1-fj)
 
-          if(MPI_RANK.eq.calc_rank) then
-            ! Only one rank should do the integration of the matrix elements
-$TR         fi = rho_can(ii)/2.0d0 ; fj = rho_can(jj)/2.d0
-$NTR        fi = rho_can(ii)       ; fj = rho_can(jj)
-            ! |< k | j_z |  l >|^2 
-            ME(3)= angmom_z_real(psi_i,psi_j,der_psi_j)**2  
-            J2_pairing_cut(3,it) = J2_pairing_cut(3,it) +  ME(3) * fi*(1-fj)
+$TR       if(inversetemp.eq.-1) then
+$TR         dfdE = fj - fi
+$TR         if(abs(dfdE).gt.0) then
+$TR             dfdE = dfdE/(spenergies(ii) - spenergies(jj))
+$TR         endif
+$TR       else
+$TR         if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
+$TR           dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
+$TR         else
+$TR           dfdE = fi**2 * inversetemp                                     &
+$TR           &            * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
+$TR         endif
+$TR       endif
+$TR       Belyaev(3,it)   = Belyaev(3,it)   + ME(3)   * dfde
+$TR       Belyaev(1:2,it) = Belyaev(1:2,it) + ME(1:2) * dfde
+$TR     enddo
+$TR   enddo
 
-$TR         ! |< k | j_x | -l >|^2  
-$TR         ME(1)= angmom_xt_real(psi_i,psi_j,der_psi_j)**2 
-$TR         ! |< k | j_y | -l >|^2 
-$TR         ME(2)= angmom_yt_imag(psi_i,psi_j,der_psi_j)**2
-$TR         J2_pairing_cut(1:2,it) = J2_pairing_cut(1:2,it) +  ME(1:2) * fi*(1-fj)
-
-            if(inversetemp.eq.-1) then
-              dfdE = fj - fi
-              if(abs(dfdE).gt.0) then
-                  dfdE = dfdE/(spenergies(ii) - spenergies(jj))
-              endif
-            else
-              if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
-                dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
-              else                
-                dfdE = fi**2 * inversetemp                                     &
-                &            * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
-              endif
-            endif
-            Belyaev(3,it)   = Belyaev(3,it)   + ME(3)   * dfde
-$TR         Belyaev(1:2,it) = Belyaev(1:2,it) + ME(1:2) * dfde
-          endif
-        enddo
-      enddo
-
-$NTR  do j=1,N2
-$NTR    jj = si + N + j           ! global index of the spwf
-$NTR    localj= spwf_inverse(jj)  ! local index of the spwf
-$NTR    rankj = rank_map(jj)      ! MPI rank storing the spwf
-$NTR
-#if(USE_MPI>0)
-$NTR    call Transfer_psi(psi_j, localj, 'HF', rankj, calc_rank)
-$NTR    call Transfer_derpsi_complete(der_psi_j,localj,'HF',rankj, calc_rank)
-#else
-$NTR    call Transfer_psi(psi_j, localj, 'HF')
-$NTR    call Transfer_derpsi_complete(der_psi_j,localj,'HF')
-#endif
-$NTR    do i=1,N2
-$NTR      ii    = si + i            ! global index of the spwf
-$NTR      locali= spwf_inverse(ii)  ! local index of the spwf
-$NTR      ranki = rank_map(ii)      ! MPI rank storing the spwf
-$NTR
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Time-reversal broken: J_z within each signature sector, the
+      !  signature-flipping J_x/J_y between the two sectors of the pair.
+      !  The stray stale-value accumulation that used to sit before this
+      !  z loop's guarded block double-counted every pair in
+      !  J2_pairing_cut(3) - dropped in the migration (registry item 068).
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+$NTR  do j=1, N
+$NTR    jj = si + j
+$NTR    do i=1, N
+$NTR      ii = si + i
+$NTR      fi = rho_can(ii)       ; fj = rho_can(jj)
+$NTR      ME(3)= jz(ii,jj)**2
 $NTR      J2_pairing_cut(3,it) = J2_pairing_cut(3,it) +  ME(3) * fi*(1-fj)
-$NTR
-#if(USE_MPI>0)
-$NTR      call Transfer_psi(psi_i, locali, 'HF', ranki, calc_rank)
-#else
-$NTR      call Transfer_psi(psi_i, locali, 'HF')
-#endif
-$NTR       if(MPI_RANK.eq.calc_rank) then
-$NTR         ME(3)= angmom_z_real(psi_i,psi_j,der_psi_j)**2
-$NTR         fi = rho_can(ii)     ; fj = rho_can(jj)
-$NTR         J2_pairing_cut(3,it) = J2_pairing_cut(3,it) +  ME(3) * fi*(1-fj)
-$NTR
-$NTR         if(inversetemp.eq.-1) then
-$NTR           dfdE = fj - fi
-$NTR           if(abs(dfdE).gt.0) then
-$NTR              dfdE = dfdE/(spenergies(ii) - spenergies(jj))
-$NTR           endif
-$NTR         else
-$NTR           if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
-$NTR             dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
-$NTR           else                
-$NTR             dfdE = fi**2 * inversetemp                                   &
-$NTR             &          * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
-$NTR           endif
-$NTR         endif
-$NTR         Belyaev(3,it) = Belyaev(3,it) + ME(3) * dfde
-$NTR       endif
-$NTR     enddo
-$NTR   enddo
+$NTR      if(inversetemp.eq.-1) then
+$NTR        dfdE = fj - fi
+$NTR        if(abs(dfdE).gt.0) then
+$NTR           dfdE = dfdE/(spenergies(ii) - spenergies(jj))
+$NTR        endif
+$NTR      else
+$NTR        if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
+$NTR          dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
+$NTR        else
+$NTR          dfdE = fi**2 * inversetemp                                   &
+$NTR          &          * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
+$NTR        endif
+$NTR      endif
+$NTR      Belyaev(3,it) = Belyaev(3,it) + ME(3) * dfde
+$NTR    enddo
+$NTR  enddo
 
-$NTR   do j=1,N2
-$NTR     jj = si + N + j           ! global index of the spwf
-$NTR     localj= spwf_inverse(jj)  ! local index of the spwf
-$NTR     rankj = rank_map(jj)      ! MPI rank storing the spwf
-$NTR
-#if(USE_MPI>0)
-$NTR     call Transfer_psi(psi_j, localj, 'HF', rankj, calc_rank)
-$NTR     call Transfer_derpsi_complete(der_psi_j,localj,'HF',rankj, calc_rank)
-#else
-$NTR     call Transfer_psi(psi_j, localj, 'HF')
-$NTR     call Transfer_derpsi_complete(der_psi_j,localj,'HF')
-#endif
-$NTR     do i=1,N
-$NTR      ii    = si + i            ! global index of the spwf
-$NTR      locali= spwf_inverse(ii)  ! local index of the spwf
-$NTR      ranki = rank_map(ii)      ! MPI rank storing the spwf
-#if(USE_MPI>0)
-$NTR      call Transfer_psi(psi_i, locali, 'HF', ranki, calc_rank)
-#else
-$NTR      call Transfer_psi(psi_i, locali, 'HF')
-#endif
-$NTR       if(MPI_RANK.eq.calc_rank) then
-$NTR         fi = rho_can(ii)     ; fj = rho_can(jj)
-$NTR         ME(1)= angmom_x_real( psi_i,psi_j,der_psi_j)**2  
-$NTR         ME(2)= angmom_y_imag( psi_i,psi_j,der_psi_j)**2  
-$NTR         J2_pairing_cut(1:2,it) = J2_pairing_cut(1:2,it) + ME(1:2) * fi*(1-fj) +  ME(1:2)*fj*(1-fi)
-$NTR
-$NTR         if(inversetemp.eq.-1) then
-$NTR           dfdE = fj - fi
-$NTR           if(abs(dfdE).gt.0) then
-$NTR              dfdE = dfdE/(spenergies(ii) - spenergies(jj))
-$NTR           endif
-$NTR         else
-$NTR           if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
-$NTR             dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
-$NTR           else                
-$NTR             dfdE = fi**2 * inversetemp                                   &
-$NTR             &          * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
-$NTR           endif
-$NTR         endif
-$NTR         Belyaev(1:2,it) = Belyaev(1:2,it) +  2*ME(1:2) * dfde
-$NTR       endif
-$NTR     enddo
-$NTR   enddo
+$NTR  do j=1, N2
+$NTR    jj = si + N + j
+$NTR    do i=1, N2
+$NTR      ii = si + N + i
+$NTR      fi = rho_can(ii)       ; fj = rho_can(jj)
+$NTR      ME(3)= jz(ii,jj)**2
+$NTR      J2_pairing_cut(3,it) = J2_pairing_cut(3,it) +  ME(3) * fi*(1-fj)
+$NTR      if(inversetemp.eq.-1) then
+$NTR        dfdE = fj - fi
+$NTR        if(abs(dfdE).gt.0) then
+$NTR           dfdE = dfdE/(spenergies(ii) - spenergies(jj))
+$NTR        endif
+$NTR      else
+$NTR        if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
+$NTR          dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
+$NTR        else
+$NTR          dfdE = fi**2 * inversetemp                                   &
+$NTR          &          * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
+$NTR        endif
+$NTR      endif
+$NTR      Belyaev(3,it) = Belyaev(3,it) + ME(3) * dfde
+$NTR    enddo
+$NTR  enddo
+
+$NTR  do j=1, N2
+$NTR    jj = si + N + j
+$NTR    do i=1, N
+$NTR      ii = si + i
+$NTR      fi = rho_can(ii)       ; fj = rho_can(jj)
+$NTR      ME(1)= jx(ii,jj)**2
+$NTR      ME(2)= jy(ii,jj)**2
+$NTR      J2_pairing_cut(1:2,it) = J2_pairing_cut(1:2,it) + ME(1:2) * fi*(1-fj) +  ME(1:2)*fj*(1-fi)
+$NTR      if(inversetemp.eq.-1) then
+$NTR        dfdE = fj - fi
+$NTR        if(abs(dfdE).gt.0) then
+$NTR           dfdE = dfdE/(spenergies(ii) - spenergies(jj))
+$NTR        endif
+$NTR      else
+$NTR        if(abs(spenergies(ii) - spenergies(jj)).gt.1d-8) then
+$NTR          dfdE = (fj - fi)/(spenergies(ii) - spenergies(jj))
+$NTR        else
+$NTR          dfdE = fi**2 * inversetemp                                   &
+$NTR          &          * exp(inversetemp*(spenergies(ii)-FermiEnergy(it)))
+$NTR        endif
+$NTR      endif
+$NTR      Belyaev(1:2,it) = Belyaev(1:2,it) +  2*ME(1:2) * dfde
+$NTR    enddo
+$NTR  enddo
+
       si = si + N + N2
     enddo
-    
-#if(USE_MPI>0)
-    call MPI_ALLREDUCE(MPI_IN_PLACE, Belyaev(:,1:2), 6, MPI_REAL8, MPI_SUM,    &
-    &                  MPI_COMM_WORLD, MPI_ERR)
-    call MPI_ALLREDUCE(MPI_IN_PLACE, J2_pairing_cut(:,1:2)     , 6, MPI_REAL8, MPI_SUM,    &
-    &                  MPI_COMM_WORLD, MPI_ERR)
-#endif
 
     ! Factor 2 for time-reversal
 $TR J2_pairing_cut(:,1:2)      = 2 * J2_pairing_cut(:,1:2)
@@ -440,11 +387,10 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     ! can be found in
     ! 
     !   Y. Alhassid et al., Phys. Rev. C 72, 064326 (2005).
-    ! 
     !
     !  <J_i J_j> = sum_[ kl > 0 ]  ME_{kl} * weight_{kl}
     !    I_ij    = sum_[ kl > 0 ]  ME_{kl} * weight^B_{kl}
-    !   
+    !  
     ! where
     !      ME_{kl} = < k|j_i| l> < l|j_j| k>  + < l|j_i| k> < k|j_j| l>
     !              + < k|j_i|-l> <-l|j_j| k>  + <-k|j_i| l> < l|j_j|-k>
@@ -473,10 +419,16 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     !  Im < i | J_y T  | j >
     !  Re < i | J_z    | j > 
     !
+    ! served by the scenario-blind angular-momentum generators (design
+    !  14.3, D-8): BCS runs conserve time reversal, so Jmu_spme_matrix
+    !  hands the TR-folded composites for x/y and the honest J_z - the
+    !  t-kernel trio this routine's legacy loops built by hand. Serial
+    !  semantics follow the generators (design 12).
+    !
     ! In addition, we only calculate the diagonal moments of the Inertia tensor.
     !---------------------------------------------------------------------------
     ! Mental note to self.
-    ! - - - - - - - - - - - -
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! This routine has been checked
     !  *) Belyaev & J2 are close to values produced by EV8 for Zr84, 
     !     though not identical due to the difference in derivatives.
@@ -488,138 +440,100 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     !  *) The formulas correctly produce 0 for spherical configurations at
     !     zero temperature.
     !---------------------------------------------------------------------------
-    integer       :: i,j, b, it, ii, jj, si, N, locali, localj
-    integer       :: calc_rank, ranki, rankj, designated_rank(8)
+    integer       :: i,j, b, it, ii, jj, si, N
     real(KIND=dp) :: ME(3), uvi, uvj, ui, uj, vi, vj, fi, fj
     real(KIND=dp) :: wa, wb, wc, wd, Ba, Bb, dfde
-    real(KIND=dp) :: psi_i(mv,4), psi_j(mv,4), der_psi_j(mv,3,4)
-#if(USE_MPI>0)
-    integer :: mpi_err
-#endif
+    real(KIND=dp), allocatable :: jx(:,:), jy(:,:), jz(:,:)
+    type(block_matrix) :: Jm_x, Jm_y, Jm_z
+
+    call Jmu_spme_matrix(AX_X, Jm_x)  ;  jx = Jm_x%dense()
+    call Jmu_spme_matrix(AX_Y, Jm_y)  ;  jy = Jm_y%dense()
+    call Jmu_spme_matrix(AX_Z, Jm_z)  ;  jz = Jm_z%dense()
 
     J2_pairing_cut = 0  ;  Belyaev = 0
 
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    designated_rank = -1 
-    do B=1,8
-      ! First, we designate a rank to do the calculations
-      !    = the first rank storing spwfs in a symmetry block
-      N = HFBlocks_global(B) ;  if(N.eq.0) cycle
-      designated_rank(B) = rank_map(sum(HFBlocks_global(1:B-1))+1)
-    enddo
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
- 
     si = 0  
-    do B = 1, Blocks   ! <----- loop over global indices of spwfs
+    do B = 1, 8  ! <----- loop over global indices of spwfs
       N = HFBlocks_global(B); if(N.eq.0) cycle
-      calc_rank = designated_rank(B) ! <---- this rank will do the integrations
-                                     !       of the spwf matrix elements
 
       do j=1, N
-        jj    = si + j            ! global index of the spwf
-        localj= spwf_inverse(jj)  ! local index of the spwf
-        rankj = rank_map(jj)      ! MPI rank storing the spwf
-
-#if(USE_MPI>0)
-        call Transfer_psi(psi_j, localj, 'HF', rankj, calc_rank)
-        call Transfer_derpsi_complete(der_psi_j,localj,'HF',rankj, calc_rank)
-#else
-        call Transfer_psi(psi_j, localj, 'HF')
-        call Transfer_derpsi_complete(der_psi_j,localj,'HF')
-#endif
+        jj = si + j            ! global index of the spwf
 
         do i=1, N
-          ii    = si + i            ! global index of the spwf
-          locali= spwf_inverse(ii)  ! local index of the spwf
-          ranki = rank_map(ii)      ! MPI rank storing the spwf
+          ii = si + i          ! global index of the spwf
           it = 1
 
           if(B.gt.4) it = 2
-#if(USE_MPI>0)
-          call Transfer_psi(psi_i, locali, 'HF', ranki, calc_rank)
-#else
-          call Transfer_psi(psi_i, locali, 'HF')
-#endif
 
-          if(MPI_RANK.eq.calc_rank) then
-            ! ^------ only one rank needs to to this calculation.
+          ! BCS matrix elements ----------------------------------------------
+          ! |< k | j_x T | -l >|^2  
+          ME(1)= jx(ii,jj)**2
+          ! |< k | j_y T | -l >|^2 
+          ME(2)= jy(ii,jj)**2
+          ! |< k | j_z |  l >|^2 
+          ME(3)= jz(ii,jj)**2
+          !-------------------------------------------------------------------
 
-            ! BCS matrix elements ----------------------------------------------
-            ! |< k | j_x | -l >|^2  
-            ME(1)= angmom_xt_real(psi_i, psi_j, der_psi_j)**2
-            ! |< k | j_y | -l >|^2 
-            ME(2)= angmom_yt_imag(psi_i, psi_j, der_psi_j)**2
-            ! |< k | j_z |  l >|^2 
-            ME(3)= angmom_z_real (psi_i, psi_j, der_psi_j)**2
-            !-------------------------------------------------------------------
+          ! The factor two is because of the presence of the four terms in 
+          ! ME_{kl}, which are pair-wise equal when J_i = J_j.
+          ME = 2 * ME 
 
-            ! The factor two is because of the presence of the four terms in 
-            ! ME_{kl}, which are pair-wise equal when J_i = J_j.
-            ME = 2 * ME 
+          vi  = BCSOccupations(ii)/2.0d0 ; vj  = BCSOccupations(jj)/2.0d0
+          ui  = 1 - vi                   ; uj  = 1 - vj
+          fi  = BCSf(ii)                 ; fj  = BCSf(jj)
+          uvi = ui*vi                    ; uvj = uj*vj
 
-            vi  = BCSOccupations(ii)/2.0d0 ; vj  = BCSOccupations(jj)/2.0d0
-            ui  = 1 - vi                   ; uj  = 1 - vj
-            fi  = BCSf(ii)                 ; fj  = BCSf(jj)
-            uvi = ui*vi                    ; uvj = uj*vj
-
-            ! Take the square root, but take care for numerical errors producing 
-            ! small negative numbers.
-            if(uvi .gt. 0) then
-              uvi = sqrt(uvi) 
-            else
-              uvi = 0
-            endif
-            if(uvj .gt. 0) then
-               uvj = sqrt(uvj)
-            else
-               uvj = 0
-            endif
-
-            !-------------------------------------------------------------------
-            ! <J^2>
-            ! [u^2_k u_l^2 + u_k v_k u_l v_l] * f_k (1-f_l)                  (a)
-            wa = (ui*uj + uvi*uvj) * fi * (1-fj)
-            ! [v^2_k v_l^2 + u_k v_k u_l v_l] * (1-f_k) f_l                  (b)
-            wb = (vi*vj + uvi*uvj) * (1-fi) * fj
-            ! [u_k^2 v_l^2 - u_k v_k u_l v_l] * f_k f_l                      (c)
-            wc = (ui*vj - uvi*uvj) * fi * fj
-            ! [v_k^2 u_l^2 - u_k v_k u_l v_l] * (1-f_k) (1-f_l)              (d)
-            wd = (vi*uj - uvi*uvj) * (1-fi) *(1-fj)
-
-            J2_pairing_cut(:,it) = J2_pairing_cut(:,it) + ME * (wa+wb+wc+wd)
-            !-------------------------------------------------------------------
-            ! I_xx, I_yy and I_zz
-            if(abs(BCSqps(ii) - BCSqps(jj)).gt.1d-5) then            
-              dfde = (fj - fi)/(BCSqps(ii) - BCSqps(jj))
-            else
-              if(inversetemp.gt.0) then
-                ! beta exp(beta * E_k)* f_k^2
-                dfde = inversetemp * exp(inversetemp*BCSqps(ii)) * fi**2
-              else
-                dfde = 0 ! All QPS are unoccupied for T=0 calculation
-              endif
-            endif
-            ! (u_k u_l + v_k v_l)**2 * (f_l - f_k)/(E_k - E_l)  (Ba)
-            Ba = (ui*uj + vi*vj + 2*uvi*uvj) * dfdE 
-
-            dfdE = (1 - fi - fj)/(BCSqps(ii) + BCSqps(jj))
-
-            ! (u_k v_l - v_k u_l)**2 * (1-f_k-f_l)/(E_k + E_l)  (Bb)
-            Bb = (ui*vj + uj*vi - 2*uvi*uvj) * dfde
-
-            Belyaev(:,it) =  Belyaev(:,it) + ME * (Ba + Bb)
+          ! Take the square root, but take care for numerical errors producing 
+          ! small negative numbers.
+          if(uvi .gt. 0) then
+            uvi = sqrt(uvi) 
+          else
+            uvi = 0
           endif
+          if(uvj .gt. 0) then
+             uvj = sqrt(uvj)
+          else
+             uvj = 0
+          endif
+
+          !-------------------------------------------------------------------
+          ! <J^2>
+          ! [u^2_k u_l^2 + u_k v_k u_l v_l] * f_k (1-f_l)                  (a)
+          wa = (ui*uj + uvi*uvj) * fi * (1-fj)
+          ! [v^2_k v_l^2 + u_k v_k u_l v_l] * (1-f_k) f_l                  (b)
+          wb = (vi*vj + uvi*uvj) * (1-fi) * fj
+          ! [u_k^2 v_l^2 - u_k v_k u_l v_l] * f_k f_l                      (c)
+          wc = (ui*vj - uvi*uvj) * fi * fj
+          ! [v_k^2 u_l^2 - u_k v_k u_l v_l] * (1-f_k) (1-f_l)               (d)
+          wd = (vi*uj - uvi*uvj) * (1-fi) *(1-fj)
+
+          J2_pairing_cut(:,it) = J2_pairing_cut(:,it) + ME * (wa+wb+wc+wd)
+          !-------------------------------------------------------------------
+          ! I_xx, I_yy and I_zz
+          if(abs(BCSqps(ii) - BCSqps(jj)).gt.1d-5) then            
+            dfde = (fj - fi)/(BCSqps(ii) - BCSqps(jj))
+          else
+            if(inversetemp.gt.0) then
+              ! beta exp(beta * E_k)* f_k^2
+              dfde = inversetemp * exp(inversetemp*BCSqps(ii)) * fi**2
+            else
+              dfde = 0 ! All QPS are unoccupied for T=0 calculation
+            endif
+          endif
+          ! (u_k u_l + v_k v_l)**2 * (f_l - f_k)/(E_k - E_l)  (Ba)
+          Ba = (ui*uj + vi*vj + 2*uvi*uvj) * dfdE 
+
+          dfdE = (1 - fi - fj)/(BCSqps(ii) + BCSqps(jj))
+
+          ! (u_k v_l - v_k u_l)**2 * (1-f_k-f_l)/(E_k + E_l)  (Bb)
+          Bb = (ui*vj + uj*vi - 2*uvi*uvj) * dfde
+
+          Belyaev(:,it) =  Belyaev(:,it) + ME * (Ba + Bb)
         enddo
       enddo
       si = si + N
     enddo
-#if(USE_MPI>0)
-    call MPI_ALLREDUCE(MPI_IN_PLACE, Belyaev(:,1:2), 6, MPI_REAL8, MPI_SUM,    &
-    &                  MPI_COMM_WORLD, MPI_ERR)
-    call MPI_ALLREDUCE(MPI_IN_PLACE, J2_pairing_cut(:,1:2)     , 6, MPI_REAL8, MPI_SUM,    &
-    &                  MPI_COMM_WORLD, MPI_ERR)
-#endif
+
     !  Sum for the total
     J2_pairing_cut(:,3) = sum(J2_pairing_cut(:,1:2),2)
     Belyaev(:,3)        = sum(Belyaev(:,1:2),2)
