@@ -49,7 +49,7 @@ gfortran -O2 -J "${work}" -o "${work}/block_matrix_refusal_tests.exe" \
 #  status 1 = refused as expected, anything else is a failure.
 refusal_failed=0
 scenario=1
-while [ "${scenario}" -le 13 ]; do
+while [ "${scenario}" -le 12 ]; do
   rc=0
   "${work}/block_matrix_refusal_tests.exe" "${scenario}" || rc=$?
   if [ "${rc}" -ne 1 ]; then

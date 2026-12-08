@@ -1199,7 +1199,10 @@ contains
     !     LINEAR init (the XOR pairing does not read kind).
     !---------------------------------------------------------------------------
     type(block_matrix) :: M, Mref
-    integer :: h, sc, word, p
+    type(sym_rotation) :: R
+    real(8), allocatable :: D0(:, :), D1(:, :), C(:, :)
+    integer :: h, sc, word, p, b, i, j, mrows, ncols
+    real(8) :: c_, s_, dev
     integer :: herms(2), stys(2)
 
     herms = [HERMITIAN, ANTIHERMITIAN]
@@ -1227,6 +1230,40 @@ contains
         enddo
       enddo
     enddo
+
+    ! Rotation of an ANTILINEAR composite: the bilinear law C^T A C -
+    !  the same block arithmetic rotate applies to a linear map, judged
+    !  against the independent dense products.
+    call M%init(patterns(1, :), 0, HERMITIAN, STY_EVEN, TAU_EVEN,               &
+    &           TR_composite=.true., lin=ANTILINEAR)
+    do b = 1, M%nblocks
+      mrows = size(M%blocks(b)%A, 1)
+      ncols = size(M%blocks(b)%A, 2)
+      do j = 1, ncols
+        do i = 1, mrows
+          M%blocks(b)%A(i, j) = 0.1d0*i - 0.05d0*j
+        enddo
+      enddo
+    enddo
+    allocate (D0(M%n, M%n))
+    D0 = M%dense()
+    allocate (C(M%n, M%n))
+    C = 0.0d0
+    c_ = 0.6d0 ; s_ = 0.8d0
+    do i = 1, M%n
+      C(i, i) = 1.0d0
+    enddo
+    C(1, 1) = c_ ; C(1, 2) = -s_
+    C(2, 1) = s_ ; C(2, 2) = c_
+    call R%init_from_dense(patterns(1, :), C)
+    call M%rotate(R)
+    allocate (D1(M%n, M%n))
+    D1 = M%dense()
+    D0 = matmul(transpose(C), matmul(D0, C))
+    dev = maxval(abs(D1 - D0))
+    deallocate (D0, D1, C)
+    call check(dev .le. 1.0d-13,                                               &
+    &          'antilinear: rotate applies the bilinear law C^T A C')
   end subroutine test_antilinear
 
   !----------------------------------------------------------------------------
@@ -1242,7 +1279,7 @@ contains
     !  *) sectors outside the pair stay the identity;
     !  *) a one-sided pair (partner sector empty) takes the single block.
     !  The refusal of a C that MIXES the pair is driven by the companion
-    !  refusal program (scenario 13).
+    !  refusal program (scenario 12).
     !---------------------------------------------------------------------------
     type(sym_rotation) :: R, Rref
     real(8), allocatable :: C(:, :), U8(:, :)

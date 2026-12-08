@@ -98,7 +98,7 @@ module angular_momentum_testing
   use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
   use angular_momentum,  only: AX_X, AX_Y, AX_Z
-  use angular_momentum,  only: Jmu_spme_matrix, get_J_block
+  use angular_momentum,  only: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block
   use angular_momentum,  only: get_J_complete
   use angular_momentum,  only: TAU_ANGFAM
 
@@ -219,14 +219,16 @@ contains
 
     type(block_matrix) :: M
     character(len=24) :: objlabel
-    integer :: fst, fval, forc, fpar, fpur, fful
+    integer :: fst, fval, forc, fpar, fpur, fful, fpack
 
+    fpack = 0
     if (folded) then
       objlabel = 'J_'//axis_label(mu)//'.T folded'
       call arm_build_twin(mu, M)
+      call check_blind_packaging(mu, M, fpack)
     else
       objlabel = 'J_'//axis_label(mu)//' honest  '
-      call Jmu_spme_matrix(mu, M)
+      call Jmu_honest_matrix(mu, M)
     endif
 
     print *, ' object: ', trim(objlabel), '  word', M%symmetry,                 &
@@ -247,8 +249,65 @@ contains
     call check_purity(mu, folded, M, fpur)
     if (.not. folded) call check_fullbox(mu, M, fful)
 
-    ifail = max(fst, fval, forc, fpar, fpur, fful)
+    ifail = max(fst, fval, forc, fpar, fpur, fful, fpack)
   end subroutine test_object
+!===============================================================================
+  subroutine check_blind_packaging(mu, M, ifail)
+    !------------------------------------------------------------------------------
+    ! The scenario-blind block packaging Jmu_spme_matrix must serve, in a
+    !  TR-conserving basis, the same composite the arm constructs through
+    !  its own t-kernel transcription: identical metadata and block lists,
+    !  every stored element equal. A TR-broken basis has no composite
+    !  content - the check is skipped there.
+    !------------------------------------------------------------------------------
+    integer, intent(in)   :: mu
+    type(block_matrix), intent(in) :: M
+    integer, intent(out)  :: ifail
+
+    type(block_matrix) :: N
+    integer :: b, r, c
+    real(8) :: dev
+
+    ifail = 0
+    if (.not. tr_conserving_basis()) return
+    if (mu .eq. AX_Z) return
+
+    call Jmu_spme_matrix(mu, N)
+    if (N%symmetry .ne. M%symmetry .or. N%kind .ne. M%kind                     &
+    &   .or. N%lin .ne. M%lin .or. N%tau .ne. M%tau                             &
+    &   .or. .not. N%TR_composite .eqv. M%TR_composite) then
+      ifail = 1
+      print *, '  packaging FAIL: metadata of the blind object differs'
+      return
+    endif
+    if (N%nblocks .ne. M%nblocks .or. N%n .ne. M%n) then
+      ifail = 1
+      print *, '  packaging FAIL: block list of the blind object differs'
+      return
+    endif
+    dev = 0.0d0
+    do b = 1, M%nblocks
+      if (N%blocks(b)%srow .ne. M%blocks(b)%srow                           &
+      &   .or. N%blocks(b)%scol .ne. M%blocks(b)%scol) then
+        ifail = 1
+        print *, '  packaging FAIL: block', M%blocks(b)%srow,                &
+        &         M%blocks(b)%scol, 'not matched in the blind object'
+        return
+      endif
+      do c = 1, size(M%blocks(b)%A, 2)
+        do r = 1, size(M%blocks(b)%A, 1)
+          dev = max(dev, abs(M%blocks(b)%A(r, c)                            &
+          &                  - N%blocks(b)%A(r, c)))
+        enddo
+      enddo
+    enddo
+    if (dev .gt. 0.0d0) then
+      ifail = 1
+      print *, '  packaging FAIL: max element deviation', dev
+    else
+      print *, '  packaging: blind object identical to the arm twin.'
+    endif
+  end subroutine check_blind_packaging
 !===============================================================================
   subroutine check_structure(M, ifail)
     !------------------------------------------------------------------------------
@@ -1176,7 +1235,7 @@ contains
     real(KIND=dp) :: dev, amax
 
     ifail = 0
-    call Jmu_spme_matrix(mu, M)
+    call Jmu_honest_matrix(mu, M)
     call get_J_complete(mu, W)
 
     if (iand(goodqn, 16) .eq. 0) then

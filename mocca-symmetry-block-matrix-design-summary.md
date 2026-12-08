@@ -476,7 +476,7 @@ type :: block_matrix
   integer :: lin            ! LINEAR / ANTILINEAR: the operator species;
                             ! selects the kind rule (D-1 resolution,
                             ! 2026-12-07). ANTILINEAR requires folded;
-                            ! init refuses otherwise. rotate refuses
+                            ! init refuses otherwise. rotate accepts
                             ! ANTILINEAR objects (bilinear U^T A U law)
   integer :: n               ! total basis size, sum(HFblocks)
   integer :: nblocks         ! number of stored blocks, <= 8
@@ -528,12 +528,29 @@ the adjoint class in the antilinear sense - HERMITIAN for every TR
 composite of a hermitian linear operator, by the fermionic-T theorem -
 and kind = herm: the sty-odd composites' kind-completing ANTIHERMITIAN
 label (the D-1 overload) is retired. Guards: init refuses an
-unrecognised lin and refuses ANTILINEAR without TR_composite = .true.;
-rotate refuses ANTILINEAR objects, whose correct law would be the
-bilinear U^T A U (no consumer exists). Unit net: test_antilinear (the
-kind rule over the four (herm, sty) combinations) and refusal
-scenarios 10-12. The kind signs stay oracle-arbitrated; the theorem
+unrecognised lin and refuses ANTILINEAR without TR_composite = .true.
+Unit net: test_antilinear (the kind rule over the four (herm, sty)
+combinations) and refusal scenarios 10-12. The kind signs stay
+oracle-arbitrated; the theorem
 replaces only the LABEL, never a measurement.
+
+AMENDED 2026-12-08 (the step-22 defect, first CI-red of the sprint):
+rotate ACCEPTS ANTILINEAR objects. Their entries form a bilinear (not
+sesquilinear) form, which the real sector-diagonal rotations of 6a
+transform exactly as U^T A U - the same per-block arithmetic rotate
+applies to a linear map, so the 6a partner-relation proof carries over
+unchanged (it uses only the kind formula, and kind = herm for the
+composites). The consumer exists: calcJ2andBelyaev_HFB's cantransfo
+legs rotate the TR-folded J composites of the scenario-blind block
+packaging. The 2026-12-07 refusal ("no consumer exists") had it
+backwards - the consumer it precluded was the very migration 6a's
+amendment describes, and landing that migration against the honest
+generators instead of the composites zeroed the jx/jy content of every
+TR-conserving HFB run (0/0 NaN in the rotational correction, CI
+failures of blocking/fission/symmetries/continuation). test_antilinear
+now also judges the bilinear law against independent dense products;
+the rotate-refusal scenario is retired (the refusal net renumbers to
+its current 12).
 
 The (anti-)Hermitian operator relates partner blocks of the stored real
 numbers by `A(s',s) = kind * A(s,s')^T` with `kind = ±1`. A block
@@ -847,10 +864,15 @@ generalized, pair-mixing successor of this constructor - the
 sector-diagonal pair entry is its seed, and the consumer code keeps the
 pair structure so that successor lands locally. First consumer:
 `calcJ2andBelyaev_HFB`'s first cantransfo legs (jx/jy/jz -> the
-canonical-basis j*_can) rotate the Jmu_spme_matrix objects per pair and
-serve the J2 contraction from the rotated dense expansions; validated
-bit-identical against the pre-migration binary on the landing toolchain.
-The cutoff round trip (HFtransfo) and the jx_can_cut legs stay dense
+canonical-basis j*_can) rotate the scenario-blind Jmu_spme_matrix
+packagings per pair and serve the J2 contraction from the rotated
+dense expansions. CORRECTED 2026-12-08: the 2026-12-07 landing rotated
+the HONEST generators, which are structurally zero over the stored
+half while T is conserved - the legs must rotate the packaging
+Jmu_spme serves (the honest trio while T is broken, the TR-folded
+composites while conserved, D-8), which is what the block entry point
+now delivers; the corrected legs are A/B-clean against the
+pre-migration binary. The cutoff round trip (HFtransfo) and the jx_can_cut legs stay dense
 matmuls: migrating them needs a dense-to-block_matrix packer whose init
 inputs (tau, TR_composite) are producer knowledge the D-8
 scenario-blind consumer cannot supply - deferred to the qp/Bogoliubov
@@ -1534,6 +1556,21 @@ read off goodqn bit 4 INSIDE the producer (the D-8 constraint: no
 Hephaestos marker, no folded flag, no scenario branching at the
 consumer). It is the J analogue of Nabla_half_fm minus the folded
 argument the gradient entry still carries.
+
+AMENDED 2026-12-08 (the step-22 defect fix): the family interface is
+three public honest generators (`Jmu_honest_matrix`, the 2026-11-19
+`Jmu_spme_matrix` renamed so every call site declares its intent) plus
+the scenario-blind BLOCK packaging `Jmu_spme_matrix(mu, me)` - the
+block twin of the dense `Jmu_spme`, serving the honest generators while
+T is broken and J_z in every build, the TR-folded composite per stored
+sector while T is conserved (the 2d classes: word IEOR of the honest
+one, antilinear-hermitian kind +1, sty carried over, the family tau;
+fill through the accessor's stored-row / image-column blocks). The
+dense `Jmu_spme` is its `dense()` expansion; the arm's twin check now
+also judges the blind packaging against its own t-kernel
+transcription, and the internal honest uses (get_J_block's
+stored-stored service, the window comparison) moved to
+`Jmu_honest_matrix`.
 
 ### 14.4 Sequencing (one commit per row)
 

@@ -91,10 +91,11 @@ The measured kind signs of the composites remain pinned to the
 kernel-transpose and mirror oracles of the respective unit arms, which
 re-measure them at every run. **Never re-derive a composite kind sign**:
 the unit arms are the arbiter (see the design summary, sections 14.2b
-and 15.2). Two guards protect the species: `init` refuses
-`lin = ANTILINEAR` without `TR_composite = .true.`, and `rotate` refuses
-antilinear objects — a bilinear form transforms as $U^T A\, U$, not as a
-linear map, and no rotation consumer exists.
+and 15.2). One guard protects the species: `init` refuses
+`lin = ANTILINEAR` without `TR_composite = .true.`. `rotate` accepts
+antilinear objects: their entries form a **bilinear** (not sesquilinear)
+form, which the real sector-diagonal rotations transform exactly as
+$U^T A\, U$ — the same block arithmetic as for a linear map.
 
 ## The type-bound surface
 

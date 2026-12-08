@@ -761,6 +761,9 @@ contains
     ! Rotate a block_matrix = transform the operator with a unitary matrix
     !  that respects the symmetry properties of the calculation. This changes
     !  the matrix elements, but nothing about the properties of the operator.
+    !  ANTILINEAR composites rotate under the same block arithmetic: their
+    !  entries form a bilinear (not sesquilinear) form, which the real
+    !  sector-diagonal rotations transform exactly as A' = U^T A U.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input/output:
     !   this : the matrix whose stored blocks are rotated, in place
@@ -772,12 +775,6 @@ contains
     integer :: b, srow, scol
     real(8), allocatable :: tmp(:, :)
 
-    if (this%lin .eq. ANTILINEAR) then
-      print *, 'rotate: refusal - an ANTILINEAR TR composite transforms',      &
-      &        ' as a bilinear form (U^T A U), not as a linear map; no',        &
-      &        ' rotation consumer exists'
-      stop 1
-    endif
     if (R%n .ne. this%n .or. any(R%st .ne. this%st)) then
       print *, 'rotate: rotation and matrix must share the same global',       &
       &         ' HFBlocks (n or st differ)'

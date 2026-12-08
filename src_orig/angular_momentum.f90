@@ -90,7 +90,7 @@ module angular_momentum
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
   use block_matrix_module, only: block_matrix, block_filler
-  use block_matrix_module, only: HERMITIAN
+  use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
 
   implicit none
@@ -121,12 +121,13 @@ module angular_momentum
   public :: AX_X, AX_Y, AX_Z
   public :: TAU_ANGFAM
   public :: Jm_params
-  public :: Jmu_spme_matrix, get_J_block, get_J_complete, Jmu_spme
+  public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete,    &
+  &         Jmu_spme
 
 contains
 
   !----------------------------------------------------------------------------
-  subroutine Jmu_spme_matrix(mu, me)
+  subroutine Jmu_honest_matrix(mu, me)
     !---------------------------------------------------------------------------
     ! Stored half of the matrix elements of the honest J_mu, as one
     !  symmetry-block matrix: Re for x/z (STY_EVEN, kind symmetric), Im
@@ -145,23 +146,46 @@ contains
     type(block_matrix), intent(out) :: me
 
     call Jm_build(mu, me)
+  end subroutine Jmu_honest_matrix
+  !----------------------------------------------------------------------------
+  subroutine Jmu_spme_matrix(mu, me)
+    !---------------------------------------------------------------------------
+    ! Block-matrix twin of Jmu_spme - the consumer's one request per
+    !  component, scenario-blind (D-8 of 2026-11-20): the honest word-1
+    !  generators while T is broken (goodqn bit 4 clear) and J_z in
+    !  every build; while T is conserved (bit 4 set) the honest x/y
+    !  objects are structurally zero over the stored half, so the same
+    !  request serves the TR-folded composite < i | J_mu T | j > instead,
+    !  the block packaging of the dense Jmu_spme fold content. The
+    !  scenario stays with the object's bits, never a Hephaestos marker
+    !  at the call site.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu : component selector, AX_X / AX_Y / AX_Z
+    ! Output:
+    !   me : the signature-flip content the basis affords (dimensionless)
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
+      call Jmu_honest_matrix(mu, me)
+    else
+      call Jm_composite_build(mu, me)
+    endif
   end subroutine Jmu_spme_matrix
   !----------------------------------------------------------------------------
   function Jmu_spme(mu) result(me)
     !---------------------------------------------------------------------------
-    ! Dense stored half of "the signature-flip content the basis affords" -
-    !  the consumer's one request per component, scenario-blind (D-8 of
-    !  2026-11-20, design 14.3 amendment). J_z is the honest generator's
-    !  dense expansion in every build. J_x/J_y are the honest word-1
-    !  generators while T is broken (goodqn bit 4 clear); while T is
-    !  conserved (bit 4 set) the partner sectors are empty and the honest
-    !  objects are structurally zero, so the same request serves the
-    !  TR-folded composite < i | J_mu T | j > instead: the stored-row /
-    !  image-column block (s, IEOR(s,1)) of the complete doubled-basis
-    !  matrix per stored sector s, packaged by the stored-k <->
-    !  image-k correspondence - columns in the stored order of sector s.
-    !  The scenario stays with the object's bits, never a Hephaestos
-    !  marker at the call site.
+    ! Dense stored half of "the signature-flip content the basis affords":
+    !  the dense expansion of the scenario-blind block packaging
+    !  Jmu_spme_matrix (design 14.3 amendments, D-7/D-8 of 2026-11-20).
+    !  J_z is the honest generator in every build; J_x/J_y are the honest
+    !  word-1 generators while T is broken, the TR-folded composite
+    !  < i | J_mu T | j > while T is conserved - the stored-row /
+    !  image-column blocks (s, IEOR(s,1)) of the complete doubled-basis
+    !  matrix, packaged by the stored-k <-> image-k correspondence onto
+    !  the diagonal slots of their stored sectors.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu : component selector, AX_X / AX_Y / AX_Z
@@ -172,29 +196,9 @@ contains
     real(KIND=dp), allocatable      :: me(:, :)
 
     type(block_matrix)             :: M
-    real(KIND=dp), allocatable     :: A(:, :)
-    integer                        :: s, st(0:8)
 
-    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
-      call Jmu_spme_matrix(mu, M)
-      me = M%dense()
-      return
-    endif
-
-    ! T conserved and mu flips the signature: the folded composite.
-    st(0) = 1
-    do s = 0, 7
-      st(s + 1) = st(s) + HFBlocks_global(s + 1)
-    enddo
-    allocate (me(nwt, nwt))
-    me = 0.0d0
-    do s = 0, 7
-      if (st(s + 1) .le. st(s)) cycle
-      call get_J_block(mu, s, ieor(s, 1), A)
-      if (.not. allocated(A)) cycle
-      me(st(s):st(s + 1) - 1, st(s):st(s + 1) - 1) = A
-      deallocate (A)
-    enddo
+    call Jmu_spme_matrix(mu, M)
+    me = M%dense()
   end function Jmu_spme
   !----------------------------------------------------------------------------
   !----------------------------------------------------------------------------
@@ -237,6 +241,88 @@ contains
     params%mu     = mu
     call me%fill_blocks(Jm_fill_block, params)
   end subroutine Jm_build
+  !----------------------------------------------------------------------------
+  subroutine Jm_composite_build(mu, me)
+    !---------------------------------------------------------------------------
+    ! Construction core of the TR-folded composite < i | J_mu T | j >
+    !  (design 2d): an ordinary classifiable matrix over the stored
+    !  basis - word IEOR of the honest one, hence signature-diagonal
+    !  blocks, antilinear-hermitian by the fermionic-T theorem (kind =
+    !  herm, symmetric storage as the mirror oracle measures), sty
+    !  carried over from the honest operator, the family tau. Fill: the
+    !  accessor's stored-row / image-column block (s, IEOR(s,1)) per
+    !  populated sector s - the packaging the dense Jmu_spme fold
+    !  content carries, measured identical to the t-kernel twins.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu     : component selector, AX_X / AX_Y (the composite of J_z is
+    !            structurally zero and never requested)
+    ! Output:
+    !   me     : the built and filled composite
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    type(Jm_params) :: params
+    integer :: sty_class
+
+    if (mu .lt. AX_X .or. mu .gt. AX_Z) then
+      print *, 'angular_momentum: component selector must be AX_X, AX_Y or',  &
+      &         ' AX_Z, got', mu
+      call stp('Invalid component in the angular-momentum generators.')
+    endif
+
+    sty_class = STY_EVEN
+    if (mu .eq. AX_Y) sty_class = STY_ODD
+    call me%init(HFBlocks_global, 0, HERMITIAN, sty_class, TAU_ANGFAM,          &
+    &            TR_composite=.true., goodqn=goodqn, lin=ANTILINEAR)
+
+    if (me%nblocks .eq. 0) return
+
+    params%st     = me%st
+    params%mu     = mu
+    call me%fill_blocks(Jm_composite_fill, params)
+  end subroutine Jm_composite_build
+  !----------------------------------------------------------------------------
+  subroutine Jm_composite_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! block_filler callback of the composite: one signature-diagonal
+    !  block, served by the accessor as the stored-row / image-column
+    !  block (srow, IEOR(srow,1)) of the complete doubled-basis matrix.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   srow, scol : sector words 0..7 of the block as handed by fill_blocks
+    !   params     : type(Jm_params): sector bounds + object selector
+    ! Output:
+    !   A          : the block storage, overwritten entirely
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    real(KIND=dp), allocatable :: B(:, :)
+
+    select type (params)
+    type is (Jm_params)
+      if (srow .ne. scol) then
+        print *, 'Jm_composite_fill: the composite is signature-diagonal,',   &
+        &        ' got sectors', srow, scol
+        call stp('Unexpected off-diagonal block in the composite fill.')
+      endif
+      call get_J_block(params%mu, srow, ieor(srow, 1), B)
+      if (.not. allocated(B)) then
+        A = 0.0d0
+        return
+      endif
+      if (size(B, 1) .ne. size(A, 1) .or. size(B, 2) .ne. size(A, 2)) then
+        print *, 'Jm_composite_fill: accessor block is', size(B, 1), 'x',      &
+        &        size(B, 2), 'but the storage is', size(A, 1), 'x', size(A, 2)
+        call stp('Block shape inconsistent in the composite fill.')
+      endif
+      A = B
+      deallocate (B)
+    end select
+  end subroutine Jm_composite_fill
   !----------------------------------------------------------------------------
   subroutine Jm_fill_block(srow, scol, A, params)
     !---------------------------------------------------------------------------
@@ -446,7 +532,7 @@ contains
 
     if ((.not. row_img) .and. (.not. col_img)) then
       ! 1. Stored-stored: the honest generator's own block.
-      call Jmu_spme_matrix(mu, M)
+      call Jmu_honest_matrix(mu, M)
       call Jm_copy_block(M, srow, scol, A)
       return
     endif
@@ -457,7 +543,7 @@ contains
       if (mu .eq. AX_Z) then
         rrow = ieor(srow, 1)
         rcol = ieor(scol, 1)
-        call Jmu_spme_matrix(mu, M)
+        call Jmu_honest_matrix(mu, M)
         call Jm_copy_block(M, rrow, rcol, S)
         if (.not. allocated(S)) then
           allocate (A(nrow, ncol))

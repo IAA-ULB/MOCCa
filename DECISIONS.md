@@ -41,6 +41,18 @@ constraint above is unchanged - the theorem replaces only the label, never
 a measurement. Design amendments: sections 2a, 2d, 3, 14.1, 15.2 of this
 date; user-guide "Linear and antilinear operators".
 
+Addendum (2026-12-08): the rotate refusal is LIFTED. The refusal's
+stated reason ("no rotation consumer exists") was invalidated by the
+step-22 consumer migration itself: calcJ2andBelyaev_HFB's cantransfo
+legs rotate the TR-folded J composites, and landing them against the
+honest generators instead (structurally zero while T is conserved)
+zeroed the jx/jy content of every TR-conserving HFB run - the CI-red
+of 2026-12-07, see design 3/6a/14.3 amendments of this date. The
+composites' entries form a bilinear form, which the real
+sector-diagonal rotations transform exactly as U^T A U - the same
+block arithmetic rotate applies to a linear map; the fermionic-T
+theorem and the oracle constraint above are unchanged.
+
 ### D-7 Time-reversal representation of operator matrices — DECIDED (2026-11-20)
 
 Current state is producer-side and per-family: each generator module hands

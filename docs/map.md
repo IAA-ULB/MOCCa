@@ -25,8 +25,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, printsummary, ... +5 more | - |
 | Printing | `printing.f90` | PrintSpwfs, printqps, print_qp_header | convergence, geninfo, pairing, wavefunctions |
 | SCFiteration | `scfiteration.f90` | readscfiteration, printscfiteration, AndersonMixPotentials | densities, evolution, functional |
-| angular_momentum | `angular_momentum.f90` | Jmu_spme_matrix, Jmu_spme, Jm_build, Jm_fill_block, Jm_element, Jm_derive, ... +7 more | block_matrix_module, compilation, geninfo, wavefunctions |
-| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_structure, check_values, check_mirror_oracle, ... +15 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jmu_spme, Jm_build, Jm_composite_build, Jm_composite_fill, ... +10 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +16 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | basis_transform | `basis_transform.f90` | transform_spwfs, transform_mat_real, transform_mat_complex, transform_vec, transform_diag, transform_bogo | geninfo, timing, wavefunctions |
 | block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +5 more | - |
 | compilation | `compilation.f90` |  | - |
