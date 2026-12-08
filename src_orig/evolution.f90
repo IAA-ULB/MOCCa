@@ -169,6 +169,13 @@ module evolution
     !  .false. runs the unpreconditioned LOBPCG, where the basis holds only
     !  the current iterate and the residual per active state.
     logical              :: lobpcg_precondition = .true.
+    !  LOBPCG evolution strategy: the per-state residual criterion, in MeV,
+    !  for the UNOCCUPIED states. They carry no physics (the density, the
+    !  energy and the convergence tests see occupied states only), so they
+    !  are judged loosely; they must still converge well enough that the
+    !  occupied/tail classification against the Fermi energy is unambiguous.
+    real(KIND=dp)        :: lobpcg_tail_criterion = 1.0_dp
+
     !  Stagnation fallback: an active spwf whose dispersion has not improved
     !  for stagnation_iter consecutive iterations is locked as well. Grows
     !  from the heavy-ball + GS structure: once a state's h-residual points
@@ -208,7 +215,7 @@ contains
         &                    max_inner_iter, locking_treshold,                &
         &                    lobpcg_lock_fraction, stagnation_iter,           &
         &                    lobpcg_residual_criterion, lobpcg_inner_iter,    &
-        &                    lobpcg_precondition
+        &                    lobpcg_precondition, lobpcg_tail_criterion
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -247,6 +254,7 @@ contains
         call MPI_BCAST(maxiter   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(max_inner_iter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(lobpcg_precondition, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(lobpcg_tail_criterion, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(printiter , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(freezeiter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(d2H_freeze, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
@@ -1446,7 +1454,6 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
         ! so they are judged loosely like the spectrum driver's
         ! overallocated tail; the reclassification below re-solves any
         ! that turns out to belong to the occupied set.
-        real(dp), parameter :: tail_criterion = 1.0_dp ! MeV
 
 #if(USE_MPI > 0)
         call stp('Evolve_lobpcg is not ready for MPI calculations.',        &
@@ -1514,8 +1521,8 @@ $N3   allocate(dddpr(mv,10,4))
            allocate(tolerances(n), strict(n))
            strict = spenergies(spwf_map(i1:si)) < FermiEnergy(it)
            do nround=1,6
-              tolerances = merge(lobpcg_residual_criterion, tail_criterion,  &
-              &                  strict)
+              tolerances = merge(lobpcg_residual_criterion,                   &
+              &                  lobpcg_tail_criterion, strict)
               if(lobpcg_inner_iter > 0) then
                  if(lobpcg_precondition) then
                     call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,          &

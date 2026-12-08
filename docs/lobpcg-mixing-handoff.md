@@ -162,6 +162,20 @@ Observations:
   with it the weakly-bound box spectrum) grows; at 16^3 it is absent.
   Worth a dedicated investigation before trusting LOBPCG at Pb208
   scale.
+- Negative result: loosening the tail criterion does nothing. With
+  `lobpcg_tail_criterion` = 10 MeV instead of 1 MeV (now an input,
+  default unchanged), the (30/35) run above reproduces the same
+  trajectory bit-for-bit at the same cost (36 730 vs 36 962 h
+  applications, same 92 SCF iterations, same energy): the tail states
+  were never the binding constraint. The two real costs are
+  tolerance-independent: the deflation pre-pass applies h to every
+  state of the block at every solve call, and the cold-phase occupied/
+  tail classification churns to its 6-round cap (~23 real solve calls
+  per SCF iteration over the first ~15 iterations). The levers that
+  matter are therefore structural: skip converged tail states across
+  SCF iterations (their only role is the classification), add
+  hysteresis to the strict/tail mask, and/or restrict reclassification
+  rounds to the states near the Fermi surface.
 
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 
