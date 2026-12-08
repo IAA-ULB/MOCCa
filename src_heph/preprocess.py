@@ -59,6 +59,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
     # List of files that require no preprocessing at all
     no_process_files = [ 'compilation.f90', 'sphericalharmonics.f90', \
                          'precondition.f90', 'constants.f90', 'version.f90', \
+                         'derivatives_fd.f90', \
                          'run_single.f90', 'run_mpi.f90', \
                          'multirun_example.f90', 'nil8.f90', \
                          'pairing_strengths.f90', 'pairingcutoffs.f90', \
@@ -66,7 +67,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
                          'fam_run.f90', 'fam_gmres.f90', \
                          'hdf5_auxiliary.f90', \
                          'IO_aux.f90', 'basis_transform.f90',
-                         'BCS_quantities.f90' ]
+                         'spectrum_count_module.f90', 'spectrum_lobpcg_module.f90' ]
     # List of files that can be processed by a generic preprocessor
     generic_process_files = [ 'mocca.f90', 'scfiteration.f90', \
                               'printing.f90', 'HFB_gradient.f90', \

@@ -162,8 +162,8 @@ contains
     endif
     ! - if efficientHFB is true, we also do not diagonalise h
     if(efficientHFB) diagsphamil = .false.
-    ! - if scfscheme == 2 we also do not diagonalise h
-    if(scfscheme == 2) diagsphamil = .false.
+    ! - if scfscheme == 'SPECTRUM' we also do not diagonalise h
+    if(trim(scfscheme) == 'SPECTRUM') diagsphamil = .false.
 
 
     call ReadWFdata(file_number)
@@ -511,19 +511,28 @@ contains
     standardized_input = trim(to_upper(inputfilename))
     lenchar=len(standardized_input)
 
+    ! Extension checks need at least the extension characters: shorter
+    ! names cannot carry .POT/.HDF5 and fall through to the .wf reader.
+    ! Nested ifs, not .and.: gfortran evaluates both operands, so a
+    ! guarded slice in one expression still traps on the short name.
+    inputoption = 3
     if(standardized_input.eq.'INIT') then
       ! option 1a : starting completely from scratch
-      inputoption = 0 
-    else if( standardized_input(lenchar-3:lenchar) .eq. '.POT') then
-      ! option 1b : reading potentials
-      inputoption = 1 
-    else if( standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
-      ! option 2a : reading complete .hdf5 file
-      inputoption = 2 
+      inputoption = 0
     else
-      ! option 2b : reading complete .wf file
-      inputoption = 3        
-    endif   
+      if(lenchar >= 4) then
+         if(standardized_input(lenchar-3:lenchar) .eq. '.POT') then
+            ! option 1b : reading potentials
+            inputoption = 1
+         endif
+      endif
+      if(lenchar >= 5) then
+         if(standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
+            ! option 2a : reading complete .hdf5 file
+            inputoption = 2
+         endif
+      endif
+    endif
     !---------------------------------------------------------------------------
     ! Input options 
     if( inputoption.eq.0  .or. inputoption .eq. 1) then
@@ -621,9 +630,9 @@ contains
     ! orthonormalize ...
     call transfer_1D_to_2D(HFPsi, HFPsi_2D)
 #endif
-    ! Failsafe for the locked array
-    if(allocated(locked)) deallocate(locked)
-    allocate(locked(nwt_local)) ; locked = .false.
+    ! Failsafe for the iteration_status array
+    if(allocated(iteration_status)) deallocate(iteration_status)
+    allocate(iteration_status(nwt_local)) ; iteration_status = ITS_ACTIVE
     call orthonormalize
 #if(USE_MPI > 0)
     ! ... and make sure the results get back to the original layout
@@ -746,18 +755,21 @@ subroutine write_header(iochannel)
     integer, intent(in)          :: chan
     character(len=*), intent(in) :: ofn
 
-    ! Guard the suffix slice: filenames shorter than 4 chars cannot end in HDF5
+    ! Extension check needs at least the four extension characters: a
+    ! shorter ofn cannot name an HDF5 file, fall through to the wf writer.
     if(len_trim(ofn) >= 4) then
       if(trim(to_upper(ofn(len_trim(ofn)-3:))).eq.'HDF5') then
 #if(USE_HDF5>0)
         call write_mocca_hdf5(ofn) !new hdf5 format
-        return
 #else
         call stp('HDF5 support was not enabled at compilation.')
 #endif
+      else
+        call write_mocca_wf(chan, ofn) ! old style in .wf file
       endif
+    else
+      call write_mocca_wf(chan, ofn) ! old style in .wf file
     endif
-    call write_mocca_wf(chan, ofn) ! old style in .wf file
 
   end subroutine WriteWaveFunction
 #endif 

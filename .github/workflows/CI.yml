@@ -171,6 +171,46 @@ jobs:
           path: testing/integration/logs/fission.${{ env.SUFFIX }}.out
           retention-days: 2
 
+  spectrum_ca40:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'spectrum_ca40'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [NLO, NLO-T]
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run spectrum_ca40 test
+        run: |
+          cd testing/integration/
+          bash spectrum_ca40.sh $SUFFIX
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spectrum_ca40-${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/spectrum_ca40.${{ env.SUFFIX }}.out.a
+            testing/integration/logs/spectrum_ca40.${{ env.SUFFIX }}.out.b
+          retention-days: 2
+
   functional_spwfs_consistency:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'functional_spwfs_consistency'
@@ -762,6 +802,32 @@ jobs:
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.out
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.out.bis
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.fam.out
+          retention-days: 2
+
+  spectrum_lobpcg_unit_tests:
+    # Standalone unit suite of spectrum_lobpcg_module: compiles its own
+    # sources on the fly (Hephaestos + gfortran in the container), no
+    # prebuilt executable needed.
+    needs: lint-and-format
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'spectrum_lobpcg_unit_tests'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Run spectrum_lobpcg unit tests
+        run: |
+          cd testing/unit/
+          bash spectrum_lobpcg_unit_tests.sh 8
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spectrum_lobpcg_unit_tests.logs
+          path: testing/unit/logs/spectrum_lobpcg_unit_tests.8.out
           retention-days: 2
 
   fam_t0t3:
