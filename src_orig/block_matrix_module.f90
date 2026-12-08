@@ -185,6 +185,8 @@ module block_matrix_module
     integer :: tau               ! time parity of the operator
     integer :: lin               ! LINEAR or ANTILINEAR: selects the kind rule
     logical :: TR_composite           ! .true. = the TR composite <a|O T|b>
+    logical :: diagonal_only          ! .true. = only the diagonal elements of
+                                      ! the sector-diagonal blocks are filled
     integer :: n                 ! total basis size, sum(HFBlocks)
     integer :: nblocks           ! number of stored blocks, <= 8
     type(sym_block) :: blocks(8) ! actual storage of sym_blocks
@@ -197,6 +199,7 @@ module block_matrix_module
     procedure :: dense          => dense_block_matrix
     procedure :: print_dense    => print_dense_block_matrix
     procedure :: full_trace     => full_trace_block_matrix
+    procedure :: diag          => diag_block_matrix
     procedure :: rotate         => rotate_block_matrix
   end type block_matrix
 
@@ -268,7 +271,7 @@ module block_matrix_module
 contains
 
   subroutine init_block_matrix(this, HFBlocks, symmetry, herm, sty, tau,          &
-  &                           TR_composite, goodqn, lin)
+  &                           TR_composite, goodqn, lin, diagonal_only)
     !---------------------------------------------------------------------------
     ! Construct a block_matrix based on the classification of the operator.
     !
@@ -289,6 +292,13 @@ contains
     !   lin           : optional, default LINEAR - the species of the
     !                   operator; selects the kind rule (header table).
     !                   ANTILINEAR requires TR_composite = .true.
+    !   diagonal_only : optional, default .false. - .true. keeps only the
+    !                   sector-diagonal blocks (srow = scol); a signature-
+    !                   flipping word keeps none, its diagonal is
+    !                   structurally zero in every build. The fill must
+    !                   define the in-block diagonal; the off-diagonal
+    !                   elements are NOT a statement about the operator:
+    !                   dense, print_dense and rotate refuse such objects.
     !---------------------------------------------------------------------------
     class(block_matrix), intent(inout) :: this
     integer, intent(in)               :: HFBlocks(8)
@@ -299,6 +309,7 @@ contains
     logical, intent(in), optional     :: TR_composite
     integer, intent(in), optional      :: goodqn
     integer, intent(in), optional      :: lin
+    logical, intent(in), optional     :: diagonal_only
 
     integer :: s, sp, b, qn, word, kind, lin_
     integer :: counts(0:7)
@@ -372,6 +383,8 @@ contains
     this%tau    = tau
     this%TR_composite = .false.
     if (present(TR_composite)) this%TR_composite = TR_composite
+    this%diagonal_only = .false.
+    if (present(diagonal_only)) this%diagonal_only = diagonal_only
 
     ! which of the quantum numbers of the operator can be exploited?
     word = iand(symmetry, qn)
@@ -400,6 +413,7 @@ contains
       if (counts(s) .eq. 0) cycle
       if (counts(sp) .eq. 0) cycle
       if (s .gt. sp) cycle
+      if (this%diagonal_only .and. s .ne. sp) cycle
 
       b = b + 1
       this%blocks(b)%srow = sp
@@ -474,6 +488,12 @@ contains
 
     integer :: b, m, ncol
 
+    if (this%diagonal_only) then
+      print *, 'dense: refusal - a diagonal_only object carries no',       &
+      &         ' off-diagonal statement about the operator'
+      stop 1
+    endif
+
     allocate(D(this%n, this%n))
     D = 0.0d0
     do b = 1, this%nblocks
@@ -529,6 +549,11 @@ contains
     endif
 
     if (present(title)) write(u, '(A)') trim(title)
+    if (this%diagonal_only) then
+      write(u, '(A)') ' diagonal_only object: only the in-block diagonals', &
+      &               ' are defined - no dense dump'
+      return
+    endif
     if (this%n <= 0) then
       write(u, '(A)') ' block_matrix is empty or not initialised, nothing to dump'
       return
@@ -753,6 +778,44 @@ contains
     endif
   end function full_trace_block_matrix
 
+  !----------------------------------------------------------------------------
+  function diag_block_matrix(this, i) result(v)
+    !---------------------------------------------------------------------------
+    ! One diagonal matrix element < i | O | i > by global index: the
+    !  in-block diagonal of the block of i's own sector when the object
+    !  stores one, zero otherwise - a signature-flipping word has no
+    !  diagonal blocks in any build, an empty sector has no states.
+    !  Valid for full and diagonal_only objects alike.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   this : the matrix holding the operator
+    !   i    : global basis index, 1..n
+    ! Output:
+    !   v    : the stored number of the diagonal element (the real or
+    !          imaginary part per the object's sty, as stored)
+    !---------------------------------------------------------------------------
+    class(block_matrix), intent(in) :: this
+    integer, intent(in)             :: i
+    real(8)                         :: v
+
+    integer :: s, b, k
+
+    if (i < 1 .or. i > this%n) then
+      print *, 'diag: index must be in 1..', this%n, ', got', i
+      stop 1
+    endif
+
+    s = this%sector_of(i)
+    k = i - this%st(s) + 1
+    v = 0.0d0
+    do b = 1, this%nblocks
+      if (this%blocks(b)%srow .eq. s .and. this%blocks(b)%scol .eq. s) then
+        v = this%blocks(b)%A(k, k)
+        return
+      endif
+    enddo
+  end function diag_block_matrix
+
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! BASIS ROTATIONS (design section 6a)
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -775,6 +838,11 @@ contains
     integer :: b, srow, scol
     real(8), allocatable :: tmp(:, :)
 
+    if (this%diagonal_only) then
+      print *, 'rotate: refusal - a diagonal_only object has no',          &
+      &         ' off-diagonal content to transform'
+      stop 1
+    endif
     if (R%n .ne. this%n .or. any(R%st .ne. this%st)) then
       print *, 'rotate: rotation and matrix must share the same global',       &
       &         ' HFBlocks (n or st differ)'

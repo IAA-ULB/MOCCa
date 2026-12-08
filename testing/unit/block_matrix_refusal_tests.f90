@@ -49,6 +49,8 @@ program block_matrix_refusal_tests
   !  10: init refuses an unrecognised lin value
   !  11: init refuses ANTILINEAR without TR_composite = .true.
   !  12: init_pair refuses a C that mixes the Kramers pair
+  !  13: dense refuses a diagonal_only object (D-9, 2026-12-08)
+  !  14: rotate refuses a diagonal_only object (D-9, 2026-12-08)
   !==============================================================================
   use block_matrix_module
 
@@ -57,7 +59,7 @@ program block_matrix_refusal_tests
   integer :: scenario, ios
   character(len=32) :: arg
   integer :: hf(8), pp(8), i
-  real(8), allocatable :: C(:, :), Ublk(:, :)
+  real(8), allocatable :: C(:, :), Ublk(:, :), D(:, :)
   complex(8) :: tr
   type(sym_rotation) :: R
   type(block_matrix) :: M
@@ -161,8 +163,17 @@ program block_matrix_refusal_tests
     enddo
     C(1, 5) = 0.5d0   ! sector 0 rows couple into sector 1 columns
     call R%init_pair(pp, 0, C)
+  case (13)
+    print *, 'expect refusal: dense on a diagonal_only object'
+    call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, diagonal_only=.true.)
+    D = M%dense()
+  case (14)
+    print *, 'expect refusal: rotate on a diagonal_only object'
+    call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, diagonal_only=.true.)
+    call R%init(hf)
+    call M%rotate(R)
   case default
-    print *, 'usage: block_matrix_refusal_tests <scenario 1..12>'
+    print *, 'usage: block_matrix_refusal_tests <scenario 1..14>'
     stop 2
   end select
 

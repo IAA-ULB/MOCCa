@@ -43,10 +43,10 @@ program block_matrix_unit_tests
   ! The tests are self-contained: no other MOCCa module is used. Compile
   !  together with src_orig/block_matrix_module.f90 and run.
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! The suite consists of ten routines, one per paragraph above (test_
+  ! The suite consists of eleven routines, one per paragraph above (test_
   ! construction, test_reinit, test_sector_of, test_fill_blocks,
   ! test_goodqn, test_sty, test_dense_expansion, test_rotation,
-  ! test_full_trace, test_antilinear), plus the
+  ! test_full_trace, test_antilinear, test_diagonal_only), plus the
   ! check helper that registers every individual condition and the probed
   ! callbacks the fill and rotation tests use. The judgments of each test
   ! are documented in its own banner.
@@ -106,6 +106,7 @@ program block_matrix_unit_tests
   call test_full_trace()
   call test_antilinear()
   call test_init_pair()
+  call test_diagonal_only()
 
   print '(''block_matrix unit tests: '', i0, '' checks, '', i0, '' failures'')', &
   &     ntest, nfail
@@ -1349,6 +1350,106 @@ contains
     call check(maxval(abs(R%U(0)%U - Rref%U(0)%U)) .le. 1.0d-14,              &
     &          'init_pair: agrees with init_from_dense on the pair')
   end subroutine test_init_pair
+
+  !----------------------------------------------------------------------------
+  subroutine test_diagonal_only()
+    !---------------------------------------------------------------------------
+    ! Verify the diagonal_only init option and the diag accessor (D-9,
+    !  2026-12-08): the block list keeps only the sector-diagonal blocks
+    !  (none at all for a signature-flipping word - that diagonal is
+    !  structurally zero in every build), the fill visits exactly the
+    !  surviving blocks, and diag returns the in-block diagonal for a
+    !  populated own-sector block and zero otherwise - for diagonal_only
+    !  and full objects alike.
+    !
+    ! The probed callback writes the global index on the in-block
+    !  diagonal and zero elsewhere, exactly the production convention of
+    !  the angular-momentum diagonal producers: the whole block is
+    !  defined (the intent(out) contract), the off-diagonal zeros are
+    !  filler padding, not a statement about any operator.
+    !---------------------------------------------------------------------------
+    type(block_matrix) :: M
+    integer :: p, word, b, i, nexp
+    character(len=160) :: label
+
+    do p = 1, NPAT
+      do word = 0, 7
+        write (label, '(a,i0,a,i0)') 'diagonly pattern ', p, ' word ', word
+        cur_counts(0:7) = patterns(p, 1:8)
+        cur_label = trim(label)
+
+        call M%init(patterns(p, :), word, HERMITIAN, STY_EVEN, TAU_EVEN,       &
+        &           diagonal_only=.true.)
+
+        nexp = 0
+        if (word .eq. 0) nexp = count(cur_counts > 0)
+        call check(M%nblocks .eq. nexp, trim(label)//': only diagonal blocks')
+        call check(M%diagonal_only, trim(label)//': flag stored')
+
+        do b = 1, M%nblocks
+          call check(M%blocks(b)%srow .eq. M%blocks(b)%scol,                  &
+          &          trim(label)//': block is sector-diagonal')
+        enddo
+
+        nblockcalls = 0
+        seen = 0
+        cur_st(0:8) = M%st(0:8)
+        call M%fill_blocks(fill_block_diagonal, int(word))
+        call check(nblockcalls .eq. M%nblocks,                                 &
+        &          trim(label)//': one fill call per surviving block')
+
+        ! diag: the global index for states of a populated own-sector
+        !  block (word 0), zero otherwise - exhaustively, every index.
+        do i = 1, M%n
+          if (word .eq. 0 .and. cur_counts(M%sector_of(i)) > 0) then
+            call check(M%diag(i) .eq. real(i, 8),                              &
+            &          trim(label)//': diag returns the filled value')
+          else
+            call check(M%diag(i) .eq. 0.0d0,                                   &
+            &          trim(label)//': diag structurally zero')
+          endif
+        enddo
+
+        ! The same filler on a FULL word-0 object must serve the same
+        !  diagonal: diag is not a diagonal_only-only accessor.
+        if (word .eq. 0) then
+          write (label, '(a,i0,a)') 'diagfull pattern ', p, ' word 0'
+          call M%init(patterns(p, :), 0, HERMITIAN, STY_EVEN, TAU_EVEN)
+          cur_st(0:8) = M%st(0:8)
+          call M%fill_blocks(fill_block_diagonal, int(0))
+          do i = 1, M%n
+            if (cur_counts(M%sector_of(i)) > 0) then
+              call check(M%diag(i) .eq. real(i, 8),                            &
+              &          trim(label)//': diag of a full object')
+            endif
+          enddo
+        endif
+      enddo
+    enddo
+  end subroutine test_diagonal_only
+
+  !----------------------------------------------------------------------------
+  subroutine fill_block_diagonal(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! Probed callback of the diagonal_only tests: zero the whole block
+    !  (the intent(out) contract) and write the global index on the
+    !  in-block diagonal - the padding convention of the production
+    !  diagonal producers.
+    !---------------------------------------------------------------------------
+    integer, intent(in)  :: srow, scol
+    real(8), intent(out) :: A(:, :)
+    class(*), intent(in) :: params
+
+    integer :: k, gi
+
+    nblockcalls = nblockcalls + 1
+    seen(srow, scol) = seen(srow, scol) + 1
+    A = 0.0d0
+    do k = 1, min(size(A, 1), size(A, 2))
+      gi = cur_st(srow) + k - 1
+      A(k, k) = real(gi, 8)
+    enddo
+  end subroutine fill_block_diagonal
 
   !----------------------------------------------------------------------------
   pure function identity_of(k) result(eye)

@@ -1607,6 +1607,70 @@ Consumers further downstream (Bogoliubov J20/J11 images, qp machinery)
 belong to the qp-bookkeeping discussion deferred from section 6a and
 stay out of this module's scope.
 
+### 14.5 The diagonal-only fill path and the spwf-property migration (D-9 of 2026-12-08)
+
+The last mesh-space J-matrices of the pre-refactor code - the per-spwf
+diagonals `HF_J`, `HF_JTR`, `HF_JTI` (and their can_* twins) filled by
+`update_spwf_properties` in wavefunctions.f90 - move onto the block
+machinery by REBUILD, not by relocation (user directive: the angmom and
+spin kernels stay in wavefunctions.f90; angular_momentum.f90 only gains
+producers).
+
+Type level (block_matrix_module): an optional `diagonal_only` init
+input. Semantics: only the sector-diagonal blocks (srow = scol) of the
+object's pairing survive - for a word-1 object no block survives at all,
+the honest J_x/J_y diagonals are structurally zero in every build (Rz is
+good in every build, a signature-flipping operator cannot have diagonal
+matrix elements). The surviving blocks keep their (m,n) storage, but the
+fill visits only the in-block diagonal elements - the derivative work per
+column dominates the kernel cost, so the saving is the O(n) vs O(n^2)
+kernel-invocation count. A `diag` accessor hands the consumer the
+diagonal element of a global index; off-diagonal reads of a
+diagonal_only object are a programming error and stop.
+
+Producer level (angular_momentum.f90): `Jmu_spme_diagonal(mu, me)`,
+serving the printing convention of the spwf property tables - the
+T-FOLDED composite diagonal for the flipping components (x: Re
+<i|J_x T|i>, y: Im <i|J_y T|i>) in every build, honest J_z for the
+conserving one. This is deliberately NOT the Jmu_spme scenario split:
+the legacy tables print the folded composite as "Jx"/"Jy" in TR-broken
+builds too. Fill routes per scenario: with goodqn bit 4 set, the fold
+blocks of the composite - the stored-row / image-column service of
+get_J_block, whose in-block diagonal IS the legacy t-kernel value
+(measured, the 14.3 packaging note); with bit 4 clear, the t-kernels
+directly on the stored pairs (the composite is then an ordinary
+sector-diagonal object over the fully stored basis). Honest J_z always
+by the honest kernel diagonal.
+
+Frame (user-confirmed): the CAN basis coincides with the HF basis in
+the HF/BCS cases that call update_spwf_properties_CAN - the canonical
+transformation is trivial there - so one stored-basis producer serves
+both calls; the CAN slots are copies. The perform_transfo = .true.
+branch of the HF call (diagsphamil = .false., the default) integrates
+in the HFtransfo frame; its block route is the FULL fill plus
+`rotate` by the sym_rotation built from HFtransfo (A' = U^T A U, the
+step-22 machinery), then the diagonal - the same flop order as the
+legacy in-place rotate-integrate-unrotate dance, no cost regression.
+
+Out of the rebuild by physics (D-9): J^2/JJ stay on the mesh quad
+kernels - a block J.J product presumes the truncated basis resolves
+J|i>, the Q^2 argument, and the mesh double-derivative integrals are
+exact; the spin diagonals stay mesh - no design section yet. The
+t-kernels (angmom_xt_real / angmom_yt_imag) demote to oracle-only
+references of the testing arm once the migration lands.
+calcJ2andBelyaev_BCS/HF need the full off-diagonal content, so they
+take the Jmu_spme dense route (the step-20 pattern), NOT the diagonal
+path; update_qp_angmom stays as is, reading the HF_J diagonal that the
+same migration now serves from the block side.
+
+Sequencing (one commit per row): row 1 = the diagonal_only init + diag
+accessor + block unit net; row 2 = the Jmu_spme_diagonal producer + arm
+assertions against the t-kernels; row 3 = the update_spwf_properties
+migration (HF and CAN slots, both transfo branches), gates golden
+minimal + symmetries.sh A/B + moments net; row 4 = the BCS/HF Belyaev
+loops on Jmu_spme dense, gates fission.sh A/B vs the pre-migration
+binary + blocking.sh.
+
 ## 15. Gradient operators: the linear_momentum module
 
 Target (agreed 2026-11-19, design stage): the single-particle matrix

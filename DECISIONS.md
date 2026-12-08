@@ -115,6 +115,41 @@ calcJ2andBelyaev_HFB and any later ME consumer): land them marker-free
 and scenario-blind from the start, not as a later cleanup. Accessor/api
 designs must be judged against this constraint.
 
+### D-9 Angular-momentum house-cleaning: the diagonal-only path — DECIDED (2026-12-08, user directive)
+
+The remaining mesh-space angular-momentum matrices scattered over
+wavefunctions/mocca/cranking/HFB (the HF_*/can_* per-spwf diagonals fed by
+update_spwf_properties) are to be rebuilt on the block machinery, not
+mechanically moved. User directives of 2026-12-08:
+
+- Rebuild only: the angmom/spin kernels stay in wavefunctions.f90; no
+  move into angular_momentum.f90.
+- The diagonal path is a FILL-TIME option of block_matrix (materialise
+  only the sector-diagonal blocks' diagonal elements), not an
+  on-demand pair accessor.
+- Consumers: the spwf property tables (printing/IO, via
+  update_spwf_properties), the cranking J2_sp/TotalAngMom sums, and the
+  still-mesh-based calcJ2andBelyaev_BCS/HF loops. update_qp_angmom (qp_J)
+  stays as is - it reads the HF_J diagonal and is served by the same
+  migration for free.
+
+Two corrections the survey forced onto the original framing:
+
+- calcJ2andBelyaev_BCS/HF need the FULL off-diagonal content
+  (|<i|J|j>|^2 weighted sums), so they cannot ride the diagonal-only
+  path: they migrate to the scenario-blind Jmu_spme dense route, the
+  step-20 pattern.
+- J^2/JJ and the spin diagonals stay mesh-based: a block J.J product
+  presumes the truncated basis resolves J|i> (the Q^2 argument), and
+  spin has no design section yet. Registered as follow-ups, not losses.
+
+Frame facts (user-confirmed 2026-12-08): the CAN basis coincides with
+the HF basis in the HF/BCS cases that call update_spwf_properties_CAN
+(the canonical transformation is trivial there), so ONE stored-basis
+diagonal producer serves both; only the perform_transfo=.true. branch
+(diagsphamil=.false.) needs the full fill + rotate route, the step-22
+machinery, since the legacy routine integrates in the HFtransfo frame.
+
 ### D-2 Qlm_spme deletion gate — OPEN (design §13.2)
 
 Purely a decision now. The routine's only remaining reference is the
