@@ -118,9 +118,11 @@ module densities
 use compilation, only: dp
 use geninfo, only: mv, nx, ny, nz, mpi_rank, store_derivatives, meshx, meshy, meshz, stp
 #if(USE_MPI > 0)
- ! The MPI constants of the bcast of the nabla matrix elements, reached
- ! through GenInfo's mpi_f08.
-use geninfo, only: MPI_REAL8, MPI_COMM_WORLD
+ ! The MPI entities of the bcast of the nabla matrix elements, and of the
+ ! generated allreduce of the densities submodules (host-associated here),
+ ! reached through GenInfo's mpi_f08.
+use geninfo, only: MPI_BCAST, MPI_ALLREDUCE, MPI_IN_PLACE, MPI_REAL8,   &
+&                   MPI_SUM, MPI_COMM_WORLD
 #endif
 use wavefunctions,                            &
                only: nwt, nwn, nwt_local, hfpsi,               &
