@@ -211,6 +211,15 @@ Observations:
   remains ~25% cheaper in h applications and ~2.5x faster in wall
   time, because its per-iteration cost is ~3x lower (71 vs 234
   applications/iteration).
+- The optimum is near 1E-2: at 1E-1 the trajectory lengthens (113 SCF
+  iterations, 17 021 h applications, 16.6 s), the energy drifts to
+  -418.3259726324 (+2E-6 MeV) and the d2h plateau degrades to
+  4.3E-07 - WORSE than heavy-ball's 1.8E-08 mixing floor. Below the
+  sweet spot the extra precision is paid for but wasted (the plateau
+  is set by the self-consistency); above it the sloppy near-Fermi
+  states pollute the density and the SCF needs more iterations to
+  drag them along. The criterion should scale with the convergence
+  target, and 1E-2 (d2h ~ 4E-09) is the spot for this class of case.
 - Prototype status (on-the-fly classification + tail cache, flagged
   `lobpcg_tail_cache`, default off and verified bit-identical when
   off): NOT working yet. Both variants tried - promotion margin 2 MeV,
