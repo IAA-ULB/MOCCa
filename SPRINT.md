@@ -48,6 +48,8 @@ NEXT UP pointer - never appended to as a diary.
 
 | 23 | D-9 ANGULAR-MOMENTUM HOUSE-CLEANING (design 14.5, DECISIONS D-9): the diagonal_only init option + diag accessor in block_matrix (dense/rotate refuse such objects, full_trace stays valid); the Jmu_spme_diagonal producer (the printing convention: the T-folded composite diagonal for x/y in every build, honest J_z; fold route via the accessor's stored-row/image-column service, t-kernels direct while T broken) + the J_spwf_properties consumer service (stored-frame diagonal, or full fill + rotate by HFtransfo/cantransfo); update_spwf_properties' J/JTR/JTI slots filled from the block machinery (J^2/JJ/spin/r2/P stay mesh-based - the Q^2 truncation argument, no spin design section); calcJ2andBelyaev_BCS/HF on the Jmu_spme dense route, the $NTR HF z-loop double-count fix (registry item 068, user-directed; J2_pairing_cut(3) only, Belyaev(3) never affected); plus the SPIN family (design 14.6, user directive - third family inside angular_momentum.f90, no parallel module): honest trio/composites/get_S_block/Smu_spme_diagonal + S_spwf_properties, the spin/STR/STI slots served from the block machinery in both frames, the test_spin arm block (mirror-kind oracle, fold-vs-t-kernel assertions) | LANDED + FIXED | 9f232e82, 1a944230, 8daeb254 (CAN-frame defect fix), b157aff9, dc62c544 (+arm fix) | block unit net 52060/0 + refusal scenarios 1-14; angular arm green NLO/NLO-T/NLO-P incl. the diagonal and spin tests (fold, t-kernel and identity-rotation routes all identical to the legacy per-state kernels; the spin identity-rotation check first failed on unzeroed test slots - test-side, fixed); moments net + cross-build green (HF; the BCS variant's NLO-T refusal "BCS not allowed when breaking T" is pre-existing input validation); minimal NLO A/B vs a pre-step worktree build: physical content bit-identical (timers only), incl. the SxT/SyT/Sz columns; cranking.sh NLO-T (J/omega/gradient Mg24): the J family after its defect fix passes its hardcoded checks with final energies matching the anchor to 9+ digits and reassociation-level trajectory drift, the spin family fully bit-identical in all three scenarios; 4-config frozen -O3 mf compile + NLO mf+fam compile 0 errors; golden reference not comparable on this toolchain (astropc19-keyed, NOTES.local); fission/symmetries/blocking/fam nets deferred to CI |
 
+| 24 | Ksum & momentsofinertia (design 6a amendment): survey verdict - the Ksum family has no rotation-shaped chains (Bogoliubov images and transposed V terms are qp-phase material), the migration target is the deferred legs of calcJ2andBelyaev_HFB; the producer-side J_canonical_cut service (per-Kramers-pair init_pair round trip through the HF-diagonal frame, skipped when diagsphamil, cutoff dress by cutw weights, cantransfo rotations) returns the DRESSED stored-basis expansions plus the canonical ones - the legacy dressed the matrices in place and calcJ20/calcJ11 consume the dressed inputs, so the canonical-only first shape lost the cutoff suppression of the printed Belyaev (+0.78% uniform at iteration 0, design 6a CORRECTED 2026-12-08, fixed before commit); consumer's dense jx/jy/jz fills and the cut_cr helper removed | LANDED | 7054ae67 | cranking.sh NLO-T A/B vs the pre-cut parked anchor: J/omega/gradient bit-identical in physical content (timers only); minimal.sh NLO A/B bit-identical vs pre-step anchor; moments net + cross-build green; 4-config frozen mf compile + NLO mf+fam compile 0 errors; fission/symmetries/blocking/fam nets deferred to CI |
+
 Test-infrastructure commits alongside: cd8d9b8e (moments_testing + unit_test
 flag to &mesh/), 7dcc6118 + 57217a28 (cross-build runscript + CI job),
 b64a9707 (block_matrix CI job), ed8cac5f (fam golden reference for the
@@ -56,13 +58,11 @@ spurious-mode scenario).
 ## NEXT UP
 
 1. The remaining sym_rotation consumers of §6a: the FAM qp-space
-   `U^T O U` factor of get_qpme_op and the Ksum/momentsofinertia
-   operator chains; fission.sh stays the heavy gate at the end of the
-   chain; also D-8 follow-ups (the folded flag of Nabla_half_fm and the
-   remaining `$TR`/`$NTR` contraction gates in the migrated routine are
-   D-5-adjacent). The cutoff round trip and jx_can_cut legs of
-   calcJ2andBelyaev_HFB wait for the qp/Bogoliubov phase (the pair-
-   mixing rotation successor of init_pair, design 6a amendment).
+   `U^T O U` factor of get_qpme_op (the qp/Bogoliubov phase, with the
+   pair-mixing rotation successor of init_pair); also D-8 follow-ups
+   (the folded flag of Nabla_half_fm and the remaining `$TR`/`$NTR`
+   contraction gates in the migrated routine are D-5-adjacent);
+   fission.sh stays the heavy gate at the end of the chain.
 2. The D-9 leftovers: the spin-family and diagonal t-kernels
    (angmom_xt_real/angmom_yt_imag and their spin twins) are
    oracle-only references of the testing arm and the $NTR migration
