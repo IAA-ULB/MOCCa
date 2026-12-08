@@ -90,6 +90,7 @@ module angular_momentum
   use wavefunctions,     only: angmom_xt_real, angmom_yt_imag
   use wavefunctions,     only: spin_x_real, spin_y_imag, spin_z_real
   use wavefunctions,     only: spin_xt_real, spin_yt_imag
+  use wavefunctions,     only: diagsphamil
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: sector_stored, sector_count, sector_image_index
@@ -122,6 +123,17 @@ module angular_momentum
     integer :: mu          ! component: AX_X / AX_Y / AX_Z
   end type Jm_params
 
+  abstract interface
+    pure function Jm_cut_weight(i) result(w)
+      ! One-body cutoff weight of the state with the global index i,
+      !  evaluated in the frame the caller dresses in (the HF-diagonal
+      !  basis of the rotational-correction cutoff). Interface bodies
+      !  have no host association - plain real(8), like block_filler.
+      integer, intent(in) :: i
+      real(8)             :: w
+    end function Jm_cut_weight
+  end interface
+
   private
   public :: AX_X, AX_Y, AX_Z
   public :: TAU_ANGFAM
@@ -132,6 +144,8 @@ module angular_momentum
   public :: Smu_honest_matrix, Smu_spme_matrix, get_S_block
   public :: Smu_spme_diagonal
   public :: S_spwf_properties
+  public :: Jm_cut_weight
+  public :: J_canonical_cut
 
 contains
 
@@ -1469,5 +1483,127 @@ contains
       enddo
     enddo
   end subroutine S_spwf_properties
+
+  !----------------------------------------------------------------------------
+  subroutine J_canonical_cut(jx, jy, jz, jx_cut, jy_cut, jz_cut, cutw,      &
+  &                          dress, transfo, cantransfo)
+    !---------------------------------------------------------------------------
+    ! The pairing-cutoff-dressed canonical-basis J matrices (design 6a,
+    !  the legs deferred from the step-22 consumer migration): rebuild
+    !  the scenario-blind trio, carry it through the HF-diagonal frame
+    !  when the stored basis is not the HF basis, dress the stored
+    !  elements with the one-body cutoff weights cutw, rotate back,
+    !  then rotate per Kramers pair into the canonical basis - and hand
+    !  out the partner-reconstructed dense expansions. The class
+    !  packaging stays with the producer (D-8); the caller owns only
+    !  its cutoff physics, through the weight callback and the dress
+    !  switch. Serial semantics like the generators.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   cutw      : one-body cutoff weight per global index, in the
+    !               HF-diagonal frame
+    !   dress     : .true. applies the cutoff; .false. serves the
+    !               undressed matrices
+    !   transfo   : the HF-diagonal transformation (HFtransfo)
+    !   cantransfo : the canonical-basis transformation
+    ! Output:
+    !   jx, jy, jz : (nwt, nwt) the matrices in the STORED basis, the
+    !               cutoff dressing baked in - the J20/J11 qp images
+    !               consume exactly these (the legacy legs dressed the
+    !               dense arrays in place for that purpose)
+    !   jx_cut, jy_cut, jz_cut : (nwt, nwt) the same matrices rotated
+    !               into the canonical basis
+    !---------------------------------------------------------------------------
+    procedure(Jm_cut_weight)          :: cutw
+    logical, intent(in)               :: dress
+    real(KIND=dp), intent(in)          :: transfo(:, :), cantransfo(:, :)
+    real(KIND=dp), intent(out)         :: jx(:, :), jy(:, :), jz(:, :)
+    real(KIND=dp), intent(out)         :: jx_cut(:, :), jy_cut(:, :)
+    real(KIND=dp), intent(out)         :: jz_cut(:, :)
+
+    type(block_matrix) :: Mx, My, Mz
+    type(sym_rotation) :: Rpair
+    integer :: B
+    logical :: populated(8)
+
+    call Jmu_spme_matrix(AX_X, Mx)
+    call Jmu_spme_matrix(AX_Y, My)
+    call Jmu_spme_matrix(AX_Z, Mz)
+
+    populated(1:8) = HFBlocks_global(1:8) > 0
+
+    if (dress) then
+      if (.not. diagsphamil) then
+        ! To the HF-diagonal frame: the cutoff is only meaningful there.
+        do B = 1, 8, 2
+          if (.not. (populated(B) .or. populated(B + 1))) cycle
+          call Rpair%init_pair(HFBlocks_global, B - 1, transfo)
+          call Mx%rotate(Rpair)
+          call My%rotate(Rpair)
+          call Mz%rotate(Rpair)
+        enddo
+      endif
+
+      call Jm_dress(Mx, cutw)
+      call Jm_dress(My, cutw)
+      call Jm_dress(Mz, cutw)
+
+      if (.not. diagsphamil) then
+        ! Back to the stored basis.
+        do B = 1, 8, 2
+          if (.not. (populated(B) .or. populated(B + 1))) cycle
+          call Rpair%init_pair(HFBlocks_global, B - 1, transpose(transfo))
+          call Mx%rotate(Rpair)
+          call My%rotate(Rpair)
+          call Mz%rotate(Rpair)
+        enddo
+      endif
+    endif
+
+    ! The dressed stored-basis expansions: what the legacy legs left in
+    !  the dense jx/jy/jz after the round trip, the J20/J11 qp images'
+    !  input.
+    jx = Mx%dense()
+    jy = My%dense()
+    jz = Mz%dense()
+
+    ! The canonical basis, per Kramers pair (design 6a): the pair shape
+    !  is deliberate, the seed of the pair-mixing successor.
+    do B = 1, 8, 2
+      if (.not. (populated(B) .or. populated(B + 1))) cycle
+      call Rpair%init_pair(HFBlocks_global, B - 1, cantransfo)
+      call Mx%rotate(Rpair)
+      call My%rotate(Rpair)
+      call Mz%rotate(Rpair)
+    enddo
+
+    jx_cut = Mx%dense()
+    jy_cut = My%dense()
+    jz_cut = Mz%dense()
+  end subroutine J_canonical_cut
+  !----------------------------------------------------------------------------
+  subroutine Jm_dress(M, cutw)
+    !---------------------------------------------------------------------------
+    ! Dress one object's stored blocks with the one-body cutoff weights:
+    !  every element A(i, j) picks up the factor cutw(i) * cutw(j). The
+    !  dressing is symmetric in (i, j), so the partner reconstruction of
+    !  the dense expansion carries it consistently - the dressed object
+    !  is the dressed operator.
+    !---------------------------------------------------------------------------
+    class(block_matrix), intent(inout) :: M
+    procedure(Jm_cut_weight)           :: cutw
+
+    integer :: b, r, c
+
+    do b = 1, M%nblocks
+      if (.not. allocated(M%blocks(b)%A)) cycle
+      do c = 1, size(M%blocks(b)%A, 2)
+        do r = 1, size(M%blocks(b)%A, 1)
+          M%blocks(b)%A(r, c) = M%blocks(b)%A(r, c)                          &
+          &   * cutw(M%blocks(b)%is + r - 1) * cutw(M%blocks(b)%js + c - 1)
+        enddo
+      enddo
+    enddo
+  end subroutine Jm_dress
 
 end module angular_momentum

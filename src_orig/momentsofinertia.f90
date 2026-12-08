@@ -40,6 +40,7 @@ module momentsofinertia
   use parameterization
   use block_matrix_module, only: block_matrix, sym_rotation
   use angular_momentum, only: Jmu_spme_matrix, AX_X, AX_Y, AX_Z
+  use angular_momentum, only: J_canonical_cut
 
   implicit none
 
@@ -222,6 +223,21 @@ contains
       Up   =   2*  (eps - FermiEnergy(it) - RotCutWindow(it))/RotCutMu(it)
       cut  = sqrt(sqrt(1.0_dp/(1.0_dp + exp(Up))))
   end function rotcut
+
+  pure function j_cutoff_weight(i) result(w)
+    !----------------------------------------------------------------------------
+    ! One-body rotational-correction cutoff weight of the state with the
+    !  global index i, evaluated in the HF-diagonal frame - the callback
+    !  the J_canonical_cut service dresses the J matrices with.
+    !----------------------------------------------------------------------------
+    integer, intent(in)   :: i
+    real(KIND=dp)         :: w
+    integer               :: it
+
+    it = 1
+    if(i .gt. nwn) it = 2
+    w = rotcut(spenergies(i), it)
+  end function j_cutoff_weight
 
   subroutine calcJ2andBelyaev_HF
     !---------------------------------------------------------------------------
@@ -646,6 +662,8 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
 
     !----------------------------------------------------------------------------
     ! Single-particle matrix elements of Jx, Jy, Jz in the array labelled HFBasis
+    !  (the cutoff-dressed stored-basis expansions served by the
+    !  J_canonical_cut service; the J20/J11 qp images below consume them)
     real(KIND=dp) :: jx(nwt,nwt), jy(nwt,nwt), jz(nwt,nwt)
     ! Single-particle matrix elements of Jx, Jy, Jz in the canonical basis
     real(KIND=dp) :: jx_can(nwt,nwt), jy_can(nwt,nwt), jz_can(nwt,nwt)
@@ -658,7 +676,7 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     type(block_matrix) :: Jm_x, Jm_y, Jm_z
     type(sym_rotation) :: Rpair
     !---------------------------------------------------------------------------
-    real(KIND=dp) :: J20(nwt,nwt, 3), J11(nwt,nwt,3) , cut_cr
+    real(KIND=dp) :: J20(nwt,nwt, 3), J11(nwt,nwt,3)
     logical       ::  blocked
 
 #if(USE_MPI>0)
@@ -667,7 +685,6 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
 
     Belyaev = 0         ; Bely_coll      = 0
     J2 = 0              ; J2_pairing_cut = 0  ; J2_coll = 0
-    jx = 0              ; jy = 0              ; jz = 0
     jx2_can = 0.0d0     ; jy2_can = 0.0d0     ; jz2_can = 0.0d0
 
     ! ------------------- START of all things parallel -------------------------
@@ -695,11 +712,6 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     call Jmu_spme_matrix(AX_X, Jm_x)
     call Jmu_spme_matrix(AX_Y, Jm_y)
     call Jmu_spme_matrix(AX_Z, Jm_z)
-    ! The pristine storage-basis dense expansions: the cutoff path below
-    !  transforms these into the HF basis and back.
-    jx = Jm_x%dense()
-    jy = Jm_y%dense()
-    jz = Jm_z%dense()
 
     !----------------------------------------------------------------------
     ! The calculation of the diagonal matrix elements <J^2> is much easier
@@ -762,105 +774,16 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     jy_can = Jm_y%dense()
     jz_can = Jm_z%dense()
 
-    si = 0
-    do B = 1,8,2
-      N = HFBlocks_global(B)   ; if(N.eq.0) cycle   !<--- this is a loop over
-      N2= HFBlocks_global(B+1)                      !     global indices
-      T = N + N2
-      it = 1 ; if(B.gt.4) it=2
-      !-------------------------------------------------------------------------
-      ! ... and then proceed to calculate the matrix elements with cutoff
-      if(rotcorr_cut) then
-        !-----------------------------------------------------------------------
-        ! The matrix elements computed above are the matrix elements in the
-        ! sp-basis in storage. This is not necessarily the HF-basis.
-        if(.not. diagsphamil) then
-             jx(si+1:si+T,si+1:si+T) = &
-             &    matmul(        jx(si+1:si+T,si+1:si+T),          &
-             &                   HFtransfo(si+1:si+T,si+1:si+T))
-             jx(si+1:si+T,si+1:si+T) = &
-             &  matmul(transpose(HFtransfo(si+1:si+T,si+1:si+T)), &
-             &                   jx(si+1:si+T,si+1:si+T))
-
-             jy(si+1:si+T,si+1:si+T) = &
-             &    matmul(        jy(si+1:si+T,si+1:si+T),          &
-             &                   HFtransfo(si+1:si+T,si+1:si+T))
-             jy(si+1:si+T,si+1:si+T) = &
-             &  matmul(transpose(HFtransfo(si+1:si+T,si+1:si+T)), &
-             &                   jy(si+1:si+T,si+1:si+T))
-
-             jz(si+1:si+T,si+1:si+T) = &
-             &    matmul(        jz(si+1:si+T,si+1:si+T),          &
-             &                   HFtransfo(si+1:si+T,si+1:si+T))
-             jz(si+1:si+T,si+1:si+T) = &
-             &  matmul(transpose(HFtransfo(si+1:si+T,si+1:si+T)), &
-             &                   jz(si+1:si+T,si+1:si+T))
-        endif
-
-        ! Apply the cutoff in the HF basis
-        do i=1,T
-          do j=1,T
-            cut_cr = rotcut(spenergies(si+i), it) * rotcut(spenergies(si+j), it)
-            jx(si+i,si+j) = jx(si+i,si+j) * cut_cr
-            jy(si+i,si+j) = jy(si+i,si+j) * cut_cr
-            jz(si+i,si+j) = jz(si+i,si+j) * cut_cr
-          enddo
-        enddo
-        ! Transform back (if necessary)
-        if(.not. diagsphamil) then
-             jx(si+1:si+T,si+1:si+T) = &
-             &    matmul(          jx(si+1:si+T,si+1:si+T),          &
-             &           transpose(HFtransfo(si+1:si+T,si+1:si+T)))
-             jx(si+1:si+T,si+1:si+T) = &
-             &    matmul(          HFtransfo(si+1:si+T,si+1:si+T), &
-             &                     jx(si+1:si+T,si+1:si+T))
-
-             jy(si+1:si+T,si+1:si+T) = &
-             &    matmul(          jy(si+1:si+T,si+1:si+T),          &
-             &           transpose(HFtransfo(si+1:si+T,si+1:si+T)))
-             jy(si+1:si+T,si+1:si+T) = &
-             &    matmul(          HFtransfo(si+1:si+T,si+1:si+T), &
-             &                     jy(si+1:si+T,si+1:si+T))
-
-             jz(si+1:si+T,si+1:si+T) = &
-             &    matmul(          jz(si+1:si+T,si+1:si+T),          &
-             &           transpose(HFtransfo(si+1:si+T,si+1:si+T)))
-             jz(si+1:si+T,si+1:si+T) = &
-             &  matmul(            HFtransfo(si+1:si+T,si+1:si+T), &
-             &                     jz(si+1:si+T,si+1:si+T))
-        endif
-      endif
-      !-------------------------------------------------------------------------
-      ! Transform the sp. matrix elements into the canonical basis.
-      ! Note that we could have directly calculated these matrix elements in
-      ! the canonical basis, but for one thing: the pairing cutoff which cannot
-      ! be meaningully defined in the canonical basis. 
-      !-------------------------------------------------------------------------
-      jx_can_cut(si+1:si+T, si+1:si+T) = &
-      &  matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jx(si+1:si+T, si+1:si+T))
-      jy_can_cut(si+1:si+T, si+1:si+T) = &
-      &  matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jy(si+1:si+T, si+1:si+T))
-
-      jz_can_cut(si+1:si+T, si+1:si+T) = &
-      & matmul(transpose(cantransfo(si+1:si+T, si+1:si+T)), &
-      &                              jz(si+1:si+T, si+1:si+T))
-
-      jx_can_cut(si+1:si+T, si+1:si+T) = &
-      & matmul(jx_can_cut(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
-      jy_can_cut(si+1:si+T, si+1:si+T) = &
-      & matmul(jy_can_cut(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
-      jz_can_cut(si+1:si+T, si+1:si+T) = &
-      & matmul(jz_can_cut(si+1:si+T, si+1:si+T), &
-      &        cantransfo(si+1:si+T, si+1:si+T))
-
-      si = si + N + N2
-    enddo
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! The pairing-cutoff-dressed canonical-basis matrices (the legs
+    !  deferred from the step-22 migration, now producer-side, design
+    !  6a): the HF-diagonal round trip, the cutoff dressing and the
+    !  per-Kramers-pair canonical rotation all live in the
+    !  angular-momentum service; this side owns only the cutoff
+    !  weights through the callback (D-8).
+    call J_canonical_cut(jx, jy, jz, jx_can_cut, jy_can_cut, jz_can_cut,     &
+    &                    j_cutoff_weight, rotcorr_cut,                        &
+    &                    HFtransfo, cantransfo)
     !---------------------------------------------------------------------------
     ! Then we calculate the dispersion of J^2, in the canonical basis.
     !           < \Delta J^2 >  = < J^2 > - < J >^2

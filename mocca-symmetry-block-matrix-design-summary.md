@@ -886,6 +886,37 @@ with them init_pair's post-hoc extraction) disappear. The dense
 currency at the CONSUMER side is not temporary: design 6 keeps
 contractions and elementwise reads at the call sites.
 
+AMENDED 2026-12-08 (the deferred legs landed, user direction "Ksum &
+momentsofinertia"): the packer problem is solved producer-side, the
+D-8 way - `J_canonical_cut(jx_cut, jy_cut, jz_cut, cutw, dress,
+transfo, cantransfo)` in angular_momentum rebuilds the scenario-blind
+trio, carries it through the HF-diagonal frame for the cutoff dressing
+(per-Kramers-pair init_pair rotations there and back; skipped when
+the stored basis is the HF basis), dresses the stored blocks with the
+caller's one-body weights `cutw(i)` - a symmetric dressing, so the
+partner reconstruction of the dense expansion carries it exactly -
+and rotates per pair into the canonical basis. The consumer
+(calcJ2andBelyaev_HFB) keeps only its cutoff physics: the rotcut
+weights through the `j_cutoff_weight` callback and the rotcorr_cut
+switch; the dense jx_can_cut matmuls, the HFtransfo round trip and
+the pristine stored-basis dense intermediates for that chain retire
+(the J20/J11 qp images keep their own stored-basis expansions, taken
+before any rotation mutates the objects). The Ksum family audit found
+NO rotation-shaped chains on this side: its basis transforms are the
+calc_Q20 Bogoliubov images (V terms with transposes), qp-phase
+material by the note above - the Ksum share of the 6a candidate list
+is hereby discharged as not-applicable.
+
+CORRECTED 2026-12-08 (the cranking A/B, before any commit): the
+service's first shape returned ONLY the canonical matrices - but the
+legacy legs dressed the dense jx/jy/jz IN PLACE, and the J20/J11
+qp images (the printed Belyaev!) consume those DRESSED stored-basis
+matrices afterwards. The undressed service left the Belyaev without
+its cutoff suppression: a uniform +0.8% at the iteration-0 print.
+The service also hands back the dressed stored-basis expansions
+(jx/jy/jz) alongside the canonical ones; the consumer's own pristine
+dense fills retire entirely.
+
 ## 7. Performance notes
 
 - Link against an optimized real BLAS (OpenBLAS/MKL); the kernel calls
