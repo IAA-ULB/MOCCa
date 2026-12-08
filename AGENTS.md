@@ -70,6 +70,7 @@ cd testing/integration && bash minimal.sh NLO    # run one test
 - Integration tests (`testing/integration/*.sh`) follow the conventions of `testing/functions.sh`: an executable suffix argument; a transient `work/` directory destroyed at teardown; STDOUT logs written to `logs/<test>.<suffix>.out`. The `logs/` tree is gitignored.
 - Unit tests: `testing/unit/fam_unit_tests.sh` runs the FAM module's standalone checks. The FAM sources also carry in-code validation tests: the `fam_testing` module (`src_orig/fam_testing.f90`), triggered by `unit_test = .true.` in the `&fam` namelist; the run stops after the tests. See `docs/user-guide/tests.md` for the full test inventory.
 - CI (`.github/workflows/CI.yml`) compiles gfortran and ifx builds in `ghcr.io/iaa-ulb/mocca-ci` containers and runs `minimal.sh`, the integration batch scripts (fission, cranking, blocking, fam_*, ...) and the unit suites above.
+- `testing/unit/derivatives_unit_tests.sh` on a cold `work/` fails its first compile (the driver precedes the modules in one `gfortran` call, so the `.mod` files do not exist yet); `work/` persists between runs, so simply run it twice.
 
 When adding a test, follow `docs/user-guide/test-writing.md` for the script conventions (precision statement, expected output, reference commit, authorship) — agents must meet those, not approximate them. Additionally, a new test must be added to the CI batch it belongs to or it will only ever run on your machine.
 
