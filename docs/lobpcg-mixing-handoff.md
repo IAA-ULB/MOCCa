@@ -249,6 +249,10 @@ Observations:
   pre-pass early-exit path interacting with the endgame). Diagnose
   before trusting; the flag keeps the default path safe meanwhile.
 
+The follow-up scope that this session's evidence motivated - a
+Chebyshev-filtered evolution, HFB-first, with Anderson now and Broyden
+as the mixer upgrade - lives in `chebyshev-evolution-scope.md`.
+
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 
 ### 2.1 What exists already
