@@ -1416,7 +1416,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         use geninfo,   only : mv, dv, neutrons, protons, stp
         use pairing,   only : rho_can, rho_pairing, PairingType, FermiEnergy
         use parameterization, only : COM1Body, nucleonmass, hbm
-        use derivatives, only : Derive_lap
+        use derivatives, only : Derive_inv_lap
 
         type(PotentialVector), intent(in) :: F
         integer, intent(in)               :: iteration
@@ -1430,8 +1430,6 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
         logical               :: block_converged
         real(dp)              :: reducedmass, a_kin, butler_t, butler_f
 
-        integer, parameter  :: precond_cg_iter = 200 ! CG ceiling per component
-        real(dp), parameter :: precond_cg_tol = 1d-10  ! relative CG tolerance
         real(dp), parameter :: precond_shift_floor = 2.0_dp ! MeV
         ! Residual criterion for the unoccupied states: they carry no
         ! physics (the density and the energy see occupied states only),
@@ -1567,40 +1565,26 @@ $N3                             dddpr,                                       &
         &                   sx(:,i1), sy(:,i1), sz(:,i1), iso, .true., F)
       end function lobpcg_apply_h
 
-      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-      ! M^{-1} acting on the residual of state k: per spinor component, a
-      ! conjugate-gradient solve of (b_k + a_kin D) p = r, the kinetic
-      ! shift-Laplacian preconditioner of the spectrum solve.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! M^{-1} acting on the residual of state k: per spinor component,
+      ! p = (b_k + a_kin D)^{-1} r = (1/a_kin)(D + b_k/a_kin)^{-1} r, the
+      ! shifted Kronecker inverse Laplacian applied directly - one exact
+      ! application where the kinetic shift-Laplacian preconditioner was
+      ! previously approximated by a per-component CG solve.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       subroutine lobpcg_apply_m(m, r, k, mr)
         integer, intent(in)  :: m, k
         real(dp), intent(in) :: r(m,4)
         real(dp), intent(out):: mr(m,4)
 
-        real(dp) :: res(m), dir(m), adir(m), b_k
-        real(dp) :: initnorm, newnorm, oldnorm, acg, bcg
-        integer  :: c, iter
+        real(dp) :: b_k
+        integer  :: c
 
         b_k = shift(k)
-        mr  = 0.0_dp
         do c=1,4
-           res      = r(:,c)
-           initnorm = sum(res**2)*dv
-           if(initnorm < 1d-30) cycle
-           newnorm  = initnorm
-           dir      = res
-           do iter=1,precond_cg_iter
-              call Derive_lap(dir, sx(c,i1), sy(c,i1), sz(c,i1), adir)
-              adir = b_k*dir + a_kin*adir
-              acg  = newnorm/(sum(dir*adir)*dv)
-              mr(:,c)   = mr(:,c)   + acg*dir
-              res       = res       - acg*adir
-              oldnorm   = newnorm
-              newnorm   = sum(res**2)*dv
-              bcg       = newnorm/oldnorm
-              dir       = res + bcg*dir
-              if(newnorm < precond_cg_tol*initnorm) exit
-           enddo
+           call Derive_inv_lap(r(:,c), sx(c,i1), sy(c,i1), sz(c,i1),         &
+                &              mr(:,c), shift=b_k/a_kin)
+           mr(:,c) = mr(:,c)/a_kin
         enddo
 
       end subroutine lobpcg_apply_m

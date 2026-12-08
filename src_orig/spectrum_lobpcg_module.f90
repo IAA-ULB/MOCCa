@@ -465,8 +465,12 @@ contains
        ! hover from a genuine stall.
        k = 0
        do j=1,na
-          if(tolv(act(j)) <= tolerance .and.                                   &
-              &  (k == 0 .or. residuals(act(j)) > residuals(k))) k = act(j)
+          if(tolv(act(j)) > tolerance) cycle
+          if(k == 0) then
+             k = act(j)
+          elseif(residuals(act(j)) > residuals(k)) then
+             k = act(j)
+          endif
        enddo
        if(k > 0) then
           dres = residuals(k)**2
