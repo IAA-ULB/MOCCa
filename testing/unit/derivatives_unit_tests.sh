@@ -28,8 +28,8 @@
 #     LINEAR_ALGEBRA_LIB); the flags are queried from the Makefile itself
 #   - make all_src CONFIG=<CONFIG>: the script generates the sources if
 #     they are not there yet
-#   - no MPI, no HDF5: the driver links compilation, timing, geninfo, derivatives
-#     and derivatives_fd only
+#   - no MPI, no HDF5: the driver links compilation, timing, geninfo,
+#     derivatives, derivatives_fd and precondition only
 #
 # Expected output
 # ---------------
@@ -68,7 +68,7 @@ mkdir -p work logs
 # invocation is visible to a later one, so module sources compile one by one
 # and the driver links against the objects.
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-for src in compilation geninfo timing derivatives derivatives_fd; do
+for src in compilation geninfo timing derivatives derivatives_fd precondition; do
   $CXX $OPTFLAGS $CXXFLAGS $PP -J work -c ../../build/$CONFIG/src_mf/$src.f90 \
     -o work/$src.o \
     || { echo "ERROR: compilation of $src failed"; exit 1; }

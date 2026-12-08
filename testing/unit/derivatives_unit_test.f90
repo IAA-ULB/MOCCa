@@ -50,8 +50,13 @@
 program derivatives_unit_test
 
   use compilation, only: dp
-  use geninfo,     only: nx, ny, nz, dx, pi, reduX, reduY, reduZ, inimesh
+  use geninfo,     only: nx, ny, nz, dx, pi, reduX, reduY, reduZ, inimesh,   &
+&                        mv, dv
   use derivatives
+#if(USE_Periodic==0)
+  use preconditioning
+#endif
+  use timing,       only: add_timer, T_der_kernel
 
   implicit none
 
@@ -69,6 +74,8 @@ program derivatives_unit_test
 
   call inilag
   call inimesh(xg, yg, zg, nx, ny, nz, xyz, 0.0_dp, 0.0_dp, 0.0_dp)
+  ! The flat-vector inverse laplacian times itself; register its timer.
+  call add_timer('derive kernel', T_der_kernel)
   call test_fd_init
   call test_fd_polynomials
   call test_lagrange_gaussian
@@ -90,7 +97,11 @@ program derivatives_unit_test
   nx = 26 ; ny = 26 ; nz = 26 ; dx = 0.5_dp
   call inilag
   call inimesh(xg, yg, zg, nx, ny, nz, xyz, 0.0_dp, 0.0_dp, 0.0_dp)
+  mv = nx*ny*nz ; dv = dx**3
   call test_coulomb_solver_benchmark
+#if(USE_Periodic==0)
+  call test_precondition_potential
+#endif
 
   call clean_derivatives
 
@@ -672,5 +683,98 @@ contains
     deallocate(p_k, Temp, Residual)
 
   end subroutine cg_reference
+
+#if(USE_Periodic==0)
+  !-----------------------------------------------------------------------------
+  ! Test 8 / benchmark: the preconditioner of the potential mixing,
+  ! PreconditionPotential = (B + A*Delta)^-1, now applied directly through
+  ! the shifted Kronecker inverse of the Lagrange laplacian. Validated
+  ! against the operator round trip (preconoperator after the preconditioner
+  ! returns the input) and timed against the conjugate-gradient reference
+  ! PreconditionPotentialCG.
+  !-----------------------------------------------------------------------------
+  subroutine test_precondition_potential
+    integer          :: i,j,k, it, rep, tstart, tstop, trate, tmax
+    real(KIND=dp)    :: precA, precB, potnorm, rterr, cgdiff, timing
+    real(KIND=dp)    :: t_dir, t_cg
+    real(KIND=dp), allocatable :: pot(:,:), pdir(:,:), pcg(:,:), chk(:)
+
+    allocate(pot(mv,4), pdir(mv,4), pcg(mv,4), chk(mv))
+
+    ! The parameters of the Kerker preconditioner's inner solve:
+    ! B + A*Delta with A = -1/mixstepsize and B = kerker_k0**2.
+    precA = -1.0_dp ; precB = 0.25_dp
+
+    pot = 0.0_dp
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          pot(i+(j-1)*nx+(k-1)*nx*ny, 1)                                  &
+&           = exp(-0.5_dp*(xg(i)**2 + yg(j)**2 + zg(k)**2))               &
+&             * cos(0.9_dp*xg(i) + 0.7_dp*yg(j) - 0.4_dp*zg(k))
+          pot(i+(j-1)*nx+(k-1)*nx*ny, 2)                                  &
+&           = sin(1.3_dp*xg(i) - 0.6_dp*yg(j) + 1.1_dp*zg(k))             &
+&             * exp(-0.05_dp*(xg(i)**2 + yg(j)**2 + zg(k)**2))
+        enddo
+      enddo
+    enddo
+    potnorm = max(maxval(abs(pot(:,1))), maxval(abs(pot(:,2))))
+
+    ! Direct path: the shifted Kronecker inverse.
+    pdir = PreconditionPotential(pot, precA, precB, +1, +1, +1)
+
+    ! Operator round trip: (B + A*Delta) applied to the preconditioned
+    ! potential returns the input.
+    rterr = 0.0_dp
+    do it=1,2
+      chk = preconoperator(pdir(:,it), precA, precB, +1, +1, +1)
+      do k=1,mv
+        rterr = max(rterr, abs(chk(k) - pot(k,it)))
+      enddo
+    enddo
+    call check(rterr < 1.0e-10_dp*potnorm,                                &
+&       'preconditioner inverts B + A*Delta')
+
+    ! Agreement with the conjugate-gradient reference, and wall clock.
+    pcg = PreconditionPotentialCG(pot, precA, precB, +1, +1, +1)
+    cgdiff = max(maxval(abs(pdir(:,1)-pcg(:,1))),                        &
+&                maxval(abs(pdir(:,2)-pcg(:,2))))
+    call check(cgdiff < 1.0e-6_dp*potnorm,                                &
+&       'direct preconditioner matches the CG reference')
+
+    t_dir = 0.0_dp
+    do rep=1,3
+      call system_clock(tstart, trate, tmax)
+      pdir = PreconditionPotential(pot, precA, precB, +1, +1, +1)
+      call system_clock(tstop)
+      timing = real(tstop-tstart, KIND=dp)/real(trate, KIND=dp)
+      t_dir = max(t_dir, timing)
+    enddo
+    t_cg = 0.0_dp
+    do rep=1,3
+      call system_clock(tstart, trate, tmax)
+      pcg = PreconditionPotentialCG(pot, precA, precB, +1, +1, +1)
+      call system_clock(tstop)
+      timing = real(tstop-tstart, KIND=dp)/real(trate, KIND=dp)
+      t_cg = max(t_cg, timing)
+    enddo
+
+    write(*,'(a)') ''
+    write(*,'(a)') ' - - -  Preconditioner benchmark  - - - '
+    write(*,'(a,i0,a,i0,a,i0,a,f4.2,a)')                                  &
+&      '  mesh ', nx, 'x', ny, 'x', nz, ', dx = ', dx,                     &
+&      ', B + A*Delta with A = -1, B = 0.25'
+    write(*,'(a,es10.3,a)') '  conjugate gradient      : ', t_cg, ' s'
+    write(*,'(a,es10.3,a)') '  direct (shifted inv)   : ', t_dir, ' s'
+    write(*,'(a,f6.1,a)')   '  speedup                : ',                 &
+&      t_cg/max(t_dir, 1.0e-30_dp), ' x'
+    write(*,'(a,es10.3,a,es10.3)')                                         &
+&      '  round-trip error       : ', rterr, '  CG agreement: ', cgdiff
+    write(*,'(a)') ' - - - - - - - - - - - - - - - - - - - - '
+
+    deallocate(pot, pdir, pcg, chk)
+
+  end subroutine test_precondition_potential
+#endif
 
 end program derivatives_unit_test
