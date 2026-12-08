@@ -2027,5 +2027,29 @@ $N3ALL end subroutine Derive_tot_1D
         deallocate(inv_work2)
       end if
 
+      if (allocated(derXc)) then
+        deallocate(derXc)
+      end if
+
+      if (allocated(derYc)) then
+        deallocate(derYc)
+      end if
+
+      if (allocated(derZc)) then
+        deallocate(derZc)
+      end if
+
+      if (allocated(laplaXc)) then
+        deallocate(laplaXc)
+      end if
+
+      if (allocated(laplaYc)) then
+        deallocate(laplaYc)
+      end if
+
+      if (allocated(laplaZc)) then
+        deallocate(laplaZc)
+      end if
+
  end subroutine clean_derivatives
 end module derivatives
