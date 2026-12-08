@@ -48,7 +48,7 @@ derivative machinery of MOCCa and the steps that remain.
     `coulomb_laplacian` function were removed.
   - Reaches the operator and the box geometry by use association from
     `derivatives`; `coulomb_solver` calls `initialize_fd_laplacian(coulorder)`.
-    All call sites (`conjug_grad`, `setup_coulomb`, `IO.f90`,
+    All call sites (`setup_coulomb`, `IO.f90`,
     `functional.f90`, ...) are unchanged.
 - Build system
   - `Makefile`: `derivatives_fd.f90` added to `MF_SRC` and `FAM_SRC`

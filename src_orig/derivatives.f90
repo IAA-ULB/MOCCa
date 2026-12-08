@@ -306,6 +306,34 @@ module derivatives
     &                                   nz+BC+coul_offset_z)
     end function coulomb_laplacian
 
+    !---------------------------------------------------------------------------
+    ! Apply the Kronecker-product pseudo-inverse of the interior part of the
+    ! finite-difference Coulomb laplacian: f and df live on the physical mesh
+    ! (nx,ny,nz), the interior of the enlarged Coulomb box. Homogeneous
+    ! Dirichlet planes / reflections are assumed: inhomogeneous boundary data
+    ! must be folded into f by the caller, as coulomb_bound does for the CG
+    ! source. Zero modes of the operator (the constant, in periodic builds)
+    ! are dropped from the result.
+    !---------------------------------------------------------------------------
+    module function coulomb_inv_laplacian(f, sx, sy, sz) result(df)
+      real(KIND=dp), intent(in), target :: f(nx,ny,nz)
+      integer, intent(in)        :: sx, sy, sz
+      real(KIND=dp), target      :: df(nx,ny,nz)
+    end function coulomb_inv_laplacian
+
+    !---------------------------------------------------------------------------
+    ! The interior right-hand-side correction exerted by the Dirichlet
+    ! boundary planes of phi: the stencil terms of the finite-difference
+    ! laplacian that read plane values. Only the boundary planes of phi are
+    ! read; the fold on the physical mesh is returned. This is the
+    ! boundary-data fold the Coulomb solver applies in front of
+    ! coulomb_inv_laplacian.
+    !---------------------------------------------------------------------------
+    module function coulomb_boundary_fold(phi) result(b)
+      real(KIND=dp), intent(in)  :: phi(:,:,:)
+      real(KIND=dp)              :: b(nx,ny,nz)
+    end function coulomb_boundary_fold
+
     ! Release the stencil of the finite-difference Laplacian.
     module subroutine clean_fd_laplacian()
     end subroutine clean_fd_laplacian
@@ -1860,7 +1888,7 @@ $N3ALL end subroutine Derive_tot_1D
 
  end subroutine Derive_lap_1d_complex
 
- subroutine Derive_inv_lap_3D(f, px, py, pz, df)
+ subroutine Derive_inv_lap_3D(f, px, py, pz, df, shift)
     !---------------------------------------------------------------------------
     ! Applies the inverse of the discrete Laplacian of Derive_lap_3D on one
     ! symmetry sector, real case only: per axis the block is S diag(w) S^T
@@ -1870,6 +1898,12 @@ $N3ALL end subroutine Derive_tot_1D
     ! is its negative. No zero mode exists on the real mesh (the 1D spectra
     ! hold the odd half-grid wavenumbers only).
     !
+    ! The optional shift c turns this into the inverse of (Delta + c), the
+    ! preconditioner of a Helmholtz-type operator: the spectral denominator
+    ! becomes wx+wy+wz+c. A mode whose shifted denominator vanishes within
+    ! tolerance is dropped (the pseudo-inverse convention of the Coulomb
+    ! solver).
+    !
     ! The forward transforms use the same GEMM views and flags as
     ! Derive_lap_3D (which applies math S^T when fed ilap instead of lapla),
     ! the backward transforms flip the transpose flags.
@@ -1878,9 +1912,10 @@ $N3ALL end subroutine Derive_tot_1D
     real(KIND=dp), intent(in), target, contiguous  :: f(:,:,:)
     real(KIND=dp), intent(out), target, contiguous :: df(:,:,:)
     integer, intent(in)        :: px,py,pz
+    real(KIND=dp), intent(in), optional :: shift
 
     integer                    :: k, i, j, sx, sy, sz
-    real(KIND=dp)              :: w
+    real(KIND=dp)              :: w, c, stol
     real(KIND=dp), pointer, contiguous :: fxp(:,:), gxp(:,:)
     real(KIND=dp), pointer, contiguous :: fyp(:,:), gyp(:,:)
     real(KIND=dp), pointer, contiguous :: gz(:,:)
@@ -1889,6 +1924,10 @@ $N3ALL end subroutine Derive_tot_1D
     write(*,'(a)') 'ERROR: the inverse Laplacian is not implemented for periodic configurations'
     stop
 #endif
+
+    c = 0.0d0
+    if(present(shift)) c = shift
+    stol = 1.0d-12 * (maxval(abs(wilX)) + abs(c))
 
     sx = (-px + 3)/2
     sy = (-py + 3)/2
@@ -1911,12 +1950,17 @@ $N3ALL end subroutine Derive_tot_1D
     gxp(1:nx*ny,1:nz) => inv_work2
     call dgemm('N','N',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, ilapZ(1,1,sz),nz, 0.0d0,gz,nx*ny)
 
-    ! Spectral division by the Kronecker-sum eigenvalues.
+    ! Spectral division by the shifted Kronecker-sum eigenvalues; a
+    ! vanishing shifted denominator is a dropped mode.
     do k=1,nz
       do j=1,ny
         do i=1,nx
-          w = wilX(i,sx) + wilY(j,sy) + wilZ(k,sz)
-          df(i,j,k) = df(i,j,k) / w
+          w = wilX(i,sx) + wilY(j,sy) + wilZ(k,sz) + c
+          if(abs(w) > stol) then
+            df(i,j,k) = df(i,j,k) / w
+          else
+            df(i,j,k) = 0.0d0
+          endif
         enddo
       enddo
     enddo
@@ -1936,7 +1980,7 @@ $N3ALL end subroutine Derive_tot_1D
 
  end subroutine Derive_inv_lap_3D
 
- subroutine Derive_inv_lap_1d(f, px, py, pz, df)
+ subroutine Derive_inv_lap_1d(f, px, py, pz, df, shift)
     !---------------------------------------------------------------------------
     ! Flat-vector interface of Derive_inv_lap_3D, mirroring Derive_lap_1d.
     !---------------------------------------------------------------------------
@@ -1944,13 +1988,14 @@ $N3ALL end subroutine Derive_tot_1D
     real(KIND=dp), intent(in), target  :: f(:)
     real(KIND=dp), intent(out), target :: df(:)
     integer, intent(in)        :: px,py,pz
+    real(KIND=dp), intent(in), optional :: shift
     real(KIND=dp), pointer, contiguous :: f3(:,:,:), df3(:,:,:)
 
     call start_timer(T_der_kernel)
     f3(1:nx,1:ny,1:nz)   => f
     df3(1:nx,1:ny,1:nz)  => df
 
-    call Derive_inv_lap_3d(f3, px,py,pz,df3)
+    call Derive_inv_lap_3d(f3, px,py,pz,df3, shift)
     call stop_timer(T_der_kernel)
 
  end subroutine Derive_inv_lap_1d
@@ -2010,6 +2055,30 @@ $N3ALL end subroutine Derive_tot_1D
 
       if (allocated(inv_work2)) then
         deallocate(inv_work2)
+      end if
+
+      if (allocated(derXc)) then
+        deallocate(derXc)
+      end if
+
+      if (allocated(derYc)) then
+        deallocate(derYc)
+      end if
+
+      if (allocated(derZc)) then
+        deallocate(derZc)
+      end if
+
+      if (allocated(laplaXc)) then
+        deallocate(laplaXc)
+      end if
+
+      if (allocated(laplaYc)) then
+        deallocate(laplaYc)
+      end if
+
+      if (allocated(laplaZc)) then
+        deallocate(laplaZc)
       end if
 
  end subroutine clean_derivatives

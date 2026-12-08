@@ -48,6 +48,7 @@ module Coulombmod
  use geninfo,          only: nx, ny, nz, dx, dp, stp
  use derivatives,      only: BC, coul_offset_x, coul_offset_y, coul_offset_z, &
  &                           initialize_fd_laplacian, coulomb_laplacian, &
+ &                           coulomb_inv_laplacian, coulomb_boundary_fold, &
  &                           clean_fd_laplacian
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
@@ -306,10 +307,12 @@ $REDUZ  coul_offset_z = 0
     call coulomb_bound(Source, sx, sy, sz, coulomb_potential)
 #endif
     !---------------------------------------------------------------------------
-    ! Solve for the direct coulomb potential
+    ! Solve for the direct coulomb potential: the Kronecker pseudo-inverse
+    ! of the interior finite-difference operator, with the Dirichlet
+    ! boundary values of coulomb_bound folded into the source.
     ! Note that the symmetry properties (+1,+1,+1) are never changed:
     ! Hephaestos modifies directly the Coulomb_Laplacian routine when necessary
-    call conjug_grad (coulomb_potential,Source, sx,sy,sz,1000,.false.,prec)
+    call solve_coulomb_direct(coulomb_potential, Source, sx, sy, sz)
 
     ! Calculate the exchange potential
     call calculate_coulomb_exchange_potential(charge_density, exchange_potential)
@@ -709,107 +712,43 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     Cenergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
  end function coulomb_energy_exchange
 
- subroutine conjug_grad (Solution,SourceTerm,sx,sy,sz,MaxIteration,iprint,Precis)
+ subroutine solve_coulomb_direct(Solution, SourceTerm, sx, sy, sz)
     !---------------------------------------------------------------------------
-    ! This subroutine solves the Coulomb problem. The technique is identical to
-    ! the ones employed in EV8 and CR8 and is a straight-forward conjugate
-    ! gradients algorithm.
+    ! Direct solve of the interior finite-difference Poisson problem through
+    ! the Kronecker pseudo-inverse of derivatives_fd: one application of the
+    ! inverse instead of the conjugate-gradient iterations.
     !
-    !---------------------------------------------------------------------------
-    ! Actual Algorithm
+    ! The boundary treatment: the Dirichlet values coulomb_bound wrote on the
+    ! boundary planes of Solution enter the interior equations only through
+    ! the stencil terms that reach those planes. coulomb_boundary_fold is
+    ! exactly those terms, precomputed per axis at initialization, so the
+    ! inhomogeneous problem turns into the homogeneous one the pseudo-
+    ! inverse solves at the cost of a few slab operations.
     !
-    !  Define the following quantities (indices k refer to iteration k):
-    !            "Proton density "        \rho
-    !            "Coulomb Potential"      \phi_k
-    !            "Actual Residue"         r_k = \rho - \Delta \phi
-    !            "Iterative Residue"      p_k
-    !            "Conjugate coefficient"  a_k = (r_k^T r_k)/(p_k^T \Delta p_k^T)
-    !            "Evolving Coefficient"   b_k = (r_(k+1)^T r_(k+1))/(r_k^T r_k)
-    !  Note:
-    !
-    !  The actual algorithm goes as follows:
-    !    1) From a starting potential CoulombPotential (0 if this is the first
-    !       time this algorithm is invoked),
-    !       compute:
-    !                r_0 = -e/(epsilon)*Rho - \Delta \Phi
-    !                p_0 = r_0
-    ! |--2)  Then compute
-    ! |              a_k       = (r_k^T r_k)/(p_k^T \Delta p_k)
-    ! |              phi_(k+1) = phi_k + a_k p_k
-    ! |              r_(k+1)   = r_k - a_k \Delta p_k
-    ! |  3) Check if sum(|r_k|) is smaller than the desired precision.
-    ! |      If so, phi_(k+1) is the desired potential.
-    ! |      If not compute:
-    ! |              b_k       = (r_(k+1)^T r_(k+1))/(r_k^T r_k)
-    ! |              p_(k+1)   = r_(k+1) + b_k p_k
-    ! |
-    ! |--4) Go to 2).
-    !
+    ! Periodic builds carry no boundary planes, and the operator has the
+    ! constant zero mode: coulomb_inv_laplacian drops it and returns the
+    ! mean-zero potential.
     !---------------------------------------------------------------------------
 
-    1 format ("Coulomb Calculation converged after", i4, " Iterations.")
-    2 format ("Coulomb Calculation did not converge after", i4,                &
-    &         " Iterations. Residual:", e15.8)
+    real(KIND=dp), intent(inout)         :: Solution(:,:,:), SourceTerm(:,:,:)
+    integer, intent(in)                  :: sx, sy, sz
 
-    integer,intent(in)                :: MaxIteration, sx, sy,sz
-    real(KIND=dp), intent(in)         :: SourceTerm(:,:,:)
-    real(KIND=dp), intent(inout)      :: Solution(:,:,:)
-    real(KIND=dp), intent(in),optional:: Precis
-    logical, intent(in)               :: iprint
+    integer                              :: ox, oy, oz
+    real(KIND=dp), allocatable           :: source(:,:,:)
 
-    integer       :: iteration
-    real(KIND=dp) :: p_k(nx+BC+coul_offset_x, ny+BC+coul_offset_y, nz+BC+coul_offset_z)
-    real(KIND=dp) :: Temp(nx+BC+coul_offset_x, ny+BC+coul_offset_y, nz+BC+coul_offset_z)
-    real(KIND=dp) :: Residual(nx+BC+coul_offset_x, ny+BC+coul_offset_y, nz+BC+coul_offset_z)
-    real(KIND=dp) :: PoissonNorm, Integral, a_k, c_k
-    real(KIND=dp) :: NewPoissonNorm
+    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
 
-    Residual = - coulomb_laplacian(Solution,sx,sy,sz)
-    Residual = Residual + SourceTerm
-    !---------------------------------------------------------------------------
-    !The variable p_k is the conjugate direction. It starts out equal to our
-    ! initial Residual.
-    p_k=Residual
-    !Poissonnorm is r_(k+1)^T r_(k+1)
-    PoissonNorm = sum(Residual**2)
+    allocate(source(nx,ny,nz))
+    source = SourceTerm(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                  &
+&            - coulomb_boundary_fold(Solution)
 
-    ! safeguard against the possiblity of their being no charge at all
-    if(PoissonNorm .eq. 0.0d0) return
+    Solution(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                             &
+&      = coulomb_inv_laplacian(source, sx, sy, sz)
 
-    do iteration = 1,MaxIteration
-      !Applying lagrangian to p_k
-      Temp = coulomb_laplacian(p_k,sx,sy,sz)
+    deallocate(source)
 
-      !Integral is p_k^T \Delta p_k^T
-      Integral = sum(Residual*Temp)
-      a_k = PoissonNorm/Integral
+ end subroutine solve_coulomb_direct
 
-      !Increment The Coulomb Potential
-      Solution = Solution + a_k*p_k
-
-      !Increment the Poisson Equation
-      Residual = Residual - a_k*Temp
-      !NewPoissonNorm = zz2
-      NewPoissonNorm = sum(Residual**2)
-      if(sum(Residual**2).le.Precis .and. iteration.gt.5) then
-        !Check if convergence is reached.
-        if(iprint) print 1, Iteration
-        exit
-      elseif(Iteration.eq.MaxIteration) then
-        if(iprint) print 2, Iteration, PoissonNorm
-      endif
-      !c_k = zz2/zz1
-      c_k = NewPoissonNorm/PoissonNorm
-      PoissonNorm = NewPoissonNorm
-      !Calculate the next conjugate gradient
-      p_k = Residual    + c_k*p_k
-
-      ! Diagnostic printing
-      ! print *, 'Coul, it',  iteration, PoissonNorm, sx, sy, sz
-    enddo
-
-    return
-  end subroutine conjug_grad
 
 
   subroutine clean_coulomb()
