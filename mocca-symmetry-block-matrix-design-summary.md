@@ -1248,6 +1248,29 @@ deliberately untouched in this step beyond the source of `Qsp`.
 - the optional `$TR` short-circuit for the antisymmetric half,
 - deleting the old `Qlm_spme`.
 
+NOTE (2026-12-08, template assessment for the deferred items): the
+landed generator already conforms to the family template the
+angular-momentum and gradient modules established - params type, init +
+fill_blocks build, dense twin, legacy oracle. The deferred odd-m / Im
+work is exactly the two template pieces the multipole family still
+lacks, and they land on scaffolding with no family-local bookkeeping
+left: the doubled-basis sector helpers are shared wavefunctions
+machinery since the 15.8 amendment of this date. Two multipole-specific
+facts for that step:
+- the class table is operator-derived, not family-constant:
+  word = mod(m,2) + 2*mod(l,2), HERMITIAN, tau = TAU_EVEN, sty from the
+  half - the 15.8 case split carries over unchanged (even m: image-image
+  blocks are +stored, the tau sign flip on real numbers; odd m:
+  image-image blocks structurally zero by the XOR, the J_x/J_y
+  precedent);
+- the cost to watch is the operator mesh, not the kernels: an accessor
+  is per-(l, m, half) and regenerates SpherHarmMesh (plus the
+  reflection-character estimate) per build - cache at the call site,
+  the Qlm_spme_params pattern extended, when a consumer needs many
+  blocks of one operator. The chamber-weight machinery is
+  family-owned and TR-free: image materialisation is TimeReverse of
+  the spinor only, no gradient handling.
+
 ## 14. Angular momentum operators: the angular_momentum module
 
 Target (agreed 2026-11-19): a new module `src_orig/angular_momentum.f90`
