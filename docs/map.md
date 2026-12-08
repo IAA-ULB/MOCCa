@@ -25,10 +25,10 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, printsummary, ... +5 more | - |
 | Printing | `printing.f90` | PrintSpwfs, printqps, print_qp_header | convergence, geninfo, pairing, wavefunctions |
 | SCFiteration | `scfiteration.f90` | readscfiteration, printscfiteration, AndersonMixPotentials | densities, evolution, functional |
-| angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jm_build, Jm_composite_build, Jm_composite_fill, Jm_fill_block, ... +5 more | block_matrix_module, compilation, geninfo, wavefunctions |
-| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +16 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jmu_spme_diagonal, Jm_sty_of, Jm_diag_init, Jm_diag_params, ... +16 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +17 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | basis_transform | `basis_transform.f90` | transform_spwfs, transform_mat_real, transform_mat_complex, transform_vec, transform_diag, transform_bogo | geninfo, timing, wavefunctions |
-| block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +5 more | - |
+| block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +6 more | - |
 | compilation | `compilation.f90` |  | - |
 | constants | `constants.f90` |  | compilation |
 | convergence | `convergence.f90` | Converged | geninfo |

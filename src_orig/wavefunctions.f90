@@ -2887,9 +2887,13 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       !  perform_transfo: whether to apply the unitary transformation or not
       !
       ! Output:
-      !  J      : diagonal matrix elements of J
-      !  JTR    : real      part of the diagonal matrix elements of JT
-      !  JTI    : imaginary part of the diagonal matrix elements of JT
+      !  J      : diagonal matrix elements of J - only the array is zeroed
+      !           here; J(3,:) is filled by the caller from the block
+      !           machinery (design 14.5)
+      !  JTR    : real      part of the diagonal matrix elements of JT -
+      !           zeroed here, JTR(1,:) filled by the caller
+      !  JTI    : imaginary part of the diagonal matrix elements of JT -
+      !           zeroed here, JTI(2,:) filled by the caller
       !  J2     : matrix elements of J^2
       !  JJ     : "total angular momentum",i.e. J such that J(J+1) = sum_mu <J_mu^2>
       !  spin   : matrix element of spin operator S
@@ -2964,10 +2968,10 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
             der_index = 1
           endif
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-          ! Angular momenta
-          JTR(1,wave)  = angmom_xt_real(psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
-          JTI(2,wave)  = angmom_yt_imag(psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
-          J(3,wave)    = angmom_z_real( psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
+          ! Angular momenta: the J-family diagonal slots (J(3,:), JTR(1,:),
+          ! JTI(2,:)) are no longer integrated here - the caller fills them
+          ! from the angular-momentum block machinery (design 14.5); this
+          ! loop keeps the quadratic, spin, radius and parity properties.
 
           J2(1,wave)     = angmom_x_quad(psi(:,:,si+i), dpsi(:,:,:,der_index), &
           &                              psi(:,:,si+i), dpsi(:,:,:,der_index))

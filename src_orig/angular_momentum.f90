@@ -87,10 +87,12 @@ module angular_momentum
   use wavefunctions,     only: angmom_x_real, angmom_x_imag
   use wavefunctions,     only: angmom_y_real, angmom_y_imag
   use wavefunctions,     only: angmom_z_real, angmom_z_imag
+  use wavefunctions,     only: angmom_xt_real, angmom_yt_imag
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: sector_stored, sector_count, sector_image_index
   use block_matrix_module, only: block_matrix, block_filler
+  use block_matrix_module, only: sym_rotation
   use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
 
@@ -123,6 +125,8 @@ module angular_momentum
   public :: TAU_ANGFAM
   public :: Jm_params
   public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete
+  public :: Jmu_spme_diagonal
+  public :: J_spwf_properties
 
 contains
 
@@ -173,6 +177,330 @@ contains
       call Jm_composite_build(mu, me)
     endif
   end subroutine Jmu_spme_matrix
+  !----------------------------------------------------------------------------
+  subroutine Jmu_spme_diagonal(mu, me)
+    !---------------------------------------------------------------------------
+    ! The diagonal matrix elements only, in the packaging of the spwf
+    !  property tables (design 14.5, D-9): the T-FOLDED composite
+    !  diagonal for the signature-flipping components - Re <i|J_x T|i>,
+    !  Im <i|J_y T|i> - in EVERY build, honest J_z for the conserving
+    !  one. This is deliberately not the Jmu_spme scenario split: the
+    !  legacy tables print the folded composite as the spwf's "Jx"/"Jy"
+    !  in the TR-broken builds too.
+    !
+    ! The object is a diagonal_only block_matrix: the fill computes one
+    !  kernel invocation per state. Fill routes: with goodqn bit 4 set
+    !  the composite diagonal comes from the honest kernels on the
+    !  materialised T-image of the state itself (the accessor's fold
+    !  route, measured bit-identical to the t-kernel arithmetic); with
+    !  bit 4 clear the t-kernels run directly on the stored pairs.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu : component selector, AX_X / AX_Y / AX_Z
+    ! Output:
+    !   me : the diagonal_only matrix; read the elements through diag
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    if (mu .lt. AX_X .or. mu .gt. AX_Z) then
+      print *, 'angular_momentum: component selector must be AX_X, AX_Y or',  &
+      &         ' AX_Z, got', mu
+      call stp('Invalid component in the angular-momentum generators.')
+    endif
+
+    if (mu .eq. AX_Z) then
+      call Jm_diag_init(me, 0, STY_EVEN, .false.)
+      if (me%nblocks .gt. 0) call me%fill_blocks(Jm_diag_z_fill, Jm_diag_params(me, mu))
+    elseif (btest(goodqn, 4)) then
+      call Jm_diag_init(me, 0, Jm_sty_of(mu), .true.)
+      if (me%nblocks .gt. 0) call me%fill_blocks(Jm_diag_fold_fill, Jm_diag_params(me, mu))
+    else
+      call Jm_diag_init(me, 0, Jm_sty_of(mu), .true.)
+      if (me%nblocks .gt. 0) call me%fill_blocks(Jm_diag_t_fill, Jm_diag_params(me, mu))
+    endif
+  end subroutine Jmu_spme_diagonal
+  !----------------------------------------------------------------------------
+  function Jm_sty_of(mu) result(sty_class)
+    ! The sty of the family member: STY_ODD selects the imaginary storage
+    !  of J_y, STY_EVEN the real storage of J_x and J_z.
+    integer, intent(in) :: mu
+    integer             :: sty_class
+
+    sty_class = STY_EVEN
+    if (mu .eq. AX_Y) sty_class = STY_ODD
+  end function Jm_sty_of
+  !----------------------------------------------------------------------------
+  subroutine Jm_diag_init(me, word, sty_class, composite)
+    ! Common init of the diagonal producers: a word-0 object over the
+    !  stored basis, diagonal_only - the honest J_z, or the antilinear
+    !  TR composite for the flipping components.
+    type(block_matrix), intent(out) :: me
+    integer, intent(in)             :: word, sty_class
+    logical, intent(in)             :: composite
+
+    if (composite) then
+      call me%init(HFBlocks_global, word, HERMITIAN, sty_class, TAU_ANGFAM,    &
+      &            TR_composite=.true., goodqn=goodqn, lin=ANTILINEAR,          &
+      &            diagonal_only=.true.)
+    else
+      call me%init(HFBlocks_global, word, HERMITIAN, sty_class, TAU_ANGFAM,    &
+      &            goodqn=goodqn, diagonal_only=.true.)
+    endif
+  end subroutine Jm_diag_init
+  !----------------------------------------------------------------------------
+  function Jm_diag_params(me, mu) result(params)
+    ! The filler state of the diagonal producers: the object's own sector
+    !  bounds and the component selector.
+    type(block_matrix), intent(in) :: me
+    integer, intent(in)            :: mu
+    type(Jm_params)                :: params
+
+    params%st  = me%st
+    params%mu  = mu
+  end function Jm_diag_params
+  !----------------------------------------------------------------------------
+  subroutine Jm_diag_z_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! Diagonal filler of the honest J_z: one kernel invocation per state,
+    !  < k | J_z | k > on the stored spinor and its gradient. The
+    !  off-diagonal elements are padding zeros, never a statement about
+    !  the operator.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, g
+    real(KIND=dp) :: psi(mv, 4)
+    real(KIND=dp) :: derpsi(mv, 3, 4)
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        psi = HFPsi(:, :, g)
+        call Jm_derive(psi, g, derpsi)
+        A(k, k) = angmom_z_real(psi, psi, derpsi)
+      enddo
+    end select
+  end subroutine Jm_diag_z_fill
+  !----------------------------------------------------------------------------
+  subroutine Jm_diag_fold_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! Diagonal filler of the TR composite while T is conserved (goodqn
+    !  bit 4 set): the stored-row / image-column fold of the accessor,
+    !  restricted to its in-block diagonal - the honest kernel on the
+    !  state's own materialised T-image, spinor and gradient alike,
+    !  measured bit-identical to the t-kernel arithmetic (design 14.3).
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, c, g
+    real(KIND=dp) :: psi(mv, 4)
+    real(KIND=dp) :: derpsi(mv, 3, 4)
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        psi = HFPsi(:, :, g)
+        call Jm_derive(psi, g, derpsi)
+        psi = TimeReverse(psi)
+        do c = 1, 3
+          derpsi(:, c, :) = TimeReverse(derpsi(:, c, :))
+        enddo
+        A(k, k) = Jm_element(params%mu, HFPsi(:, :, g), psi, derpsi)
+      enddo
+    end select
+  end subroutine Jm_diag_fold_fill
+  !----------------------------------------------------------------------------
+  subroutine Jm_diag_t_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! Diagonal filler of the TR composite while T is broken (goodqn bit 4
+    !  clear): the t-kernels directly on the stored state, whose sign
+    !  tables carry the T-fold - the verbatim legacy arithmetic of the
+    !  spwf property loops.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, g
+    real(KIND=dp) :: psi(mv, 4)
+    real(KIND=dp) :: derpsi(mv, 3, 4)
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        psi = HFPsi(:, :, g)
+        call Jm_derive(psi, g, derpsi)
+        if (params%mu .eq. AX_X) then
+          A(k, k) = angmom_xt_real(psi, psi, derpsi)
+        else
+          A(k, k) = angmom_yt_imag(psi, psi, derpsi)
+        endif
+      enddo
+    end select
+  end subroutine Jm_diag_t_fill
+  !----------------------------------------------------------------------------
+  subroutine Jm_diag_check(srow, scol, A, params)
+    ! Shape guard of the diagonal fillers: the block must be
+    !  sector-diagonal and square.
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    select type (params)
+    type is (Jm_params)
+      if (srow .ne. scol) then
+        print *, 'Jm_diag fill: the diagonal producers store only',           &
+        &        ' sector-diagonal blocks, got sectors', srow, scol
+        call stp('Unexpected off-diagonal block in a diagonal fill.')
+      endif
+      if (size(A, 1) .ne. size(A, 2)) then
+        print *, 'Jm_diag fill: the storage is not square:', size(A, 1),      &
+        &        'x', size(A, 2)
+        call stp('Non-square storage in a diagonal fill.')
+      endif
+    end select
+  end subroutine Jm_diag_check
+  !----------------------------------------------------------------------------
+  subroutine J_spwf_properties(J, JTR, JTI, R)
+    !---------------------------------------------------------------------------
+    ! The spwf property tables service (design 14.5, D-9): fill the
+    !  J-family diagonal slots of update_spwf_properties' output arrays
+    !  - JTR(1,:) = Re <i|J_x T|i>, JTI(2,:) = Im <i|J_y T|i>, J(3,:) =
+    !  <i|J_z|i> - the packaging the per-spwf tables print, in every
+    !  build. All other entries of the arrays are left untouched (the
+    !  caller's convention zeroes them). Serial semantics, like the
+    !  generators.
+    !
+    ! Without R the values are those of the STORED basis, through the
+    !  diagonal_only packaging - one kernel invocation per state. With
+    !  R the full word-0 objects (the composite pair for x/y, honest
+    !  J_z) are rotated into the R frame first: the printing frame of
+    !  the diagsphamil = .false. runs, where the legacy loops
+    !  integrated the HFtransfo-rotated spinors.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   R   : optional basis rotation of the frame the diagonals are
+    !         taken in
+    ! Input/output:
+    !   J   : (3, nwt), J(3, :) overwritten
+    !   JTR : (3, nwt), JTR(1, :) overwritten
+    !   JTI : (3, nwt), JTI(2, :) overwritten
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(inout)   :: J(:, :), JTR(:, :), JTI(:, :)
+    type(sym_rotation), intent(in), optional :: R
+
+    integer :: mu, g
+    type(block_matrix) :: M
+
+    do mu = AX_X, AX_Z
+      if (present(R)) then
+        if (mu .eq. AX_Z) then
+          call Jmu_honest_matrix(AX_Z, M)
+        elseif (btest(goodqn, 4)) then
+          call Jm_composite_build(mu, M)
+        else
+          call Jm_tcomposite_build(mu, M)
+        endif
+        call M%rotate(R)
+      else
+        call Jmu_spme_diagonal(mu, M)
+      endif
+      do g = 1, nwt
+        select case (mu)
+        case (AX_X)
+          JTR(1, g) = M%diag(g)
+        case (AX_Y)
+          JTI(2, g) = M%diag(g)
+        case (AX_Z)
+          J(3, g) = M%diag(g)
+        end select
+      enddo
+    enddo
+  end subroutine J_spwf_properties
+  !----------------------------------------------------------------------------
+  subroutine Jm_tcomposite_build(mu, me)
+    !---------------------------------------------------------------------------
+    ! Construction core of the full TR composite while T is broken
+    !  (goodqn bit 4 clear): the ordinary classifiable object of design
+    !  2d over the fully stored basis - word 0, antilinear-hermitian -
+    !  filled by the t-kernels directly on the stored pairs, whose sign
+    !  tables carry the T-fold: the verbatim arithmetic of the legacy
+    !  spwf property loops and of the still-mesh-based Belyaev oracles.
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    type(Jm_params) :: params
+
+    call me%init(HFBlocks_global, 0, HERMITIAN, Jm_sty_of(mu), TAU_ANGFAM,      &
+    &            TR_composite=.true., goodqn=goodqn, lin=ANTILINEAR)
+
+    if (me%nblocks .eq. 0) return
+
+    params%st     = me%st
+    params%mu     = mu
+    call me%fill_blocks(Jm_t_fill, params)
+  end subroutine Jm_tcomposite_build
+  !----------------------------------------------------------------------------
+  subroutine Jm_t_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! block_filler callback of the full T-broken composite: one t-kernel
+    !  invocation per stored pair of the sector-diagonal block.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: si, sj, m, n, r, c, gi, gj
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+    real(KIND=dp) :: derpsi_j(mv, 3, 4)
+
+    select type (params)
+    type is (Jm_params)
+      si = params%st(srow)
+      sj = params%st(scol)
+      m = params%st(srow + 1) - si
+      n = params%st(scol + 1) - sj
+      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
+        print *, 'Jm_t_fill: params%st inconsistent with the block.'
+        call stp('Sector bounds inconsistent in Jm_t_fill.')
+      endif
+
+      do c = 1, n
+        gj = sj + c - 1
+        psi_j = HFPsi(:, :, gj)
+        call Jm_derive(psi_j, gj, derpsi_j)
+        do r = 1, m
+          gi = si + r - 1
+          if (gi .eq. gj) then
+            psi_i = psi_j
+          else
+            psi_i = HFPsi(:, :, gi)
+          endif
+          if (params%mu .eq. AX_X) then
+            A(r, c) = angmom_xt_real(psi_i, psi_j, derpsi_j)
+          else
+            A(r, c) = angmom_yt_imag(psi_i, psi_j, derpsi_j)
+          endif
+        enddo
+      enddo
+    end select
+  end subroutine Jm_t_fill
   !----------------------------------------------------------------------------
   !----------------------------------------------------------------------------
   subroutine Jm_build(mu, me)

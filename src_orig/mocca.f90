@@ -869,23 +869,35 @@ contains
       ! the correct input depending on the type of calculation we are performing.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       use evolution, only: diagsphamil
-      use wavefunctions, only: update_spwf_properties, HFTransfo
+      use wavefunctions, only: update_spwf_properties, HFTransfo, nwt
       use wavefunctions, only: HF_J, HF_JTR, HF_JTI, HF_JJ, HF_J2
       use wavefunctions, only: HF_spin, HF_STR, HF_STI
-      use wavefunctions, only: spwf_r2_HF, P_HF
+      use wavefunctions, only: spwf_r2_HF, P_HF, HFBlocks_global
+      use angular_momentum, only: J_spwf_properties
+      use block_matrix_module, only: sym_rotation
 
-      if (diagsphamil) then
+      type(sym_rotation) :: R_hfprops
+
+      ! The J-family diagonal slots come from the angular-momentum block
+      !  machinery (design 14.5): the stored-basis diagonal when the HF
+      !  basis is the diagonal one (diagsphamil), the full matrices
+      !  rotated by HFtransfo otherwise - the frame the legacy loops
+      !  integrated.
+      if (diagsphamil .or. nwt .eq. 0) then
          call update_spwf_properties('HF', HFTRANSFO, .false.,           &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
                                  &  HF_spin, HF_STR, HF_STI,            & ! spin-stuff
                                  &  spwf_r2_hf,                         & ! radii
                                  &  P_hf)                                 ! symmetry-stuff
+         call J_spwf_properties(HF_J, HF_JTR, HF_JTI)
       else
          call update_spwf_properties('HF', HFTRANSFO, .true.,    &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
                                  &  HF_spin, HF_STR, HF_STI,            & ! spin-stuff
                                  &  spwf_r2_hf,                         & ! radii
                                  &  P_hf)                                 ! symmetry-stuff
+         call R_hfprops%init_from_dense(HFBlocks_global, HFTRANSFO)
+         call J_spwf_properties(HF_J, HF_JTR, HF_JTI, R_hfprops)
       end if
 
    end subroutine update_spwf_properties_HF
@@ -897,16 +909,22 @@ contains
       ! the correct input depending on the type of calculation we are performing.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       use pairing, only: cantransfo
-      use wavefunctions, only: update_spwf_properties, nwn
+      use wavefunctions, only: update_spwf_properties, nwt
       use wavefunctions, only: CAN_J, CAN_JTR, CAN_JTI, CAN_JJ, CAN_J2
       use wavefunctions, only: CAN_spin, CAN_STR, can_STI
       use wavefunctions, only: spwf_r2_can, P_can
+      use angular_momentum, only: J_spwf_properties
 
+      ! The canonical basis coincides with the HF basis in the HF/BCS
+      !  cases that reach this wrapper (the canonical transformation is
+      !  trivial there), so the J-family slots take the stored-basis
+      !  diagonal from the same block service (design 14.5).
       call update_spwf_properties('CAN', CANTRANSFO, .false.,                &
                                 &  CAN_J, CAN_JTR, CAN_JTI, CAN_J2, CAN_JJ, & ! J-like stuff
                                 &  CAN_spin, CAN_STR, CAN_STI,              & ! spin-stuff
                                 &  spwf_r2_can,                             & ! radii
                                 &  P_can)                                     ! symmetry-stuff
+      if (nwt .gt. 0) call J_spwf_properties(CAN_J, CAN_JTR, CAN_JTI)
    end subroutine update_spwf_properties_CAN
 
    subroutine full_printout(iter, converged, print_all_spwf_properties)

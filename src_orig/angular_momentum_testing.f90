@@ -84,7 +84,7 @@ module angular_momentum_testing
   !==============================================================================
   use compilation,       only: dp
   use geninfo
-  use wavefunctions,     only: HFPsi, HFdpsi, sx, sy, sz
+  use wavefunctions,     only: HFPsi, HFdpsi, sx, sy, sz, nwt
   use wavefunctions,     only: Derive_X_spwf, Derive_Y_spwf, Derive_Z_spwf
   use wavefunctions,     only: angmom_x_real, angmom_x_imag
   use wavefunctions,     only: angmom_y_real, angmom_y_imag
@@ -97,9 +97,12 @@ module angular_momentum_testing
   &                              KIND_ANTISYMMETRIC
   use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
+  use block_matrix_module, only: sym_rotation
   use angular_momentum,  only: AX_X, AX_Y, AX_Z
   use angular_momentum,  only: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block
   use angular_momentum,  only: get_J_complete
+  use angular_momentum,  only: Jmu_spme_diagonal
+  use angular_momentum,  only: J_spwf_properties
   use angular_momentum,  only: TAU_ANGFAM
 
   implicit none
@@ -168,6 +171,10 @@ contains
 
     call test_window(ifail_obj)
     print 101, 'angmom complete window (15.8)      ', ifail_obj
+    isum = max(isum, ifail_obj)
+
+    call test_diagonal(ifail_obj)
+    print 101, 'angmom diagonal producers (14.5)   ', ifail_obj
     isum = max(isum, ifail_obj)
 
     print *
@@ -1216,6 +1223,110 @@ contains
       ifail = max(ifail, fw)
     enddo
   end subroutine test_window
+!===============================================================================
+  subroutine test_diagonal(ifail)
+    !------------------------------------------------------------------------------
+    ! The diagonal producers of design 14.5 (D-9): Jmu_spme_diagonal
+    !  must serve, per component, the printing convention of the spwf
+    !  property tables - the T-folded composite diagonal for x/y, the
+    !  honest J_z diagonal - identical to the legacy per-state kernel
+    !  arithmetic of the update_spwf_properties loops, state by state,
+    !  in every build. The diagonal_only bookkeeping is judged too: a
+    !  word-0 object with only sector-diagonal blocks. The consumer
+    !  service J_spwf_properties is judged through both routes: the
+    !  stored-frame diagonal_only packaging and the full fill +
+    !  identity-rotation route (exact agreement - an identity matmul
+    !  changes no floating-point value).
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+
+    type(block_matrix) :: D
+    type(sym_rotation) :: R
+    integer :: mu, g, b
+    real(KIND=dp) :: dev, ref
+    real(KIND=dp) :: J(3, nwt), JTR(3, nwt), JTI(3, nwt)
+    real(KIND=dp) :: psi(mv, 4)
+    real(KIND=dp) :: derpsi(mv, 3, 4)
+
+    ifail = 0
+    do mu = AX_X, AX_Z
+      call Jmu_spme_diagonal(mu, D)
+
+      dev = 0.0d0
+      do g = 1, nwt
+        psi = HFPsi(:, :, g)
+        call Jm_fresh_derive(psi, g, derpsi)
+        select case (mu)
+        case (AX_X)
+          ref = angmom_xt_real(psi, psi, derpsi)
+        case (AX_Y)
+          ref = angmom_yt_imag(psi, psi, derpsi)
+        case (AX_Z)
+          ref = angmom_z_real(psi, psi, derpsi)
+        end select
+        dev = max(dev, abs(D%diag(g) - ref))
+      enddo
+
+      do b = 1, D%nblocks
+        if (D%blocks(b)%srow .ne. D%blocks(b)%scol) then
+          ifail = 1
+          print *, '  diagonal FAIL: component', mu, 'stores an',            &
+          &        ' off-diagonal block'
+        endif
+      enddo
+
+      if (dev .gt. 0.0d0) then
+        ifail = 1
+        print *, '  diagonal FAIL: component', mu, 'max deviation', dev
+      else
+        print *, '  diagonal: component', mu,                                &
+        &        ' identical to the legacy per-state kernels.'
+      endif
+    enddo
+
+    ! The consumer service with an identity rotation: the full fill +
+    !  rotate route must reproduce the stored-frame diagonal exactly
+    !  (an identity matmul changes no floating-point value).
+    call R%init(HFBlocks_global)
+    call J_spwf_properties(J, JTR, JTI, R)
+    dev = 0.0d0
+    do g = 1, nwt
+      psi = HFPsi(:, :, g)
+      call Jm_fresh_derive(psi, g, derpsi)
+      dev = max(dev, abs(JTR(1, g) - angmom_xt_real(psi, psi, derpsi)))
+      dev = max(dev, abs(JTI(2, g) - angmom_yt_imag(psi, psi, derpsi)))
+      dev = max(dev, abs(J(3, g) - angmom_z_real(psi, psi, derpsi)))
+    enddo
+    if (dev .gt. 0.0d0) then
+      ifail = 1
+      print *, '  diagonal FAIL: identity-rotated service max deviation', dev
+    else
+      print *, '  diagonal: identity-rotated service identical.'
+    endif
+
+    ! And the no-rotation service: the same slots through the
+    !  diagonal_only packaging.
+    J = 0.0d0
+    JTR = 0.0d0
+    JTI = 0.0d0
+    call J_spwf_properties(J, JTR, JTI)
+    dev = 0.0d0
+    do g = 1, nwt
+      psi = HFPsi(:, :, g)
+      call Jm_fresh_derive(psi, g, derpsi)
+      dev = max(dev, abs(JTR(1, g) - angmom_xt_real(psi, psi, derpsi)))
+      dev = max(dev, abs(JTI(2, g) - angmom_yt_imag(psi, psi, derpsi)))
+      dev = max(dev, abs(J(3, g) - angmom_z_real(psi, psi, derpsi)))
+      dev = max(dev, abs(J(1, g)) + abs(J(2, g)) + abs(JTR(2, g))               &
+      &         + abs(JTR(3, g)) + abs(JTI(1, g)) + abs(JTI(3, g)))
+    enddo
+    if (dev .gt. 0.0d0) then
+      ifail = 1
+      print *, '  diagonal FAIL: stored-frame service max deviation', dev
+    else
+      print *, '  diagonal: stored-frame service identical, unused slots zero.'
+    endif
+  end subroutine test_diagonal
 !===============================================================================
   subroutine check_window(mu, ifail)
     !------------------------------------------------------------------------------
