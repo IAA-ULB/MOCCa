@@ -74,6 +74,37 @@ submodule(derivatives) derivatives_fd
  real(KIND=dp), allocatable :: CoulCoefs(:)
  integer                    :: fd_order = 0
 
+ !------------------------------------------------------------------------------
+ ! Eigen-decompositions of the per-axis finite-difference Coulomb operators,
+ ! backing coulomb_inv_laplacian. Per axis, icoul(:,:,s) holds the orthogonal
+ ! eigenvector matrix S of the 1D operator restricted to the interior points
+ ! and wicoul(:,s) its eigenvalues. The sector slots follow the parent
+ ! module's convention s = (-sign+3)/2: slot 1 is the even reflection on a
+ ! symmetry-reduced axis or the full-line Dirichlet operator on a non-reduced
+ ! one, slot 2 the odd reflection; slot 2 stays empty on a non-reduced axis.
+ !
+ ! The matrices are extracted in initialize_fd_laplacian by applying
+ ! coulomb_laplacian to interior basis vectors, so they reproduce the operator
+ ! the code applies by construction - reflections, periodic wraps and
+ ! truncated Dirichlet stencils included. They are symmetric (the operators
+ ! are self-adjoint under the parity boundary conditions; verified at build
+ ! time), so the parent module's DSYEV driver diagonalizes them exactly.
+ !------------------------------------------------------------------------------
+ real(KIND=dp), allocatable :: icoulX(:,:,:), icoulY(:,:,:), icoulZ(:,:,:)
+ real(KIND=dp), allocatable :: wicoulX(:,:), wicoulY(:,:), wicoulZ(:,:)
+ ! Work arrays: the basis vector and its image during the construction, the
+ ! two mesh buffers of the transforms in coulomb_inv_laplacian.
+ real(KIND=dp), allocatable :: fd_basis(:,:,:), fd_result(:,:,:)
+ real(KIND=dp), allocatable, target :: fd_work1(:,:,:), fd_work2(:,:,:)
+ ! Eigenvalue sums below this threshold are treated as the zero mode and
+ ! dropped by coulomb_inv_laplacian. Scale: 1e-12 of the largest per-axis
+ ! eigenvalue magnitude. The Dirichlet operators are negative definite with
+ ! eigenvalues bounded away from zero (no mode is ever dropped there); the
+ ! periodic operators carry the constant Bloch zero mode, whose coefficient
+ ! is dropped - the potential is returned mean-zero.
+ !------------------------------------------------------------------------------
+ real(KIND=dp) :: fd_wtol = 0.0_dp
+
 contains
 
  module subroutine initialize_fd_laplacian(order)
@@ -115,6 +146,8 @@ contains
     BC = 0
 #endif
 
+    call build_coulomb_eigens
+
  end subroutine initialize_fd_laplacian
 
  module subroutine clean_fd_laplacian()
@@ -123,8 +156,13 @@ contains
     !---------------------------------------------------------------------------
 
     if(allocated(CoulCoefs)) deallocate(CoulCoefs)
+    if(allocated(icoulX))    deallocate(icoulX, icoulY, icoulZ)
+    if(allocated(wicoulX))   deallocate(wicoulX, wicoulY, wicoulZ)
+    if(allocated(fd_basis))  deallocate(fd_basis, fd_result)
+    if(allocated(fd_work1))  deallocate(fd_work1, fd_work2)
     BC       = 0
     fd_order = 0
+    fd_wtol  = 0.0_dp
 
  end subroutine clean_fd_laplacian
 
@@ -246,6 +284,8 @@ contains
 
 #else
     !NS: impose periodic BC of order=fd_order
+    ! Caveat: the wraps below index the mesh directly, so every axis must
+    ! carry at least 2*fd_order+1 points.
     !---------------------------------------------------------------------------
     ! X-direction
     do k=1,nz
@@ -337,5 +377,217 @@ contains
     lf = lf/(dx**2)
 
   end function coulomb_laplacian
+
+  subroutine build_coulomb_eigens
+    !---------------------------------------------------------------------------
+    ! Extract and diagonalize the per-axis finite-difference operators that
+    ! back coulomb_inv_laplacian.
+    !
+    ! Each matrix is built column by column: the basis vector of interior
+    ! point n is a field that is uniform (unit) along the other two axes
+    ! everywhere - their Dirichlet planes included, so their stencil
+    ! contributions cancel to zero - and carries the X-axis basis line only.
+    ! The image of that field under coulomb_laplacian is the n-th column of
+    ! the axis operator, restricted to the interior points: homogeneous
+    ! Dirichlet planes, reflection at symmetry-reduced ends, periodic wraps
+    ! included, exactly as applied by the solver.
+    !
+    ! coul_offset_* is a runtime quantity set by the caller (coulomb.f90);
+    ! it is saved, set to the value the geometry dictates here, and restored.
+    !---------------------------------------------------------------------------
+
+    integer       :: hold_x, hold_y, hold_z, ox, oy, oz
+    integer       :: bx, by, bz, sect, nsect, sgn, n, m
+    real(KIND=dp) :: asym
+
+    hold_x = coul_offset_x ; hold_y = coul_offset_y ; hold_z = coul_offset_z
+    coul_offset_x = BC ; if(reduX == 1) coul_offset_x = 0
+    coul_offset_y = BC ; if(reduY == 1) coul_offset_y = 0
+    coul_offset_z = BC ; if(reduZ == 1) coul_offset_z = 0
+    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+
+    bx = nx + BC + ox ; by = ny + BC + oy ; bz = nz + BC + oz
+
+    allocate(icoulX(nx,nx,2), icoulY(ny,ny,2), icoulZ(nz,nz,2))
+    allocate(wicoulX(nx,2), wicoulY(ny,2), wicoulZ(nz,2))
+    allocate(fd_basis(bx,by,bz), fd_result(bx,by,bz))
+    allocate(fd_work1(nx,ny,nz), fd_work2(nx,ny,nz))
+    icoulX = 0.0_dp ; icoulY = 0.0_dp ; icoulZ = 0.0_dp
+    wicoulX = 0.0_dp ; wicoulY = 0.0_dp ; wicoulZ = 0.0_dp
+
+    !---------------------------------------------------------------------------
+    ! X-axis
+    !---------------------------------------------------------------------------
+    nsect = 1 ; if(reduX == 1) nsect = 2
+    do sect = 1, nsect
+      sgn = 3 - 2*sect                       ! slot 1: +1, slot 2: -1
+      do n = 1, nx
+        fd_basis = 1.0_dp                     ! uniform in y and z, planes included
+        fd_basis(1:ox,:,:)           = 0.0_dp ! X near Dirichlet planes
+        fd_basis(nx+ox+1:bx,:,:)     = 0.0_dp ! X far Dirichlet planes
+        fd_basis(ox+1:nx+ox,:,:)     = 0.0_dp ! X interior without the basis line
+        fd_basis(n+ox,:,:)           = 1.0_dp
+        fd_result = coulomb_laplacian(fd_basis, sgn, 1, 1)
+        do m = 1, nx
+          icoulX(m,n,sect) = fd_result(m+ox, oy+1, oz+1)
+        enddo
+      enddo
+      call diag_fd_axis(icoulX(:,:,sect), nx, 'X', asym)
+      call diag_lap_block(icoulX(:,:,sect), nx, wicoulX(:,sect))
+    enddo
+
+    !---------------------------------------------------------------------------
+    ! Y-axis
+    !---------------------------------------------------------------------------
+    nsect = 1 ; if(reduY == 1) nsect = 2
+    do sect = 1, nsect
+      sgn = 3 - 2*sect
+      do n = 1, ny
+        fd_basis = 1.0_dp
+        fd_basis(:,1:oy,:)           = 0.0_dp
+        fd_basis(:,ny+oy+1:by,:)     = 0.0_dp
+        fd_basis(:,oy+1:ny+oy,:)     = 0.0_dp
+        fd_basis(:,n+oy,:)           = 1.0_dp
+        fd_result = coulomb_laplacian(fd_basis, 1, sgn, 1)
+        do m = 1, ny
+          icoulY(m,n,sect) = fd_result(ox+1, m+oy, oz+1)
+        enddo
+      enddo
+      call diag_fd_axis(icoulY(:,:,sect), ny, 'Y', asym)
+      call diag_lap_block(icoulY(:,:,sect), ny, wicoulY(:,sect))
+    enddo
+
+    !---------------------------------------------------------------------------
+    ! Z-axis
+    !---------------------------------------------------------------------------
+    nsect = 1 ; if(reduZ == 1) nsect = 2
+    do sect = 1, nsect
+      sgn = 3 - 2*sect
+      do n = 1, nz
+        fd_basis = 1.0_dp
+        fd_basis(:,:,1:oz)           = 0.0_dp
+        fd_basis(:,:,nz+oz+1:bz)     = 0.0_dp
+        fd_basis(:,:,oz+1:nz+oz)     = 0.0_dp
+        fd_basis(:,:,n+oz)           = 1.0_dp
+        fd_result = coulomb_laplacian(fd_basis, 1, 1, sgn)
+        do m = 1, nz
+          icoulZ(m,n,sect) = fd_result(ox+1, oy+1, m+oz)
+        enddo
+      enddo
+      call diag_fd_axis(icoulZ(:,:,sect), nz, 'Z', asym)
+      call diag_lap_block(icoulZ(:,:,sect), nz, wicoulZ(:,sect))
+    enddo
+
+    fd_wtol = 1.0e-12_dp * max(maxval(abs(wicoulX)),                       &
+ &                              maxval(abs(wicoulY)),                       &
+ &                              maxval(abs(wicoulZ)))
+
+    deallocate(fd_basis, fd_result)
+    coul_offset_x = hold_x ; coul_offset_y = hold_y ; coul_offset_z = hold_z
+
+  end subroutine build_coulomb_eigens
+
+  subroutine diag_fd_axis(A, n, axis, asym)
+    !---------------------------------------------------------------------------
+    ! Verify the symmetry of one extracted axis operator. DSYEV silently
+    ! diagonalizes the wrong matrix otherwise, and the round trip of the unit
+    ! test would be the only downstream witness.
+    !---------------------------------------------------------------------------
+    integer, intent(in)       :: n
+    character(1), intent(in)   :: axis
+    real(KIND=dp), intent(in)  :: A(n,n)
+    real(KIND=dp), intent(out) :: asym
+
+    asym = maxval(abs(A - transpose(A)))
+    if(asym > 1.0e-12_dp*maxval(abs(A))) then
+      write(*,'(a,a,a,es9.2)') 'ERROR: the finite-difference ', axis,      &
+ &                 '-axis operator is not symmetric, asymmetry ', asym
+      call stp('coulomb_inv_laplacian: asymmetric axis operator.')
+    endif
+
+  end subroutine diag_fd_axis
+
+  module function coulomb_inv_laplacian(f, sx, sy, sz) result(df)
+    !---------------------------------------------------------------------------
+    ! Applies the Kronecker-product pseudo-inverse of the interior
+    ! finite-difference Coulomb laplacian on one symmetry sector: per axis
+    ! the operator is S diag(w) S^T (icoul/wicoul, built in
+    ! initialize_fd_laplacian), so the 3D interior operator inverts as
+    !   (Sx (x) Sy (x) Sz) pinv(wx_i + wy_j + wz_k) (Sx (x) Sy (x) Sz)^T f.
+    !
+    ! Zero modes: the Dirichlet operators of non-periodic builds are
+    ! negative definite and this is a true inverse. The periodic operators
+    ! carry the constant Bloch zero mode; its spectral coefficient is
+    ! dropped (|w| below fd_wtol), so the returned potential is mean-zero.
+    ! This is a convention choice: the direct Coulomb potential is defined
+    ! up to a constant, and the mean-zero representative is the one that
+    ! keeps the round trip coulomb_laplacian(coulomb_inv_laplacian(f))
+    ! equal to f minus the mean of f.
+    !
+    ! Boundary data: f and df are the interior of the enlarged Coulomb box.
+    ! Homogeneous Dirichlet planes are assumed; inhomogeneous boundary
+    ! values must be folded into f beforehand (coulomb_bound's convention
+    ! for the CG source term).
+    !
+    ! The transforms follow the GEMM pattern of Derive_inv_lap_3D.
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(in), target :: f(nx,ny,nz)
+    real(KIND=dp), target       :: df(nx,ny,nz)
+    integer, intent(in)        :: sx, sy, sz
+
+    integer                    :: k, i, j, mx, my, mz
+    real(KIND=dp)              :: w
+    real(KIND=dp), pointer, contiguous :: fxp(:,:), gxp(:,:)
+    real(KIND=dp), pointer, contiguous :: fyp(:,:), gyp(:,:)
+    real(KIND=dp), pointer, contiguous :: gz(:,:)
+
+    mx = (-sx + 3)/2                          ! slot 1: sign +1 or 0 (full
+    my = (-sy + 3)/2                          ! line), slot 2: sign -1
+    mz = (-sz + 3)/2
+
+    fxp(1:nx,1:ny*nz) => f
+    gxp(1:nx,1:ny*nz) => fd_work1
+
+    ! Forward: X on the flat mesh view, Y per z-plane, Z on the box view.
+    call dgemm('T','N',nx,ny*nz,nx, 1.0d0, icoulX(1,1,mx),nx, fxp,nx, 0.0d0,gxp,nx)
+    do k=1,nz
+      fyp(1:nx,1:ny) => fd_work1(:,:,k)
+      gyp(1:nx,1:ny) => fd_work2(:,:,k)
+      call dgemm('N','N',nx,ny,ny, 1.0d0, fyp,nx, icoulY(1,1,my),ny, 0.0d0,gyp,nx)
+    enddo
+    gz(1:nx*ny,1:nz) => df
+    gxp(1:nx*ny,1:nz) => fd_work2
+    call dgemm('N','N',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, icoulZ(1,1,mz),nz, 0.0d0,gz,nx*ny)
+
+    ! Spectral division by the Kronecker-sum eigenvalues; the zero mode is
+    ! dropped (df = 0 there).
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          w = wicoulX(i,mx) + wicoulY(j,my) + wicoulZ(k,mz)
+          if(abs(w) > fd_wtol) then
+            df(i,j,k) = df(i,j,k)/w
+          else
+            df(i,j,k) = 0.0d0
+          endif
+        enddo
+      enddo
+    enddo
+
+    ! Backward: same three views, transpose flags flipped.
+    gxp(1:nx,1:ny*nz) => df
+    fyp(1:nx,1:ny*nz) => fd_work1
+    call dgemm('N','N',nx,ny*nz,nx, 1.0d0, icoulX(1,1,mx),nx, gxp,nx, 0.0d0,fyp,nx)
+    do k=1,nz
+      gyp(1:nx,1:ny) => fd_work1(:,:,k)
+      fxp(1:nx,1:ny) => fd_work2(:,:,k)
+      call dgemm('N','T',nx,ny,ny, 1.0d0, gyp,nx, icoulY(1,1,my),ny, 0.0d0,fxp,nx)
+    enddo
+    gz(1:nx*ny,1:nz) => df
+    gxp(1:nx*ny,1:nz) => fd_work2
+    call dgemm('N','T',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, icoulZ(1,1,mz),nz, 0.0d0,gz,nx*ny)
+
+  end function coulomb_inv_laplacian
 
 end submodule derivatives_fd

@@ -33,6 +33,12 @@
 !     every sector combination allowed by the reduX/reduY/reduZ of the
 !     configuration, applying derive_inv_lap after derive_lap returns the
 !     input to 1e-11 relative.
+!  6. The Kronecker-product pseudo-inverse of the finite-difference Coulomb
+!     laplacian (added with the feature), all discretisation orders 1-4 and
+!     every sector combination: coulomb_laplacian applied to the embedded
+!     result of coulomb_inv_laplacian returns the input to 1e-10 relative
+!     (the input minus its mean in periodic builds, where the constant zero
+!     mode is dropped and the result is mean-zero).
 !
 ! The mesh geometry (nx,ny,nz,dx) is set directly; the coordinate convention
 ! (half-box shifted on reduced axes) is taken from geninfo's inimesh.
@@ -48,7 +54,13 @@ program derivatives_unit_test
   integer :: nfail
   real(KIND=dp), allocatable :: xg(:), yg(:), zg(:), xyz(:,:)
 
+#if(USE_Periodic>0)
+  ! Periodic stencils of order 4 need at least 2*4+1 points per axis; the
+  ! small default mesh below underflows them.
+  nx = 12 ; ny = 14 ; nz = 16 ; dx = 0.8_dp
+#else
   nx = 6 ; ny = 8 ; nz = 10 ; dx = 0.8_dp
+#endif
   nfail = 0
 
   call inilag
@@ -57,7 +69,14 @@ program derivatives_unit_test
   call test_fd_init
   call test_fd_polynomials
   call test_lagrange_gaussian
+#if(USE_Periodic>0)
+  ! The Lagrange Kronecker inverse is not implemented for periodic
+  ! configurations (it errors out by design); only its non-periodic round
+  ! trip is meaningful.
+#else
   call test_inv_laplacian
+#endif
+  call test_fd_inv_laplacian
 
   call clean_derivatives
 
@@ -92,7 +111,12 @@ contains
     do order=1,4
       call clean_fd_laplacian
       call initialize_fd_laplacian(order)
+#if(USE_Periodic>0)
+      ! Periodic builds need no boundary points: BC is forced to 0.
+      call check(BC == 0, 'fd init: BC == 0 (periodic)')
+#else
       call check(BC == order, 'fd init: BC == order')
+#endif
     enddo
     call clean_fd_laplacian
 
@@ -100,7 +124,11 @@ contains
 
   !-----------------------------------------------------------------------------
   ! Tests 2 & 3: the finite-difference Coulomb laplacian is exact on
-  ! polynomials up to degree 2 on every plane the stencil covers.
+  ! polynomials up to degree 2 on every plane the stencil covers
+  ! (non-periodic builds). Periodic builds wrap the stencil around the box,
+  ! where those polynomials are not periodic; there the check is that the
+  ! laplacian annihilates the constant on every plane - i.e. that every row,
+  ! wraps included, carries a stencil that sums to zero.
   !-----------------------------------------------------------------------------
   subroutine test_fd_polynomials
     integer          :: order, i,j,k, bx,by,bz, ox,oy,oz
@@ -121,6 +149,13 @@ contains
       by = ny + BC + coul_offset_y
       bz = nz + BC + coul_offset_z
       allocate(f(bx,by,bz), lq(bx,by,bz), ll(bx,by,bz))
+
+#if(USE_Periodic>0)
+      f = 1.0_dp
+      lq = coulomb_laplacian(f, +1, +1, +1)
+      err_q = maxval(abs(lq))
+      call check(err_q < 1.0e-12_dp, 'fd laplacian of the constant == 0 (periodic)')
+#else
 
       ! Box coordinates: half-box offset on reduced axes (the symmetry plane
       ! sits between index 0 and 1), BC boundary points on the others.
@@ -160,6 +195,7 @@ contains
       enddo
       call check(err_q < 1.0e-10_dp, 'fd laplacian of x^2+y^2+z^2 == 6')
       call check(err_l < 1.0e-10_dp, 'fd laplacian of x == 0')
+#endif
 
       deallocate(f, lq, ll)
     enddo
@@ -300,5 +336,97 @@ contains
     integer, intent(in) :: p
     write(sector_name,'(i3)') p
   end function sector_name
+
+  !-----------------------------------------------------------------------------
+  ! Test 6: the Kronecker-product pseudo-inverse of the finite-difference
+  ! Coulomb laplacian inverts the interior fd operator: coulomb_laplacian
+  ! applied to the embedded result returns the input. In periodic builds the
+  ! constant zero mode is dropped, so the round trip returns the input minus
+  ! its mean and the result itself is mean-zero.
+  !-----------------------------------------------------------------------------
+  subroutine test_fd_inv_laplacian
+    integer          :: order, i,j,k, bx,by,bz, ox,oy,oz
+    integer          :: px,py,pz, ipx,ipy,ipz
+    real(KIND=dp)    :: fnorm, err, fmean, gmean
+    real(KIND=dp), allocatable :: f(:,:,:), f2(:,:,:), g(:,:,:)
+    real(KIND=dp), allocatable :: emb(:,:,:), lg(:,:,:)
+
+    do order=1,4
+      call clean_fd_laplacian
+      call initialize_fd_laplacian(order)
+
+      ! Geometry of the enlarged box, as in test_fd_polynomials
+      coul_offset_x = BC ; coul_offset_y = BC ; coul_offset_z = BC
+      if(reduX == 1) coul_offset_x = 0
+      if(reduY == 1) coul_offset_y = 0
+      if(reduZ == 1) coul_offset_z = 0
+      ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+      bx = nx + BC + ox ; by = ny + BC + oy ; bz = nz + BC + oz
+
+      allocate(f(nx,ny,nz), f2(nx,ny,nz), g(nx,ny,nz))
+      allocate(emb(bx,by,bz), lg(bx,by,bz))
+
+      ! Deterministic pseudo-random input, roughly O(1), different from the
+      ! input of test 5.
+      do k=1,nz
+        do j=1,ny
+          do i=1,nx
+            f(i,j,k) = cos(0.7_dp*i + 2.3_dp*j + 0.5_dp*k)                            &
+&                     * sin(1.1_dp*i - 0.3_dp*j + 1.9_dp*k)
+          enddo
+        enddo
+      enddo
+      fnorm = maxval(abs(f))
+      fmean = sum(f)/real(nx*ny*nz, KIND=dp)
+
+      do ipx = 1,2
+       do ipy = 1,2
+        do ipz = 1,2
+          px = parities(reduX,ipx) ; py = parities(reduY,ipy) ; pz = parities(reduZ,ipz)
+
+          g = coulomb_inv_laplacian(f, px,py,pz)
+
+          ! Embed on the interior, homogeneous Dirichlet planes elsewhere.
+          emb = 0.0_dp
+          emb(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz) = g
+          lg = coulomb_laplacian(emb, px,py,pz)
+
+#if(USE_Periodic>0)
+          ! The constant zero mode is dropped: the round trip inverts the
+          ! input minus its mean, and the result is mean-zero.
+          f2 = f - fmean
+          gmean = sum(g)/real(nx*ny*nz, KIND=dp)
+          call check(abs(gmean) < 1.0e-10_dp*fnorm,                            &
+&             'fd inv_laplacian returns a mean-zero potential')
+#else
+          f2 = f
+#endif
+
+          err = 0.0_dp
+          do k=1,nz
+            do j=1,ny
+              do i=1,nx
+                err = max(err, abs(lg(ox+i,oy+j,oz+k) - f2(i,j,k)))
+              enddo
+            enddo
+          enddo
+          call check(err < 1.0e-10_dp*fnorm,                                    &
+&             'fd inv_lap/lap round trip, order '//trim(sectno(order))//' sector'// &
+&             trim(sector_name(px))//trim(sector_name(py))//trim(sector_name(pz)))
+        enddo
+       enddo
+      enddo
+
+      deallocate(f, f2, g, emb, lg)
+    enddo
+    call clean_fd_laplacian
+
+  end subroutine test_fd_inv_laplacian
+
+  function sectno(o)
+    character(1) :: sectno
+    integer, intent(in) :: o
+    write(sectno,'(i1)') o
+  end function sectno
 
 end program derivatives_unit_test

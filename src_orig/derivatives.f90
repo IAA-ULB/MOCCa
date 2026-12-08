@@ -306,6 +306,21 @@ module derivatives
     &                                   nz+BC+coul_offset_z)
     end function coulomb_laplacian
 
+    !---------------------------------------------------------------------------
+    ! Apply the Kronecker-product pseudo-inverse of the interior part of the
+    ! finite-difference Coulomb laplacian: f and df live on the physical mesh
+    ! (nx,ny,nz), the interior of the enlarged Coulomb box. Homogeneous
+    ! Dirichlet planes / reflections are assumed: inhomogeneous boundary data
+    ! must be folded into f by the caller, as coulomb_bound does for the CG
+    ! source. Zero modes of the operator (the constant, in periodic builds)
+    ! are dropped from the result.
+    !---------------------------------------------------------------------------
+    module function coulomb_inv_laplacian(f, sx, sy, sz) result(df)
+      real(KIND=dp), intent(in), target :: f(nx,ny,nz)
+      integer, intent(in)        :: sx, sy, sz
+      real(KIND=dp), target      :: df(nx,ny,nz)
+    end function coulomb_inv_laplacian
+
     ! Release the stencil of the finite-difference Laplacian.
     module subroutine clean_fd_laplacian()
     end subroutine clean_fd_laplacian
