@@ -113,6 +113,56 @@ Observations:
   above are therefore not comparable to the benchmark table above
   either (different machine and toolchain in addition).
 
+### Fixed-budget runs: 48Ti, 16^3 mesh, 200 SCF iterations (commit e3a62d3)
+
+Same three strategies on 48Ti (Z=22, N=26, SLy4), 16^3 mesh, dx = 1 fm,
+with the state counts of both isospins grown in lockstep:
+(nwp, nwn) = (15,20), (20,25), (25,30), (30,35). maxiter = 200, 3 runs
+each; no run is stopped early, but the achieved state is reported
+instead of convergence: the final energy E, the last per-iteration
+energy change DE and the average spwf dispersion d2h of the final
+iteration. Raw numbers: `results_Ti48.csv` next to the O16 CSV; plots
+`Ti48_plot_d2h.png`, `Ti48_plot_DE.png`, `Ti48_plot_walltime.png`,
+`Ti48_plot_happs.png`.
+
+All strategies reach the same energy to within 3E-7 MeV,
+E = -418.325974 MeV, but the quality of the achieved state differs
+sharply:
+
+| (nwp,nwn) | Heavy-ball (s / d2h / h-apps) | LOBPCG (s / d2h / h-apps) | LOBPCG + precond. (s / d2h / h-apps) |
+|----------:|------------------------------|---------------------------|--------------------------------------|
+| 15/20 | 6.5 / 2.0E-07 / 8 186 | 39.4 / 6.1E-09 / 55 936 | 15.8 / 2.9E-11 / 20 395 |
+| 20/25 | 8.1 / 2.0E-07 / 10 186 | 55.5 / 5.4E-09 / 70 487 | 20.6 / 2.7E-11 / 25 506 |
+| 25/30 | 9.7 / 2.0E-07 / 12 186 | 76.3 / 5.2E-09 / 88 291 | 27.6 / 2.5E-11 / 31 098 |
+| 30/35 | 12.0 / 2.0E-07 / 14 186 | 104.2 / 5.1E-09 / 107 491 | 35.4 / 2.4E-11 / 36 962 |
+
+Observations:
+
+- Both LOBPCG variants satisfy ALL of the code's convergence criteria
+  (including the 1E-11 MeV energy target) within the 200-iteration
+  budget, at every state count: `DE` of the last iteration is ~7E-12
+  MeV. Heavy-ball does not: its d2h stalls at 2E-07 (independent of
+  the state count, i.e. the plateau is potential-mixing-limited, not
+  spectrum-limited) and its last DE is 4.6E-11 MeV, just outside the
+  energy criterion.
+- The achieved d2h hierarchy is 2.5E-11 (preconditioned LOBPCG) <
+  5E-09 (plain LOBPCG) < 2E-07 (heavy-ball): the exact eigensolve
+  buys 2-4 orders of magnitude of dispersion at equal iteration
+  budget, and the preconditioner buys another ~200x over the
+  unpreconditioned basis at ~2.6x fewer h applications and ~3x less
+  wall time.
+- Heavy-ball remains the fastest per run at every state count (its
+  per-iteration cost is one h application per spwf), but it is the
+  only strategy that fails the convergence test in 200 iterations.
+- Caveat (org 043 pathology in sight): on the SAME nucleus with a
+  20^3 mesh and (nwp,nwn) = (15,20), the preconditioned LOBPCG had
+  NOT converged by iteration ~740 (energy frozen at -451.878 MeV,
+  0.3 MeV above the converged -452.172 MeV of heavy-ball, which
+  needed 1929 iterations there). The stall appears when the mesh (and
+  with it the weakly-bound box spectrum) grows; at 16^3 it is absent.
+  Worth a dedicated investigation before trusting LOBPCG at Pb208
+  scale.
+
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 
 ### 2.1 What exists already
