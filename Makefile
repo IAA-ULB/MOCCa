@@ -405,11 +405,22 @@ heph_dry_run_fam:
 #  a) the generated source code file does not exist, or
 #  b) the original source code file changes, or	
 #  c) the configuration file changes, or 
-#  d) Hephaestos changes
-$(MF_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) | $(MF_SRC_DIR)/
+#  d) Hephaestos changes, or
+#  e) the DENSUM mode of the build changes (tracked by the .densum stamps:
+#     rewritten only when the value differs, so switching CALCTYPE regenerates
+#     the sources instead of silently reusing the other mode's output)
+.PHONY: densum_check_mf densum_check_fam
+$(MF_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(MF_SRC_DIR)/.densum | $(MF_SRC_DIR)/
 	python3 Hephaestos.py $(CONFIG) mf $(DENSUM) $(MF_SRC_DIR) $< || exit 1
-$(FAM_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) | $(FAM_SRC_DIR)/
+$(FAM_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(FAM_SRC_DIR)/.densum | $(FAM_SRC_DIR)/
 	python3 Hephaestos.py $(CONFIG) fam $(DENSUM) $(FAM_SRC_DIR) $< || exit 1
+
+$(MF_SRC_DIR)/.densum: densum_check_mf | $(MF_SRC_DIR)/
+	@echo $(DENSUM) | cmp -s - $@ || { echo $(DENSUM) > $@ ; \
+	  echo "DENSUM changed to $(DENSUM): regenerating $(CONFIG) mf sources" ; }
+$(FAM_SRC_DIR)/.densum: densum_check_fam | $(FAM_SRC_DIR)/
+	@echo $(DENSUM) | cmp -s - $@ || { echo $(DENSUM) > $@ ; \
+	  echo "DENSUM changed to $(DENSUM): regenerating $(CONFIG) fam sources" ; }
 
 setversioninfo_mf:
 # Copy the git information into the main code, so it can be printed
