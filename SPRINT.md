@@ -63,12 +63,17 @@ spurious-mode scenario).
    D-5-adjacent). The cutoff round trip and jx_can_cut legs of
    calcJ2andBelyaev_HFB wait for the qp/Bogoliubov phase (the pair-
    mixing rotation successor of init_pair, design 6a amendment).
-2. The D-9 leftovers: spin_* kernels have no design section yet
-   (a spin generator family would let the STR/STI slots migrate the
-   same way); qp_J reads the now block-served HF_J diagonal unchanged
-   (user direction); the t-kernels angmom_xt_real/angmom_yt_imag are
-   oracle-only references of the testing arm and the Belyaev $NTR
-   migration path - their deletion is D-2-adjacent.
+2. The D-9 leftovers: the SPIN family (design 14.6) is EDITED AND
+   ARMED but UNGATED - spin generators/composites/diagonal producers
+   + S_spwf_properties in angular_momentum.f90, the update_spwf_
+   properties spin slots served from the block machinery, the
+   test_spin arm block - awaiting the spin arm + minimal/cranking
+   A/B + 4-config compile once the machine frees up (user direction
+   2026-12-08: no calculations run yet). The t-kernels
+   angmom_xt_real/angmom_yt_imag and their spin twins are
+   oracle-only references of the testing arm and the $NTR migration
+   paths - their deletion is D-2-adjacent. qp_J reads the
+   block-served HF_J diagonal unchanged (user direction).
 3. Then the §13.5 deferred items (odd-m / Im-operator FAM fields end
    to end, Im-operator Ksum/calc_Q20 generalisation), or first dispose of the
    remaining Qlm_spme reference (DECISIONS.md D-2).

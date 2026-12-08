@@ -2896,9 +2896,13 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       !           zeroed here, JTI(2,:) filled by the caller
       !  J2     : matrix elements of J^2
       !  JJ     : "total angular momentum",i.e. J such that J(J+1) = sum_mu <J_mu^2>
-      !  spin   : matrix element of spin operator S
-      !  STR    : real      part of the diagonal matrix elements of ST
-      !  STI    : imaginary part of the diagonal matrix elements of ST
+      !  spin   : matrix element of spin operator S - only the array is
+      !           zeroed here; spin(3,:) is filled by the caller from the
+      !           block machinery (design 14.6)
+      !  STR    : real      part of the diagonal matrix elements of ST -
+      !           zeroed here, STR(1,:) filled by the caller
+      !  STI    : imaginary part of the diagonal matrix elements of ST -
+      !           zeroed here, STI(2,:) filled by the caller
       !  r2     : diagonal matrix elements of r2
       !  P      : diagonal matrix elements of parity operator P
       !----------------------------------------------------------------------------
@@ -2982,9 +2986,9 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
 
           JJ(wave) =  (-1.0d0 + sqrt(1.d0 + 4*sum(J2(:,wave))))/2.d0
 
-          STR (1,wave) = spin_xt_real(psi(:,:,si+i), psi(:,:,si+i))
-          STI (2,wave) = spin_yt_imag(psi(:,:,si+i), psi(:,:,si+i))
-          spin(3,wave) = spin_z_real (psi(:,:,si+i), psi(:,:,si+i))
+          ! The spin-family diagonal slots (spin(3,:), STR(1,:),
+          ! STI(2,:)) are filled by the caller from the angular-momentum
+          ! block machinery as well (design 14.6).
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! <r^2>
           r2(wave) = sum(sum(psi(:,:,si+i)**2,2) * sum(meshgrid**2,2)) * dv

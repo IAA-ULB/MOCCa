@@ -88,6 +88,8 @@ module angular_momentum
   use wavefunctions,     only: angmom_y_real, angmom_y_imag
   use wavefunctions,     only: angmom_z_real, angmom_z_imag
   use wavefunctions,     only: angmom_xt_real, angmom_yt_imag
+  use wavefunctions,     only: spin_x_real, spin_y_imag, spin_z_real
+  use wavefunctions,     only: spin_xt_real, spin_yt_imag
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: sector_stored, sector_count, sector_image_index
@@ -127,6 +129,9 @@ module angular_momentum
   public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete
   public :: Jmu_spme_diagonal
   public :: J_spwf_properties
+  public :: Smu_honest_matrix, Smu_spme_matrix, get_S_block
+  public :: Smu_spme_diagonal
+  public :: S_spwf_properties
 
 contains
 
@@ -998,5 +1003,471 @@ contains
       enddo
     end select
   end subroutine Jm_complete_fill
+
+  !----------------------------------------------------------------------------
+  !----------------------------------------------------------------------------
+  !
+  ! The SPIN family (design 14.6): the honest trio S_x/S_y/S_z and the
+  !  TR-folded composites, the exact structural mirror of the J family -
+  !  same symmetry words (x/y flip the z-signature, z conserves it),
+  !  Hermitian, parity- and isospin-even, tau = -1 (T S T^-1 = -S) - with
+  !  the spin kernels of wavefunctions.f90 the per-pair value source and
+  !  no gradients anywhere (the spin operators are algebraic in the
+  !  spinor components). The kind signs are pinned by the unit arm's
+  !  mirror oracle, exactly like the J family's - never assumed.
+  !
+  !----------------------------------------------------------------------------
+  subroutine Smu_honest_matrix(mu, me)
+    !---------------------------------------------------------------------------
+    ! Stored half of the matrix elements of the honest S_mu, the spin
+    !  analogue of Jmu_honest_matrix: Re for x/z (STY_EVEN), Im for y
+    !  (STY_ODD), all Hermitian. Words: 1 for x/y, 0 for z.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu : component selector, AX_X / AX_Y / AX_Z
+    ! Output:
+    !   me : the stored half of the matrix elements (dimensionless)
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    call Sm_build(mu, me)
+  end subroutine Smu_honest_matrix
+  !----------------------------------------------------------------------------
+  subroutine Smu_spme_matrix(mu, me)
+    !---------------------------------------------------------------------------
+    ! The scenario-blind spin request (D-8): the honest word-1 generators
+    !  while T is broken, the TR-folded composite per stored sector while
+    !  T is conserved, S_z honest in every build.
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
+      call Sm_build(mu, me)
+    else
+      call Sm_composite_build(mu, me)
+    endif
+  end subroutine Smu_spme_matrix
+  !----------------------------------------------------------------------------
+  subroutine Sm_build(mu, me)
+    !---------------------------------------------------------------------------
+    ! Construction core of the honest spin generators: the J family's
+    !  classes (the 14.1 table's structural mirror), init from the global
+    !  HFBlocks and fill through the block_filler callback.
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    type(Jm_params) :: params
+    integer :: word
+
+    if (mu .lt. AX_X .or. mu .gt. AX_Z) then
+      print *, 'angular_momentum: component selector must be AX_X, AX_Y or',  &
+      &         ' AX_Z, got', mu
+      call stp('Invalid component in the spin generators.')
+    endif
+
+    word = 1
+    if (mu .eq. AX_Z) word = 0
+    call me%init(HFBlocks_global, word, HERMITIAN, Jm_sty_of(mu),               &
+    &            TAU_ANGFAM, goodqn=goodqn)
+
+    if (me%nblocks .eq. 0) return
+
+    params%st     = me%st
+    params%mu     = mu
+    call me%fill_blocks(Sm_fill_block, params)
+  end subroutine Sm_build
+  !----------------------------------------------------------------------------
+  subroutine Sm_fill_block(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! block_filler callback of the honest spin generators: one spin kernel
+    !  invocation per stored pair - no gradients, the operators are
+    !  algebraic in the spinor components.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: si, sj, m, n, r, c, gi, gj
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+
+    select type (params)
+    type is (Jm_params)
+      si = params%st(srow)
+      sj = params%st(scol)
+      m = params%st(srow + 1) - si
+      n = params%st(scol + 1) - sj
+      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
+        print *, 'Sm_fill_block: params%st inconsistent with the block.'
+        call stp('Sector bounds inconsistent in Sm_fill_block.')
+      endif
+
+      do c = 1, n
+        gj = sj + c - 1
+        psi_j = HFPsi(:, :, gj)
+        do r = 1, m
+          gi = si + r - 1
+          if (gi .eq. gj) then
+            psi_i = psi_j
+          else
+            psi_i = HFPsi(:, :, gi)
+          endif
+          A(r, c) = Sm_element(params%mu, psi_i, psi_j)
+        enddo
+      enddo
+    end select
+  end subroutine Sm_fill_block
+  !----------------------------------------------------------------------------
+  function Sm_element(mu, psi_i, psi_j) result(val)
+    !---------------------------------------------------------------------------
+    ! The matrix element < i | S_mu | j > of the honest operator: one
+    !  dispatch to the spin kernel of the right component and half.
+    !---------------------------------------------------------------------------
+    integer, intent(in)  :: mu
+    real(KIND=dp), intent(in) :: psi_i(:, :), psi_j(:, :)
+    real(KIND=dp)        :: val
+
+    select case (mu)
+    case (AX_X)
+      val = spin_x_real(psi_i, psi_j)
+    case (AX_Y)
+      val = spin_y_imag(psi_i, psi_j)
+    case (AX_Z)
+      val = spin_z_real(psi_i, psi_j)
+    case default
+      print *, 'Sm_element: component must be AX_X, AX_Y or AX_Z.'
+      call stp('Invalid component for the honest spin object.')
+      val = 0.0d0
+    end select
+  end function Sm_element
+  !----------------------------------------------------------------------------
+  subroutine Sm_composite_build(mu, me)
+    !---------------------------------------------------------------------------
+    ! Construction core of the full TR composite < i | S_mu T | j >: the
+    !  word-0 antilinear object of design 2d. While T is conserved the
+    !  fold blocks are served by get_S_block (the honest kernels on the
+    !  materialised T-images); while T is broken the t-kernels run
+    !  directly on the stored pairs - the route split lives here, so
+    !  S_spwf_properties needs no scenario branch.
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    type(Jm_params) :: params
+
+    call me%init(HFBlocks_global, 0, HERMITIAN, Jm_sty_of(mu), TAU_ANGFAM,       &
+    &            TR_composite=.true., goodqn=goodqn, lin=ANTILINEAR)
+
+    if (me%nblocks .eq. 0) return
+
+    params%st     = me%st
+    params%mu     = mu
+    if (btest(goodqn, 4)) then
+      call me%fill_blocks(Sm_composite_fill, params)
+    else
+      call me%fill_blocks(Sm_t_fill, params)
+    endif
+  end subroutine Sm_composite_build
+  !----------------------------------------------------------------------------
+  subroutine Sm_composite_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! block_filler callback of the T-conserved composite: the
+    !  stored-row / image-column fold, served by get_S_block.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    real(KIND=dp), allocatable :: B(:, :)
+
+    select type (params)
+    type is (Jm_params)
+      if (srow .ne. scol) then
+        print *, 'Sm_composite_fill: the composite is signature-diagonal,',   &
+        &        ' got sectors', srow, scol
+        call stp('Unexpected off-diagonal block in the spin composite fill.')
+      endif
+      call get_S_block(params%mu, srow, ieor(srow, 1), B)
+      if (.not. allocated(B)) then
+        A = 0.0d0
+        return
+      endif
+      if (size(B, 1) .ne. size(A, 1) .or. size(B, 2) .ne. size(A, 2)) then
+        print *, 'Sm_composite_fill: accessor block is', size(B, 1), 'x',      &
+        &        size(B, 2), 'but the storage is', size(A, 1), 'x', size(A, 2)
+        call stp('Block shape inconsistent in the spin composite fill.')
+      endif
+      A = B
+      deallocate (B)
+    end select
+  end subroutine Sm_composite_fill
+  !----------------------------------------------------------------------------
+  subroutine Sm_t_fill(srow, scol, A, params)
+    !---------------------------------------------------------------------------
+    ! block_filler callback of the T-broken composite: one t-kernel
+    !  invocation per stored pair, the sign tables carrying the T-fold.
+    !---------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: si, sj, m, n, r, c, gi, gj
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+
+    select type (params)
+    type is (Jm_params)
+      si = params%st(srow)
+      sj = params%st(scol)
+      m = params%st(srow + 1) - si
+      n = params%st(scol + 1) - sj
+      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
+        print *, 'Sm_t_fill: params%st inconsistent with the block.'
+        call stp('Sector bounds inconsistent in Sm_t_fill.')
+      endif
+
+      do c = 1, n
+        gj = sj + c - 1
+        psi_j = HFPsi(:, :, gj)
+        do r = 1, m
+          gi = si + r - 1
+          if (gi .eq. gj) then
+            psi_i = psi_j
+          else
+            psi_i = HFPsi(:, :, gi)
+          endif
+          if (params%mu .eq. AX_X) then
+            A(r, c) = spin_xt_real(psi_i, psi_j)
+          else
+            A(r, c) = spin_yt_imag(psi_i, psi_j)
+          endif
+        enddo
+      enddo
+    end select
+  end subroutine Sm_t_fill
+  !----------------------------------------------------------------------------
+  subroutine get_S_block(mu, srow, scol, A)
+    !---------------------------------------------------------------------------
+    ! The retrieval contract in the spin shape: any block (srow, scol) of
+    !  the complete doubled-basis matrix of S_mu on demand - the J
+    !  accessor's structure with the spin kernels and no gradients
+    !  anywhere (T is spinor-pointwise). Stored-stored: the honest
+    !  generator's own fill. Image-involving: the honest kernels with
+    !  the materialised T-image on the image side; S_z image-image
+    !  blocks by the tau sign flip of the stored counterpart,
+    !  S_x/S_y structurally zero (both images share the z-signature,
+    !  which the operator flips).
+    !---------------------------------------------------------------------------
+    integer, intent(in)          :: mu
+    integer, intent(in)          :: srow, scol
+    real(KIND=dp), allocatable, intent(out) :: A(:, :)
+
+    integer :: word, word_eff, nrow, ncol, r, c, k, gi, gj
+    integer :: rrow, rcol
+    logical :: row_img, col_img
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+    type(Jm_params) :: params
+    real(KIND=dp), allocatable :: S(:, :)
+
+    nrow = sector_count(srow)
+    ncol = sector_count(scol)
+    if (nrow .eq. 0 .or. ncol .eq. 0) then
+      if (allocated(A)) deallocate (A)
+      return
+    endif
+
+    row_img = (.not. sector_stored(srow))
+    col_img = (.not. sector_stored(scol))
+
+    word = 1
+    if (mu .eq. AX_Z) word = 0
+    word_eff = iand(word, iand(goodqn, 7))
+    if (ieor(srow, scol) .ne. word_eff) then
+      allocate (A(nrow, ncol))
+      A = 0.0d0
+      return
+    endif
+
+    params%mu = mu
+    params%st(0) = 1
+    do k = 0, 7
+      params%st(k + 1) = params%st(k) + HFBlocks_global(k + 1)
+    enddo
+
+    if ((.not. row_img) .and. (.not. col_img)) then
+      allocate (A(nrow, ncol))
+      call Sm_fill_block(srow, scol, A, params)
+      return
+    endif
+
+    if (row_img .and. col_img) then
+      if (mu .eq. AX_Z) then
+        rrow = ieor(srow, 1)
+        rcol = ieor(scol, 1)
+        allocate (A(nrow, ncol))
+        allocate (S(nrow, ncol))
+        call Sm_fill_block(rrow, rcol, S, params)
+        A = TAU_ANGFAM * S
+        deallocate (S)
+      else
+        allocate (A(nrow, ncol))
+        A = 0.0d0
+      endif
+      return
+    endif
+
+    allocate (A(nrow, ncol))
+    do c = 1, ncol
+      gj = sector_image_index(scol, c)
+      psi_j = HFPsi(:, :, gj)
+      if (col_img) psi_j = TimeReverse(psi_j)
+      do r = 1, nrow
+        gi = sector_image_index(srow, r)
+        psi_i = HFPsi(:, :, gi)
+        if (row_img) psi_i = TimeReverse(psi_i)
+        A(r, c) = Sm_element(mu, psi_i, psi_j)
+      enddo
+    enddo
+  end subroutine get_S_block
+  !----------------------------------------------------------------------------
+  subroutine Smu_spme_diagonal(mu, me)
+    !---------------------------------------------------------------------------
+    ! The spin diagonals only, in the packaging of the spwf property
+    !  tables: the T-folded composite diagonal for the flipping
+    !  components (Re <i|S_x T|i>, Im <i|S_y T|i>) in every build, honest
+    !  S_z for the conserving one - the J diagonal producer's mirror,
+    !  one kernel invocation per state.
+    !---------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    type(block_matrix), intent(out) :: me
+
+    if (mu .lt. AX_X .or. mu .gt. AX_Z) then
+      print *, 'angular_momentum: component selector must be AX_X, AX_Y or',  &
+      &         ' AX_Z, got', mu
+      call stp('Invalid component in the spin generators.')
+    endif
+
+    if (mu .eq. AX_Z) then
+      call Jm_diag_init(me, 0, STY_EVEN, .false.)
+      if (me%nblocks .gt. 0)                                                &
+      & call me%fill_blocks(Sm_diag_z_fill, Jm_diag_params(me, mu))
+    elseif (btest(goodqn, 4)) then
+      call Jm_diag_init(me, 0, Jm_sty_of(mu), .true.)
+      if (me%nblocks .gt. 0)                                                &
+      & call me%fill_blocks(Sm_diag_fold_fill, Jm_diag_params(me, mu))
+    else
+      call Jm_diag_init(me, 0, Jm_sty_of(mu), .true.)
+      if (me%nblocks .gt. 0)                                                &
+      & call me%fill_blocks(Sm_diag_t_fill, Jm_diag_params(me, mu))
+    endif
+  end subroutine Smu_spme_diagonal
+  !----------------------------------------------------------------------------
+  subroutine Sm_diag_z_fill(srow, scol, A, params)
+    ! Diagonal filler of the honest S_z: < k | S_z | k > on the stored
+    !  spinor, no gradient.
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, g
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        A(k, k) = spin_z_real(HFPsi(:, :, g), HFPsi(:, :, g))
+      enddo
+    end select
+  end subroutine Sm_diag_z_fill
+  !----------------------------------------------------------------------------
+  subroutine Sm_diag_fold_fill(srow, scol, A, params)
+    ! Diagonal filler of the T-conserved spin composite: the honest
+    !  kernel on the state's own materialised T-image - asserted against
+    !  the t-kernel arithmetic by the unit arm.
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, g
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        A(k, k) = Sm_element(params%mu, HFPsi(:, :, g),                       &
+        &                    TimeReverse(HFPsi(:, :, g)))
+      enddo
+    end select
+  end subroutine Sm_diag_fold_fill
+  !----------------------------------------------------------------------------
+  subroutine Sm_diag_t_fill(srow, scol, A, params)
+    ! Diagonal filler of the T-broken spin composite: the t-kernels
+    !  directly on the stored state.
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: k, g
+
+    select type (params)
+    type is (Jm_params)
+      call Jm_diag_check(srow, scol, A, params)
+      A = 0.0d0
+      do k = 1, size(A, 2)
+        g = params%st(scol) + k - 1
+        if (params%mu .eq. AX_X) then
+          A(k, k) = spin_xt_real(HFPsi(:, :, g), HFPsi(:, :, g))
+        else
+          A(k, k) = spin_yt_imag(HFPsi(:, :, g), HFPsi(:, :, g))
+        endif
+      enddo
+    end select
+  end subroutine Sm_diag_t_fill
+  !----------------------------------------------------------------------------
+  subroutine S_spwf_properties(spin, STR, STI, R)
+    !---------------------------------------------------------------------------
+    ! The spwf property tables service in the spin shape, the mirror of
+    !  J_spwf_properties: fill spin(3,:) = <i|S_z|i>, STR(1,:) = Re
+    !  <i|S_x T|i>, STI(2,:) = Im <i|S_y T|i> - all other entries left
+    !  untouched. Without R the stored-basis diagonal_only packaging;
+    !  with R the full word-0 objects rotated into the R frame first.
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(inout)   :: spin(:, :), STR(:, :), STI(:, :)
+    type(sym_rotation), intent(in), optional :: R
+
+    integer :: mu, g
+    type(block_matrix) :: M
+
+    do mu = AX_X, AX_Z
+      if (present(R)) then
+        if (mu .eq. AX_Z) then
+          call Sm_build(AX_Z, M)
+        else
+          call Sm_composite_build(mu, M)
+        endif
+        call M%rotate(R)
+      else
+        call Smu_spme_diagonal(mu, M)
+      endif
+      do g = 1, nwt
+        select case (mu)
+        case (AX_X)
+          STR(1, g) = M%diag(g)
+        case (AX_Y)
+          STI(2, g) = M%diag(g)
+        case (AX_Z)
+          spin(3, g) = M%diag(g)
+        end select
+      enddo
+    enddo
+  end subroutine S_spwf_properties
 
 end module angular_momentum

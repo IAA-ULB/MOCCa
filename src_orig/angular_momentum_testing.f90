@@ -91,6 +91,8 @@ module angular_momentum_testing
   use wavefunctions,     only: angmom_z_real, angmom_z_imag
   use wavefunctions,     only: angmom_xt_real
   use wavefunctions,     only: angmom_yt_imag
+  use wavefunctions,     only: spin_x_real, spin_y_imag, spin_z_real
+  use wavefunctions,     only: spin_xt_real, spin_yt_imag
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
   use block_matrix_module, only: block_matrix, KIND_SYMMETRIC,                  &
@@ -103,6 +105,8 @@ module angular_momentum_testing
   use angular_momentum,  only: get_J_complete
   use angular_momentum,  only: Jmu_spme_diagonal
   use angular_momentum,  only: J_spwf_properties
+  use angular_momentum,  only: Smu_spme_diagonal
+  use angular_momentum,  only: S_spwf_properties
   use angular_momentum,  only: TAU_ANGFAM
 
   implicit none
@@ -175,6 +179,10 @@ contains
 
     call test_diagonal(ifail_obj)
     print 101, 'angmom diagonal producers (14.5)   ', ifail_obj
+    isum = max(isum, ifail_obj)
+
+    call test_spin(ifail_obj)
+    print 101, 'angmom spin family (14.6)          ', ifail_obj
     isum = max(isum, ifail_obj)
 
     print *
@@ -1327,6 +1335,145 @@ contains
       print *, '  diagonal: stored-frame service identical, unused slots zero.'
     endif
   end subroutine test_diagonal
+!===============================================================================
+  subroutine test_spin(ifail)
+    !------------------------------------------------------------------------------
+    ! The spin family's measured contracts (design 14.6): the honest
+    !  trio's mirror-kind signs measured by the kernels on sampled
+    !  pairs (symmetric for S_x/S_z, antisymmetric for S_y - the class
+    !  assumptions of the producers are assertions, never inputs), the
+    !  diagonal producers identical to the legacy per-state kernels in
+    !  every build - fold route while T is conserved, t-kernel route
+    !  while broken - and the consumer service exact through both
+    !  routes.
+    !------------------------------------------------------------------------------
+    integer, intent(out) :: ifail
+
+    type(block_matrix) :: M
+    type(sym_rotation) :: R
+    integer :: mu, g, i, j, step
+    real(KIND=dp) :: dev, symdev, asymdev, amax, ref
+    real(KIND=dp) :: spin(3, nwt), STR(3, nwt), STI(3, nwt)
+    real(KIND=dp) :: psi(mv, 4)
+
+    ifail = 0
+
+    ! Mirror oracle of the honest trio on sampled pairs: the measured
+    !  relation A(i,j) = (+/-) A(j,i) per component fixes the storage
+    !  kinds the producers assume.
+    step = max(1, nwt/7)
+    do mu = AX_X, AX_Z
+      symdev = 0.0d0
+      asymdev = 0.0d0
+      amax = 0.0d0
+      do j = 1, nwt, step
+        do i = 1, nwt, step
+          select case (mu)
+          case (AX_X)
+            dev = abs(spin_x_real(HFPsi(:, :, i), HFPsi(:, :, j))              &
+            &         - spin_x_real(HFPsi(:, :, j), HFPsi(:, :, i)))
+          case (AX_Y)
+            dev = abs(spin_y_imag(HFPsi(:, :, i), HFPsi(:, :, j))              &
+            &         + spin_y_imag(HFPsi(:, :, j), HFPsi(:, :, i)))
+          case (AX_Z)
+            dev = abs(spin_z_real(HFPsi(:, :, i), HFPsi(:, :, j))              &
+            &         - spin_z_real(HFPsi(:, :, j), HFPsi(:, :, i)))
+          end select
+          if (mu .eq. AX_Y) then
+            asymdev = max(asymdev, dev)
+            amax = max(amax, abs(spin_y_imag(HFPsi(:, :, i), HFPsi(:, :, j))))
+          else
+            symdev = max(symdev, dev)
+            amax = max(amax, abs(spin_x_real(HFPsi(:, :, i), HFPsi(:, :, j))))
+          endif
+        enddo
+      enddo
+      if (mu .eq. AX_Y) then
+        if (asymdev .gt. 1.0d-13*max(1.0d0, amax)) then
+          ifail = 1
+          print *, '  spin FAIL: S_y measures symmetric, kind sign wrong', asymdev
+        endif
+      else
+        if (symdev .gt. 1.0d-13*max(1.0d0, amax)) then
+          ifail = 1
+          print *, '  spin FAIL: honest component measures antisymmetric,',    &
+          &        ' kind sign wrong', symdev
+        endif
+      endif
+    enddo
+    if (ifail .eq. 0) then
+      print *, '  spin: honest trio mirror kinds as assumed.'
+    endif
+
+    ! The diagonal producers, per component: identical to the legacy
+    !  per-state kernels - the key assertion of the fold route, whose
+    !  honest-kernel-on-T-image arithmetic must reproduce the t-kernel
+    !  sign tables exactly.
+    do mu = AX_X, AX_Z
+      call Smu_spme_diagonal(mu, M)
+      dev = 0.0d0
+      do g = 1, nwt
+        psi = HFPsi(:, :, g)
+        select case (mu)
+        case (AX_X)
+          ref = spin_xt_real(psi, psi)
+        case (AX_Y)
+          ref = spin_yt_imag(psi, psi)
+        case (AX_Z)
+          ref = spin_z_real(psi, psi)
+        end select
+        dev = max(dev, abs(M%diag(g) - ref))
+      enddo
+      if (dev .gt. 0.0d0) then
+        ifail = 1
+        print *, '  spin FAIL: component', mu, 'diagonal max deviation', dev
+      else
+        print *, '  spin: component', mu,                                     &
+        &        ' diagonal identical to the legacy kernels.'
+      endif
+    enddo
+
+    ! The consumer service: identity rotation (exact - an identity
+    !  matmul changes no floating-point value) and the stored frame.
+    call R%init(HFBlocks_global)
+    call S_spwf_properties(spin, STR, STI, R)
+    call check_spin_service('spin: identity-rotated service', spin, STR, STI,   &
+    &                       ifail)
+
+    spin = 0.0d0
+    STR = 0.0d0
+    STI = 0.0d0
+    call S_spwf_properties(spin, STR, STI)
+    call check_spin_service('spin: stored-frame service', spin, STR, STI, ifail)
+  end subroutine test_spin
+!===============================================================================
+  subroutine check_spin_service(label, spin, STR, STI, ifail)
+    ! Judge one S_spwf_properties fill against the legacy per-state
+    !  kernels and the unused-slots-zero convention.
+    character(*), intent(in)    :: label
+    real(KIND=dp), intent(in)   :: spin(:, :), STR(:, :), STI(:, :)
+    integer, intent(inout)      :: ifail
+
+    integer :: g
+    real(KIND=dp) :: dev
+    real(KIND=dp) :: psi(mv, 4)
+
+    dev = 0.0d0
+    do g = 1, nwt
+      psi = HFPsi(:, :, g)
+      dev = max(dev, abs(STR(1, g) - spin_xt_real(psi, psi)))
+      dev = max(dev, abs(STI(2, g) - spin_yt_imag(psi, psi)))
+      dev = max(dev, abs(spin(3, g) - spin_z_real(psi, psi)))
+      dev = max(dev, abs(spin(1, g)) + abs(spin(2, g)) + abs(STR(2, g))          &
+      &         + abs(STR(3, g)) + abs(STI(1, g)) + abs(STI(3, g)))
+    enddo
+    if (dev .gt. 0.0d0) then
+      ifail = 1
+      print *, ' ', trim(label), ' FAIL: max deviation', dev
+    else
+      print *, ' ', trim(label), ' identical, unused slots zero.'
+    endif
+  end subroutine check_spin_service
 !===============================================================================
   subroutine check_window(mu, ifail)
     !------------------------------------------------------------------------------

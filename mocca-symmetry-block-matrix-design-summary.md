@@ -1700,6 +1700,40 @@ recorded above. The J2(z) $NTR HF double count (registry item 068,
 user-directed fix in row 4) shows in the A/B as the one deliberate
 J2_pairing_cut(3) delta; Belyaev(3) unchanged everywhere.
 
+### 14.6 The spin family in angular_momentum (user direction 2026-12-08)
+
+The spin observables of the spwf property tables (the `spin`, `STR`,
+`STI` slots of update_spwf_properties) move onto the block machinery
+as a THIRD FAMILY inside angular_momentum.f90 - not a third module:
+they are printing/diagnostics only, not important enough for a
+parallel rebuild (user direction). The honest trio S_x/S_y/S_z and
+the TR-folded composites are the exact structural mirror of the J
+family: same symmetry words (x/y flip the z-signature, z conserves
+it), Hermitian, parity- and isospin-even, tau = -1 (T S T^-1 = -S),
+STY_EVEN for x/z and STY_ODD for y; the spin kernels of
+wavefunctions.f90 are the per-pair value source, with no gradients
+anywhere (the spin operators are algebraic in the spinor components)
+- the one structural difference from the J fillers.
+
+Interface, mirroring the J family: `Smu_honest_matrix` /
+`Smu_spme_matrix` (scenario-blind, D-8), `get_S_block` (the
+retrieval contract in the spin shape - honest kernels on
+materialised T-images, the S_z image-image blocks by the tau sign
+flip), `Smu_spme_diagonal` (the printing convention: composite
+diagonal for x/y in every build, honest S_z) and
+`S_spwf_properties(spin, STR, STI, R)` serving the mocca.f90
+wrappers' two frames (stored-basis diagonal, or full fill plus
+rotate). The kind signs are assertions of the unit arm's mirror
+oracle (the test_spin block: sampled-pair mirror measurement per
+component, the fold route asserted against the t-kernel sign
+tables), never assumptions - the 14.1 discipline carried over.
+
+Validation when the machine frees up: the spin arm block green on
+NLO/NLO-T/NLO-P; minimal NLO A/B (the per-spwf SxT/SyT/Sz columns);
+the cranking NLO-T A/B for the HFB canonical slots; 4-config
+compile. The spin t-kernels demote to oracle-only references, like
+the angmom ones.
+
 ## 15. Gradient operators: the linear_momentum module
 
 Target (agreed 2026-11-19, design stage): the single-particle matrix

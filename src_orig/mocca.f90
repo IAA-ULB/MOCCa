@@ -873,7 +873,7 @@ contains
       use wavefunctions, only: HF_J, HF_JTR, HF_JTI, HF_JJ, HF_J2
       use wavefunctions, only: HF_spin, HF_STR, HF_STI
       use wavefunctions, only: spwf_r2_HF, P_HF, HFBlocks_global
-      use angular_momentum, only: J_spwf_properties
+      use angular_momentum, only: J_spwf_properties, S_spwf_properties
       use block_matrix_module, only: sym_rotation
 
       type(sym_rotation) :: R_hfprops
@@ -890,6 +890,7 @@ contains
                                  &  spwf_r2_hf,                         & ! radii
                                  &  P_hf)                                 ! symmetry-stuff
          call J_spwf_properties(HF_J, HF_JTR, HF_JTI)
+         call S_spwf_properties(HF_spin, HF_STR, HF_STI)
       else
          call update_spwf_properties('HF', HFTRANSFO, .true.,    &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
@@ -898,6 +899,7 @@ contains
                                  &  P_hf)                                 ! symmetry-stuff
          call R_hfprops%init_from_dense(HFBlocks_global, HFTRANSFO)
          call J_spwf_properties(HF_J, HF_JTR, HF_JTI, R_hfprops)
+         call S_spwf_properties(HF_spin, HF_STR, HF_STI, R_hfprops)
       end if
 
    end subroutine update_spwf_properties_HF
@@ -913,7 +915,7 @@ contains
       use wavefunctions, only: CAN_J, CAN_JTR, CAN_JTI, CAN_JJ, CAN_J2
       use wavefunctions, only: CAN_spin, CAN_STR, can_STI
       use wavefunctions, only: spwf_r2_can, P_can, HFBlocks_global
-      use angular_momentum, only: J_spwf_properties
+      use angular_momentum, only: J_spwf_properties, S_spwf_properties
       use block_matrix_module, only: sym_rotation
 
       type(sym_rotation) :: R_canprops
@@ -922,6 +924,7 @@ contains
       !  HFB runs only, where the canonical basis differs from the HF
       !  basis - the full objects rotated by cantransfo (the identity
       !  rotation in the efficientHFB in-place convention), design 14.5.
+      !  The spin-family slots follow the same route (design 14.6).
       call update_spwf_properties('CAN', CANTRANSFO, .false.,                &
                                 &  CAN_J, CAN_JTR, CAN_JTI, CAN_J2, CAN_JJ, & ! J-like stuff
                                 &  CAN_spin, CAN_STR, CAN_STI,              & ! spin-stuff
@@ -930,6 +933,7 @@ contains
       if (nwt .gt. 0) then
          call R_canprops%init_from_dense(HFBlocks_global, CANTRANSFO)
          call J_spwf_properties(CAN_J, CAN_JTR, CAN_JTI, R_canprops)
+         call S_spwf_properties(CAN_spin, CAN_STR, CAN_STI, R_canprops)
       end if
    end subroutine update_spwf_properties_CAN
 

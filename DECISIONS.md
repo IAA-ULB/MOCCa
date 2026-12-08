@@ -153,6 +153,12 @@ trajectory; fixed after the cranking.sh A/B caught it). Only the
 perform_transfo=.true. branch (diagsphamil=.false.) of the HF call
 needs the HFtransfo rotation.
 
+Addendum (2026-12-08, second user directive): the spin observables
+follow into angular_momentum.f90 as a third family - explicitly NOT
+a third module (printing/diagnostics only, not important enough for
+a parallel rebuild). Design section 14.6; landed ungated first, the
+arm and A/B gates to run when the machine frees up.
+
 ### D-2 Qlm_spme deletion gate — OPEN (design §13.2)
 
 Purely a decision now. The routine's only remaining reference is the
