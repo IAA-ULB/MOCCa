@@ -134,6 +134,10 @@ module functional
 
  implicit none
 
+    !  Total number of applications of the single-particle hamiltonian
+    !  to one mesh spinor: incremented in apply_sphamil_prec.
+    integer(DP)           :: n_h_applications = 0
+
     !===========================================================================
     ! PARAMETERIZATION DEFINITION OPTIONS
     !===========================================================================
@@ -1083,6 +1087,7 @@ $LAPTEMPSPH   real(KIND=dp)   :: laptemp(mv,4)
     integer :: it, i,k
 
     call start_timer(T_sphamil)
+    n_h_applications = n_h_applications + 1
     !---------------------------------------------------------------------------
     ! Determine the isospin index
     it = (iso + 3)/2

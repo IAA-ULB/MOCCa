@@ -47,6 +47,7 @@ contains
       use derivatives,   only: inilag
       use timing,        only: start_timer, stop_timer, print_all_timers, T_MOCCa,&
            &                   initialize_all_timers
+      use functional,    only: n_h_applications
 #if(USE_MPI > 0)
       use geninfo,       only: NPROCS
       use mpi_f08
@@ -129,6 +130,8 @@ contains
 #endif
       call stop_timer(T_MOCCa)
       call print_all_timers()
+      print '(A, I0)', ' Total single-particle hamiltonian applications: ', &
+           &           n_h_applications
       !------------------------------------------------------------------------------
       ! end the processes across MPI ranks
 #if(USE_MPI > 0)

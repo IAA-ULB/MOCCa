@@ -164,6 +164,11 @@ module evolution
     !  the partially converged states. <= 0 solves every block to its
     !  criteria in one go.
     integer              :: lobpcg_inner_iter = -1
+    !  LOBPCG evolution strategy: use the kinetic shift-Laplacian
+    !  preconditioner (lobpcg_apply_m) in the per-SCF-iteration solves.
+    !  .false. runs the unpreconditioned LOBPCG, where the basis holds only
+    !  the current iterate and the residual per active state.
+    logical              :: lobpcg_precondition = .true.
     !  Stagnation fallback: an active spwf whose dispersion has not improved
     !  for stagnation_iter consecutive iterations is locked as well. Grows
     !  from the heavy-ball + GS structure: once a state's h-residual points
@@ -202,7 +207,8 @@ contains
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
         &                    max_inner_iter, locking_treshold,                &
         &                    lobpcg_lock_fraction, stagnation_iter,           &
-        &                    lobpcg_residual_criterion, lobpcg_inner_iter
+        &                    lobpcg_residual_criterion, lobpcg_inner_iter,    &
+        &                    lobpcg_precondition
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -240,6 +246,7 @@ contains
 
         call MPI_BCAST(maxiter   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(max_inner_iter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(lobpcg_precondition, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(printiter , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(freezeiter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(d2H_freeze, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
@@ -313,11 +320,13 @@ contains
        44 format(' Locking: dispersion treshold = ', es10.3)
        45 format(' LOBPCG residual criterion  : ', es10.3, ' (MeV)')
        46 format(' LOBPCG iterations per SCF step : ', i0, ' (fixed)')
+       47 format(' LOBPCG preconditioner      : OFF')
         print 1
         print 2, adjustl(Strategy)
         if(adjustl(Strategy) .eq. 'LOBPCG') then
            print 45, lobpcg_residual_criterion
            if(lobpcg_inner_iter > 0) print 46, lobpcg_inner_iter
+           if(.not. lobpcg_precondition) print 47
         endif
         print 31, maxiter, printiter, max_inner_iter
         print 32, freezeiter, d2H_freeze
@@ -1508,19 +1517,35 @@ $N3   allocate(dddpr(mv,10,4))
               tolerances = merge(lobpcg_residual_criterion, tail_criterion,  &
               &                  strict)
               if(lobpcg_inner_iter > 0) then
-                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
-                      &            tolerances(1), thetas, resids,            &
-                      &            apply_m = lobpcg_apply_m,                 &
-                      &            tolerances = tolerances,                  &
-                      &            itmax = lobpcg_inner_iter,                &
-                      &            lock_fraction = lobpcg_lock_fraction,     &
-                      &            converged = block_converged)
+                 if(lobpcg_precondition) then
+                    call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,          &
+                         &            tolerances(1), thetas, resids,         &
+                         &            apply_m = lobpcg_apply_m,              &
+                         &            tolerances = tolerances,               &
+                         &            itmax = lobpcg_inner_iter,             &
+                         &            lock_fraction = lobpcg_lock_fraction,  &
+                         &            converged = block_converged)
+                 else
+                    call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,          &
+                         &            tolerances(1), thetas, resids,         &
+                         &            tolerances = tolerances,               &
+                         &            itmax = lobpcg_inner_iter,             &
+                         &            lock_fraction = lobpcg_lock_fraction,  &
+                         &            converged = block_converged)
+                 endif
               else
-                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
-                      &            tolerances(1), thetas, resids,            &
-                      &            apply_m = lobpcg_apply_m,                 &
-                      &            tolerances = tolerances,                  &
-                      &            lock_fraction = lobpcg_lock_fraction)
+                 if(lobpcg_precondition) then
+                    call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,          &
+                         &            tolerances(1), thetas, resids,         &
+                         &            apply_m = lobpcg_apply_m,              &
+                         &            tolerances = tolerances,               &
+                         &            lock_fraction = lobpcg_lock_fraction)
+                 else
+                    call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,          &
+                         &            tolerances(1), thetas, resids,         &
+                         &            tolerances = tolerances,               &
+                         &            lock_fraction = lobpcg_lock_fraction)
+                 endif
               endif
               if(all(strict .eqv. (thetas < FermiEnergy(it))))                 &
               &   exit

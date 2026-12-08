@@ -58,14 +58,60 @@ Key observations from the timer tables:
 - ~~A clean idle-machine timing of commit 8d4fd10a~~ Resolved:
   11.26–11.37 s → 10.70–10.93 s (~4.3%, the copy+combine share),
   trajectory and energy unchanged.
+- ~~Benchmarking recipe (nothing committed)~~ Committed as
+  `testing/benchmarks/scf_strategy_bench.sh` (harness) and
+  `testing/benchmarks/scf_strategy_bench_plots.py` (plots).
 - The local `make.inc` was switched from -O0 (bounds check) to -O3 for
   the benchmarks. Revert the OPTFLAGS line for debug work; a make.inc
   change does not trigger recompiles (AGENTS.md).
-- Benchmarking recipe (nothing committed): copy `minimal.sh`, add
-  `strategy='LOBPCG'` to the `&evolution` namelist, copy `$outfile` out
-  before `teardown_test_env` (teardown destroys logs/), 3 runs with
-  `/usr/bin/time`. The solver is deterministic (RNG seeded from a call
-  counter), so A/B comparisons of the iteration trajectory are exact.
+
+### State-count scaling on the minimal test (this branch, commit 051e0d1)
+
+The three strategies run on the minimal.sh case (O16/SLy4, 12^3 mesh,
+gfortran -O3, serial, empty `&scfiteration`/`&pairing`) with
+`nwn = nwp` = 10 to 30 in steps of 5, 3 runs each, all converging to
+-128.513125 MeV. The preconditioned/unpreconditioned LOBPCG pair is
+selected by `lobpcg_precondition` in `&evolution`; total h applications
+are counted in `apply_sphamil_prec` (printed at the end of every run).
+Raw numbers: `docs/assets/scf_strategy_benchmark/results.csv`; plots:
+`plot_iterations.png`, `plot_walltime.png`, `plot_happs.png` there.
+
+| n/block | Heavy-ball (iters / h-apps / s) | LOBPCG (iters / h-apps / s) | LOBPCG + precond. (iters / h-apps / s) |
+|--------:|--------------------------------|-----------------------------|----------------------------------------|
+| 10 | 86 / 2 541 / 0.91 | 117 / 16 366 / 4.66 | 111 / 7 734 / 2.51 |
+| 15 | 86 / 3 401 / 1.27 | 116 / 22 672 / 6.30 | 114 / 10 266 / 3.41 |
+| 20 | 86 / 4 261 / 1.50 | 114 / 26 594 / 7.96 | 114 / 12 378 / 3.96 |
+| 25 | 86 / 5 121 / 1.80 | 114 / 37 448 / 12.33 | 114 / 17 006 / 5.75 |
+| 30 | 86 / 5 981 / 2.07 | 115 / 48 202 / 18.02 | 114 / 21 526 / 7.86 |
+
+Observations:
+
+- The SCF iteration count is essentially independent of the block size
+  for all three strategies (86 for heavy-ball, ~114 for LOBPCG): on this
+  spherical, small-gap case the outer iteration count is set by the
+  potential self-consistency alone, not by the spectrum size. The cost
+  of extra states is purely per-iteration work.
+- Heavy-ball is the cheapest at every size on this case, and its total
+  h applications scale linearly (~2 per spwf per SCF iteration plus a
+  fixed estimation overhead). Its SCF trajectory is the slowest to
+  converge per iteration in principle, but the per-iteration cost is so
+  much lower that LOBPCG does not compete here — as expected, the route
+  by which LOBPCG beats heavy-ball is §2 (Anderson mixing), not the
+  exact eigensolve itself.
+- The preconditioner halves both the h applications and the wall time
+  at every block size (e.g. 48 202 → 21 526 applications at 30
+  states/block, 18.0 → 7.9 s): the unpreconditioned basis needs many
+  more LOBPCG iterations per block solve, while the shifted
+  inverse-Laplacian preconditioner keeps the steady state near one
+  inner iteration per block.
+- The SCF trajectory is bit-identical across repeats (deterministic
+  RNG seeding); only the wall time fluctuates, and by <5% between
+  repeats.
+- The ~114-SCF-iteration trajectory here is much shorter than the 617
+  recorded above for the earlier prototype; the SCF path of the
+  evolution has changed since those numbers were taken. The wall times
+  above are therefore not comparable to the benchmark table above
+  either (different machine and toolchain in addition).
 
 ## 2. The plan: Anderson/DIIS mixing under LOBPCG
 
