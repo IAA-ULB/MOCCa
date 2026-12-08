@@ -33,7 +33,8 @@ O16/SLy4, 12^3 mesh, gfortran -O3, serial, idle machine, 3 runs each:
 | Configuration                          | Wall clock     |
 |----------------------------------------|----------------|
 | CG preconditioner                      | 28.2–29.7 s    |
-| Direct inverse-Laplacian preconditioner | 11.4–11.9 s    |
+| Direct inverse-Laplacian preconditioner | 11.3–11.4 s   |
+| + one-time combine (commit 8d4fd10a)   | 10.7–10.9 s    |
 | Heavy-ball (default strategy)           | 2.9–3.1 s      |
 
 Key observations from the timer tables:
@@ -54,11 +55,9 @@ Key observations from the timer tables:
 
 ### Open loose ends
 
-- A clean idle-machine timing of commit 8d4fd10a (the
-  `apply_sphamil_prec` swap) is still pending: functionally verified
-  (energy and trajectory unchanged, the `SpHamil: pot copy+combine` timer
-  ~4.5% is gone from the table), but the measured runs were polluted by
-  external load. Expected gain: only that 4.5%.
+- ~~A clean idle-machine timing of commit 8d4fd10a~~ Resolved:
+  11.26–11.37 s → 10.70–10.93 s (~4.3%, the copy+combine share),
+  trajectory and energy unchanged.
 - The local `make.inc` was switched from -O0 (bounds check) to -O3 for
   the benchmarks. Revert the OPTFLAGS line for debug work; a make.inc
   change does not trigger recompiles (AGENTS.md).
