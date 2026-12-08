@@ -85,7 +85,7 @@ module functional
                     mpi_rank, mv, neutrons, nx, ny, nz, pi, protons,   &
                     reduZ, rps, simulate_spherical_bc,                 &
                     store_derivatives, stp
- use densities, only: CompNablaMelements, denddpsi, denpsi,              &
+ use densities, only: denddpsi, denpsi,                                   &
                      Density, print_maxval,                            &
                      sx_rho, sx_rho_antisym, sy_rho, sy_rho_antisym,    &
                      sz_rho, sz_rho_antisym

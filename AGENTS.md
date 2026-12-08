@@ -81,6 +81,8 @@ When adding a test, follow `docs/user-guide/test-writing.md` for the script conv
 
 Locale warning: on machines with a non-C `LC_NUMERIC` (e.g. `nl_BE.UTF-8`), mawk truncates string-to-number conversion at the decimal point. Any awk that parses numbers out of MOCCa output must be invoked as `LC_ALL=C awk`. `golden_diff.sh` does this; keep doing it in new scripts.
 
+Fortran is case-insensitive and `grep` is not: reference inventories must use `grep -i` (a case-sensitive grep undercounts - a 2026-12-08 dead-import verdict based on it was wrong: `CompNablaMelements` calls the lowercase `transfer_psi` in its body).
+
 ## Agent tooling gotchas (session-proven)
 
 - Editing tracked docs with string-replacement tools: old_strings containing the section sign or Fortran backslash sequences (`\nabla`) fail to match on a byte-encoding mismatch, not a bad anchor. Anchor the edit on a nearby line without those characters, or use `sed -i`; keep the same characters out of the sed pattern too by matching surrounding words.
