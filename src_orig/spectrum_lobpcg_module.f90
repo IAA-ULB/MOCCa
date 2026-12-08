@@ -176,7 +176,8 @@ contains
   !-----------------------------------------------------------------------------
   subroutine lobpcg_solve(apply_h, mv, n, dv, x, tolerance, thetas, residuals, &
        &                 apply_m, tolerances, iterations, itmax, lock_fraction,&
-       &                 converged)
+       &                 converged, fermi_energy, promote_margin, use_cache,   &
+       &                 cached_theta, cached_residual)
 
     procedure(apply_h_interface)      :: apply_h
     procedure(apply_precond_interface), optional :: apply_m
@@ -195,17 +196,32 @@ contains
     integer, intent(in), optional  :: itmax
     real(dp), intent(in), optional :: lock_fraction
     logical, intent(out), optional :: converged
+    !  On-the-fly occupied/tail classification with a tail cache (the
+    !  Evolve_lobpcg driver). fermi_energy present switches the mode on:
+    !  the tier of every honestly-solved state is re-derived in-flight
+    !  from the thetas the iteration computes anyway, and a state whose
+    !  Ritz value drops below fermi_energy - promote_margin is promoted
+    !  to the strict criterion mid-solve instead of through a caller-side
+    !  re-solve round. States flagged in use_cache (converged tail states
+    !  of the previous solve, safely above the Fermi energy) skip the
+    !  pre-pass h application entirely: their cached theta/residual stand
+    !  in, and they join neither the basis nor the constraint block - a
+    !  loosely-converged tail state must not become a deflation
+    !  constraint (see the module header).
+    real(dp), intent(in), optional  :: fermi_energy, promote_margin
+    logical, intent(in), optional   :: use_cache(n)
+    real(dp), intent(in), optional  :: cached_theta(n), cached_residual(n)
 
     real(dp), allocatable :: y(:,:,:), hy(:,:,:), yc(:,:,:), g(:,:), c(:,:), work(:)
     real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
     real(dp), allocatable :: ynew(:,:), xov(:,:), xt(:,:,:), hxt(:,:,:), pt(:,:,:)
     real(dp), allocatable :: w(:), tolv(:)
-    logical, allocatable  :: replaced(:), locked(:)
+    logical, allocatable  :: replaced(:), locked(:), skip(:)
     integer, allocatable  :: act(:)
     real(dp)              :: defect, theta, dres, ov
-    real(dp)              :: lfrac
+    real(dp)              :: lfrac, pmargin
     integer               :: ma, na, nc, k, j, jc, it, iceil, lwork, info
-    logical               :: x_broken, all_converged
+    logical               :: x_broken, all_converged, caching
 
     external :: DSYEV
 
@@ -227,7 +243,11 @@ contains
          &               'lobpcg_solve')
     if(n  <= 0) call stp('lobpcg_solve: empty block.', 'lobpcg_solve')
 
-    allocate(tolv(n), locked(n), act(n))
+    allocate(tolv(n), locked(n), act(n), skip(n))
+    caching = present(fermi_energy)
+    if(caching) then
+       pmargin = merge(promote_margin, 0.0_dp, present(promote_margin))
+    endif
     if(present(tolerances)) then
        tolv = tolerances
     else
@@ -251,10 +271,32 @@ contains
     ! constraint-direction components are those constraints' own error.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     locked = .false.
+    skip = .false.
     nc = 0
     do k=1,n
+       ! Cached tail state: no h application, no basis column, no
+       ! constraint - only its cached spectrum data stand in.
+       if(caching .and. present(use_cache) .and. present(cached_theta)       &
+       &                     .and. present(cached_residual)) then
+          if(use_cache(k)) then
+             skip(k) = .true.
+             thetas(k) = cached_theta(k)
+             residuals(k) = cached_residual(k)
+             cycle
+          endif
+       endif
        hx_store(:,:,k) = apply_h(mv, x(:,:,k))
        theta = dv*sum(x(:,:,k) * hx_store(:,:,k))
+       ! In-flight promotion: a state carried as tail whose fresh Ritz
+       ! value sits decisively below the Fermi energy is occupied - it
+       ! joins the strict tier for this solve instead of triggering a
+       ! caller-side re-solve round. The reverse demotion is deliberately
+       ! not done: over-solving a state is merely wasteful, under-solving
+       ! an occupied one corrupts the density.
+       if(caching) then
+          if(tolv(k) > tolerance .and. theta < fermi_energy - pmargin)        &
+          &   tolv(k) = tolerance
+       endif
        r_store(:,:,k) = hx_store(:,:,k) - theta*x(:,:,k)
        residuals(k) = sqrt(dv*sum(r_store(:,:,k)**2))
        dres = residuals(k)**2
@@ -273,8 +315,8 @@ contains
        endif
     enddo
     act = 0
-    na = count(.not. locked)
-    act(1:na) = pack([(k, k=1,n)], .not. locked)
+    na = count(.not. locked .and. .not. skip)
+    act(1:na) = pack([(k, k=1,n)], .not. locked .and. .not. skip)
     if(na == 0) then
        all_converged = .true.
        if(present(iterations)) iterations = 0
@@ -289,6 +331,11 @@ contains
 
     do it=1, iceil
        if(na == 0) exit
+       ! In caching mode a pre-pass where every state already meets its
+       ! (possibly updated) criterion ends the solve here: the cached
+       ! states pass by construction, so re-iterating the honest ones
+       ! would spend 2*na h applications on noise-level moves.
+       if(caching .and. all(residuals < tolv)) exit
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        ! The active basis: {X, R} at it = 1 (the pre-pass already produced
@@ -401,6 +448,15 @@ contains
           r_store(:,:,k) = hxt(:,:,j) - thetas(k)*xt(:,:,j)
           residuals(k)   = sqrt(dv*sum(r_store(:,:,k)**2))
        enddo
+       ! In-flight promotion from the freshly rotated Ritz values (see the
+       ! pre-pass): no extra h application, the information is already here.
+       if(caching) then
+          do j=1,na
+             k = act(j)
+             if(tolv(k) > tolerance .and. thetas(k) < fermi_energy - pmargin)  &
+             &   tolv(k) = tolerance
+          enddo
+       endif
        ! State-local conjugate directions: each state's P is its own
        ! residual and previous step carried forward through the SAME Ritz
        ! columns that rotate X, p = R C_R + P C_P. Never a Ritz-position

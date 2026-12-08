@@ -175,6 +175,20 @@ module evolution
     !  are judged loosely; they must still converge well enough that the
     !  occupied/tail classification against the Fermi energy is unambiguous.
     real(KIND=dp)        :: lobpcg_tail_criterion = 1.0_dp
+    !  LOBPCG evolution strategy: on-the-fly occupied/tail classification
+    !  with a tail cache. The tier of every honestly-solved state is
+    !  re-derived inside the solve from the thetas each iteration computes
+    !  anyway (no re-solve rounds), and converged tail states safely above
+    !  the Fermi energy (by more than lobpcg_cache_margin) skip the
+    !  pre-pass h application of the next solve entirely: they enter
+    !  neither the basis nor the constraint block, only the spectrum.
+    !  Occupied states are always solved honestly; a solve that did not
+    !  converge disables the cache for the next iteration.
+    logical              :: lobpcg_tail_cache = .false.
+    real(KIND=dp)        :: lobpcg_cache_margin = 2.0_dp
+    logical, allocatable :: tail_cache_mask(:)
+    integer, allocatable :: tail_cache_age(:)
+    logical              :: tail_cache_ready = .false.
 
     !  Stagnation fallback: an active spwf whose dispersion has not improved
     !  for stagnation_iter consecutive iterations is locked as well. Grows
@@ -215,7 +229,8 @@ contains
         &                    max_inner_iter, locking_treshold,                &
         &                    lobpcg_lock_fraction, stagnation_iter,           &
         &                    lobpcg_residual_criterion, lobpcg_inner_iter,    &
-        &                    lobpcg_precondition, lobpcg_tail_criterion
+        &                    lobpcg_precondition, lobpcg_tail_criterion,      &
+        &                    lobpcg_tail_cache, lobpcg_cache_margin
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -255,6 +270,8 @@ contains
         call MPI_BCAST(max_inner_iter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(lobpcg_precondition, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(lobpcg_tail_criterion, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(lobpcg_tail_cache, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(lobpcg_cache_margin, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(printiter , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(freezeiter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(d2H_freeze, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
@@ -329,12 +346,14 @@ contains
        45 format(' LOBPCG residual criterion  : ', es10.3, ' (MeV)')
        46 format(' LOBPCG iterations per SCF step : ', i0, ' (fixed)')
        47 format(' LOBPCG preconditioner      : OFF')
+       48 format(' LOBPCG tail cache          : ON, margin = ', f6.2, ' MeV')
         print 1
         print 2, adjustl(Strategy)
         if(adjustl(Strategy) .eq. 'LOBPCG') then
            print 45, lobpcg_residual_criterion
            if(lobpcg_inner_iter > 0) print 46, lobpcg_inner_iter
            if(.not. lobpcg_precondition) print 47
+           if(lobpcg_tail_cache) print 48, lobpcg_cache_margin
         endif
         print 31, maxiter, printiter, max_inner_iter
         print 32, freezeiter, d2H_freeze
@@ -1431,6 +1450,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         ! field, so HF/BCS runs only.
         !-----------------------------------------------------------------------
         use geninfo,   only : mv, dv, neutrons, protons, stp
+        use wavefunctions, only : nwt
         use pairing,   only : rho_can, rho_pairing, PairingType, FermiEnergy
         use parameterization, only : COM1Body, nucleonmass, hbm
         use derivatives, only : Derive_inv_lap
@@ -1438,14 +1458,16 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         type(PotentialVector), intent(in) :: F
         integer, intent(in)               :: iteration
 
-        integer               :: b, si, i1, wg, iso, it, n, k, nround
+        integer               :: b, si, i1, wg, iso, it, n, k, j, nround
         type(PotentialVector) :: Fcombined
         real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
         real(dp), allocatable :: x(:,:,:), thetas(:), resids(:), shift(:)
         real(dp), allocatable :: tolerances(:)
         logical, allocatable  :: strict(:)
-        logical               :: block_converged
+        logical, allocatable  :: use_cache(:)
+        real(dp), allocatable :: cached_theta(:), cached_residual(:)
+        logical               :: block_converged, cache_ok
         real(dp)              :: reducedmass, a_kin, butler_t, butler_f
 
         real(dp), parameter :: precond_shift_floor = 2.0_dp ! MeV
@@ -1459,6 +1481,9 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
         call stp('Evolve_lobpcg is not ready for MPI calculations.',        &
              &   'Evolve_lobpcg')
 #endif
+        if(lobpcg_tail_cache .and. lobpcg_inner_iter > 0)                   &
+             &   call stp('lobpcg_tail_cache is incompatible with the '     &
+             &            //'fixed-iteration mode.', 'Evolve_lobpcg')
         if(PairingType == 2)                                                &
              &   call stp('LOBPCG evolution is not implemented for HFB.',   &
              &               'Evolve_lobpcg')
@@ -1471,6 +1496,17 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
 
         allocate(dpr(mv,3,4), ddpr(mv,6,4))
 $N3   allocate(dddpr(mv,10,4))
+
+        ! Tail-cache memory: which states the last CONVERGED solve left in
+        ! the tail tier. The first call runs honestly (no cache yet).
+        if(lobpcg_tail_cache) then
+           if(.not. allocated(tail_cache_mask)) then
+              allocate(tail_cache_mask(nwt), tail_cache_age(nwt))
+              tail_cache_mask = .false.
+              tail_cache_age  = 0
+           endif
+           cache_ok = tail_cache_ready
+        endif
 
         si           = 0
         gradientnorm = 0.0_dp
@@ -1520,6 +1556,63 @@ $N3   allocate(dddpr(mv,10,4))
            ! the spectrum driver.
            allocate(tolerances(n), strict(n))
            strict = spenergies(spwf_map(i1:si)) < FermiEnergy(it)
+           if(lobpcg_tail_cache) then
+              ! Single solve with on-the-fly classification: the tier of
+              ! every honestly-solved state is re-derived inside the solve
+              ! from the thetas each iteration computes anyway; converged
+              ! tail states farther than lobpcg_cache_margin above the
+              ! Fermi energy skip the pre-pass h application entirely.
+              tolerances = merge(lobpcg_residual_criterion,                   &
+              &                  lobpcg_tail_criterion, strict)
+              allocate(use_cache(n), cached_theta(n), cached_residual(n))
+              use_cache = .false.
+              if(cache_ok) then
+                 do wg=i1,si
+                    k = spwf_map(wg) ; j = wg - i1 + 1
+                    ! Age expiry: a state sitting out is honestly re-solved
+                    ! at least every 3rd SCF iteration, bounding how far
+                    ! its cached theta may have rotted while the
+                    ! potentials move.
+                    use_cache(j) = tail_cache_mask(k) .and.                   &
+                    &   (tail_cache_age(k) <= 2) .and.                         &
+                    &   (spenergies(k) > FermiEnergy(it) + lobpcg_cache_margin)
+                    cached_theta(j) = spenergies(k)
+                    cached_residual(j) = sqrt(max(dispersions(k), 0.0_dp))
+                 enddo
+              endif
+              if(lobpcg_precondition) then
+                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
+                      &            tolerances(1), thetas, resids,            &
+                      &            apply_m = lobpcg_apply_m,                 &
+                      &            tolerances = tolerances,                  &
+                      &            lock_fraction = lobpcg_lock_fraction,     &
+                      &            converged = block_converged,              &
+                      &            fermi_energy = FermiEnergy(it),           &
+                      &            promote_margin = 0.0_dp,     &
+                      &            use_cache = use_cache,                    &
+                      &            cached_theta = cached_theta,              &
+                      &            cached_residual = cached_residual)
+              else
+                 call lobpcg_solve(lobpcg_apply_h, mv, n, dv, x,             &
+                      &            tolerances(1), thetas, resids,            &
+                      &            tolerances = tolerances,                  &
+                      &            lock_fraction = lobpcg_lock_fraction,     &
+                      &            converged = block_converged,              &
+                      &            fermi_energy = FermiEnergy(it),           &
+                      &            promote_margin = 0.0_dp,     &
+                      &            use_cache = use_cache,                    &
+                      &            cached_theta = cached_theta,              &
+                      &            cached_residual = cached_residual)
+              endif
+              do wg=i1,si
+                 k = spwf_map(wg) ; j = wg - i1 + 1
+                 tail_cache_mask(k) = thetas(j) >= FermiEnergy(it)
+                 tail_cache_age(k)  = merge(tail_cache_age(k) + 1, 0,         &
+                      &                     use_cache(j))
+              enddo
+              if(.not. block_converged) cache_ok = .false.
+              deallocate(use_cache, cached_theta, cached_residual)
+           else
            do nround=1,2
               tolerances = merge(lobpcg_residual_criterion,                   &
               &                  lobpcg_tail_criterion, strict)
@@ -1563,6 +1656,7 @@ $N3   allocate(dddpr(mv,10,4))
               endif
               strict = thetas < FermiEnergy(it)
            enddo
+           endif
 
            hfpsi(:,:,i1:si) = x
            do wg=i1,si
@@ -1583,6 +1677,7 @@ $N3   allocate(dddpr(mv,10,4))
 
         gradientnorm = sqrt(gradientnorm)/(neutrons + protons)
         d2h          = d2h/(neutrons + protons)
+        if(lobpcg_tail_cache) tail_cache_ready = cache_ok
 
         call stop_timer(T_evolution)
 
