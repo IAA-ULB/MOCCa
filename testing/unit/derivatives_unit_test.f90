@@ -459,8 +459,9 @@ contains
     integer          :: tstart, tstop, trate, tmax
     real(KIND=dp)    :: xi,yj,zk, r2, phimax, maxdiff, prec, timing
     real(KIND=dp)    :: t_init, t_cg, t_dir, tightdiff, analytic
+    real(KIND=dp)    :: folderr
     real(KIND=dp), allocatable :: phi(:,:,:), source(:,:,:), sol_cg(:,:,:)
-    real(KIND=dp), allocatable :: sol_dir(:,:,:), fold(:,:,:)
+    real(KIND=dp), allocatable :: sol_dir(:,:,:), fold(:,:,:), bfold(:,:,:)
 
     ! coulorder = 2 is the production default.
     order = 2
@@ -481,7 +482,7 @@ contains
     ! source is its finite-difference laplacian on the full box, so the
     ! interior problem has phi as its exact discrete solution.
     allocate(phi(bx,by,bz), source(bx,by,bz), sol_cg(bx,by,bz))
-    allocate(sol_dir(bx,by,bz), fold(bx,by,bz))
+    allocate(sol_dir(bx,by,bz), fold(bx,by,bz), bfold(nx,ny,nz))
     do k=1,bz
       do j=1,by
         do i=1,bx
@@ -514,21 +515,39 @@ contains
       t_cg = max(t_cg, timing)
     enddo
 
-    ! Direct solve: the pseudo-inverse path of solve_coulomb_direct.
+    ! Cross-check the precomputed boundary fold against a full laplacian
+    ! application on the planes-only field, once.
+#if(USE_Periodic==0)
+    sol_dir = phi
+    sol_dir(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz) = 0.0_dp
+    fold = coulomb_laplacian(sol_dir, +1, +1, +1)
+    bfold = coulomb_boundary_fold(sol_dir)
+    folderr = 0.0_dp
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          folderr = max(folderr,                                        &
+&             abs(fold(ox+i,oy+j,oz+k) - bfold(i,j,k)))
+        enddo
+      enddo
+    enddo
+    call check(folderr < 1.0e-12_dp*max(phimax, 1.0_dp),                &
+&       'boundary fold matches the full laplacian application')
+#endif
+
+    ! Direct solve: the pseudo-inverse path of solve_coulomb_direct, with
+    ! the precomputed boundary fold.
     t_dir = 0.0_dp
     do rep = 1,3
       sol_dir = 0.0_dp
 #if(USE_Periodic==0)
-      ! Dirichlet data on the boundary planes, as coulomb_bound provides.
       sol_dir = phi
-      sol_dir(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz) = 0.0_dp
 #endif
       call system_clock(tstart, trate, tmax)
-      fold = coulomb_laplacian(sol_dir, +1, +1, +1)
       sol_dir(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz) =                        &
-&       coulomb_inv_laplacian(                                              &
-&         source(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                       &
-&         - fold(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz), +1, +1, +1)
+&       coulomb_inv_laplacian(                                            &
+&         source(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                      &
+&         - coulomb_boundary_fold(sol_dir), +1, +1, +1)
       call system_clock(tstop)
       timing = real(tstop-tstart, KIND=dp)/real(trate, KIND=dp)
       t_dir = max(t_dir, timing)
@@ -601,7 +620,7 @@ contains
 &      '  max |direct - tight CG| : ', tightdiff
     write(*,'(a)') ' - - - - - - - - - - - - - - - - - - - - - '
 
-    deallocate(phi, source, sol_cg, sol_dir, fold)
+    deallocate(phi, source, sol_cg, sol_dir, fold, bfold)
     call clean_fd_laplacian
 
   end subroutine test_coulomb_solver_benchmark

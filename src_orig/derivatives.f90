@@ -321,6 +321,19 @@ module derivatives
       real(KIND=dp), target      :: df(nx,ny,nz)
     end function coulomb_inv_laplacian
 
+    !---------------------------------------------------------------------------
+    ! The interior right-hand-side correction exerted by the Dirichlet
+    ! boundary planes of phi: the stencil terms of the finite-difference
+    ! laplacian that read plane values. Only the boundary planes of phi are
+    ! read; the fold on the physical mesh is returned. This is the
+    ! boundary-data fold the Coulomb solver applies in front of
+    ! coulomb_inv_laplacian.
+    !---------------------------------------------------------------------------
+    module function coulomb_boundary_fold(phi) result(b)
+      real(KIND=dp), intent(in)  :: phi(:,:,:)
+      real(KIND=dp)              :: b(nx,ny,nz)
+    end function coulomb_boundary_fold
+
     ! Release the stencil of the finite-difference Laplacian.
     module subroutine clean_fd_laplacian()
     end subroutine clean_fd_laplacian

@@ -96,6 +96,22 @@ submodule(derivatives) derivatives_fd
  ! two mesh buffers of the transforms in coulomb_inv_laplacian.
  real(KIND=dp), allocatable :: fd_basis(:,:,:), fd_result(:,:,:)
  real(KIND=dp), allocatable, target :: fd_work1(:,:,:), fd_work2(:,:,:)
+ !------------------------------------------------------------------------------
+ ! Boundary-fold operators of coulomb_boundary_fold: per axis, the interior
+ ! rows whose stencil reaches a Dirichlet plane (irow*, local indices), the
+ ! plane positions on the enlarged box (ipla*, box indices) and the stencil
+ ! weights between them (fold*). Only rows within BC of a plane see one;
+ ! the reflection terms of symmetry-reduced axes read interior points and
+ ! belong to the axis operator itself, so the fold is sign-independent.
+ ! Built with the same basis-vector extraction as the axis operators; the
+ ! offsets used by coulomb_boundary_fold are the coul_offset_* the caller
+ ! sets (the same rule values as at build time).
+ !------------------------------------------------------------------------------
+ integer                      :: nrowX, nrowY, nrowZ
+ integer                      :: nplaX, nplaY, nplaZ
+ integer, allocatable         :: irowX(:), irowY(:), irowZ(:)
+ integer, allocatable         :: iplaX(:), iplaY(:), iplaZ(:)
+ real(KIND=dp), allocatable   :: foldX(:,:), foldY(:,:), foldZ(:,:)
  ! Eigenvalue sums below this threshold are treated as the zero mode and
  ! dropped by coulomb_inv_laplacian. Scale: 1e-12 of the largest per-axis
  ! eigenvalue magnitude. The Dirichlet operators are negative definite with
@@ -160,9 +176,13 @@ contains
     if(allocated(wicoulX))   deallocate(wicoulX, wicoulY, wicoulZ)
     if(allocated(fd_basis))  deallocate(fd_basis, fd_result)
     if(allocated(fd_work1))  deallocate(fd_work1, fd_work2)
+    if(allocated(irowX))     deallocate(irowX, irowY, irowZ)
+    if(allocated(iplaX))     deallocate(iplaX, iplaY, iplaZ)
+    if(allocated(foldX))     deallocate(foldX, foldY, foldZ)
     BC       = 0
     fd_order = 0
     fd_wtol  = 0.0_dp
+    nrowX = 0 ; nrowY = 0 ; nrowZ = 0
 
  end subroutine clean_fd_laplacian
 
@@ -482,10 +502,87 @@ contains
  &                              maxval(abs(wicoulY)),                       &
  &                              maxval(abs(wicoulZ)))
 
+    ! Boundary-fold operators of coulomb_boundary_fold.
+    call build_fd_fold(nx, ox, 1, irowX, iplaX, foldX, nrowX, nplaX)
+    call build_fd_fold(ny, oy, 2, irowY, iplaY, foldY, nrowY, nplaY)
+    call build_fd_fold(nz, oz, 3, irowZ, iplaZ, foldZ, nrowZ, nplaZ)
+
     deallocate(fd_basis, fd_result)
     coul_offset_x = hold_x ; coul_offset_y = hold_y ; coul_offset_z = hold_z
 
   end subroutine build_coulomb_eigens
+
+  subroutine build_fd_fold(n, off, axis, irow, ipla, W, nrow, npla)
+    !---------------------------------------------------------------------------
+    ! Build the boundary-fold operator of one axis by applying
+    ! coulomb_laplacian to the plane basis vectors: the field is uniform
+    ! along the other two axes (their Dirichlet planes included, so their
+    ! stencils cancel to zero) and carries a single plane line of this
+    ! axis. The interior rows that see a plane all lie within BC of one.
+    !
+    ! Called with the build-time offsets of build_coulomb_eigens active.
+    ! Periodic builds have BC = 0: the operators come out empty.
+    !---------------------------------------------------------------------------
+    integer, intent(in)                     :: n, off, axis
+    integer, allocatable, intent(out)       :: irow(:), ipla(:)
+    real(KIND=dp), allocatable, intent(out) :: W(:,:)
+    integer, intent(out)                    :: nrow, npla
+
+    integer :: m, q, r, h
+
+    h = BC
+    nrow = h ; npla = h
+    if(off > 0) then
+      nrow = 2*h ; npla = 2*h
+    endif
+    allocate(irow(nrow), ipla(npla), W(nrow,npla))
+
+    ! Interior rows (local indices) whose stencil reaches a plane.
+    r = 0
+    if(off > 0) then
+      do m = 1, h
+        r = r + 1 ; irow(r) = m
+      enddo
+    endif
+    do m = n-h+1, n
+      r = r + 1 ; irow(r) = m
+    enddo
+
+    ! Plane positions (box indices).
+    r = 0
+    if(off > 0) then
+      do q = 1, off
+        r = r + 1 ; ipla(r) = q
+      enddo
+    endif
+    do q = 1, h
+      r = r + 1 ; ipla(r) = n + off + q
+    enddo
+
+    do q = 1, npla
+      fd_basis = 0.0_dp
+      select case(axis)
+      case(1)
+        fd_basis(ipla(q),:,:)   = 1.0_dp
+      case(2)
+        fd_basis(:,ipla(q),:)   = 1.0_dp
+      case(3)
+        fd_basis(:,:,ipla(q))   = 1.0_dp
+      end select
+      fd_result = coulomb_laplacian(fd_basis, 1, 1, 1)
+      do r = 1, nrow
+        select case(axis)
+        case(1)
+          W(r,q) = fd_result(irow(r)+off, coul_offset_y+1, coul_offset_z+1)
+        case(2)
+          W(r,q) = fd_result(coul_offset_x+1, irow(r)+off, coul_offset_z+1)
+        case(3)
+          W(r,q) = fd_result(coul_offset_x+1, coul_offset_y+1, irow(r)+off)
+        end select
+      enddo
+    enddo
+
+  end subroutine build_fd_fold
 
   subroutine diag_fd_axis(A, n, axis, asym)
     !---------------------------------------------------------------------------
@@ -589,5 +686,56 @@ contains
     call dgemm('N','T',nx*ny,nz,nz, 1.0d0, gxp,nx*ny, icoulZ(1,1,mz),nz, 0.0d0,gz,nx*ny)
 
   end function coulomb_inv_laplacian
+
+  module function coulomb_boundary_fold(phi) result(b)
+    !---------------------------------------------------------------------------
+    ! The interior right-hand-side correction exerted by the Dirichlet
+    ! boundary planes of the enlarged Coulomb box: the stencil terms of the
+    ! finite-difference laplacian that read plane values. This is the
+    ! boundary-data fold the Coulomb solver needs in front of
+    ! coulomb_inv_laplacian; applied through the precomputed per-axis
+    ! operators of build_fd_fold it touches only the interior rows within
+    ! BC of a plane, at a fraction of the cost of a full laplacian.
+    !
+    ! phi: a field on the enlarged box - only its boundary-plane values are
+    ! read, the interior is ignored. b: the fold on the physical mesh
+    ! (nx,ny,nz). Zero in periodic builds (no planes).
+    !
+    ! Uses the coul_offset_* the caller set; the same rule values as at
+    ! build time.
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(in)  :: phi(:,:,:)
+    real(KIND=dp)              :: b(nx,ny,nz)
+
+    integer                    :: q, r
+
+    b = 0.0_dp
+
+    do q = 1, nplaX
+      do r = 1, nrowX
+        b(irowX(r),:,:) = b(irowX(r),:,:)                                 &
+&         + foldX(r,q)*phi(iplaX(q), coul_offset_y+1:coul_offset_y+ny,     &
+&                                    coul_offset_z+1:coul_offset_z+nz)
+      enddo
+    enddo
+
+    do q = 1, nplaY
+      do r = 1, nrowY
+        b(:,irowY(r),:) = b(:,irowY(r),:)                                 &
+&         + foldY(r,q)*phi(coul_offset_x+1:coul_offset_x+nx, iplaY(q),     &
+&                                    coul_offset_z+1:coul_offset_z+nz)
+      enddo
+    enddo
+
+    do q = 1, nplaZ
+      do r = 1, nrowZ
+        b(:,:,irowZ(r)) = b(:,:,irowZ(r))                                 &
+&         + foldZ(r,q)*phi(coul_offset_x+1:coul_offset_x+nx,               &
+&                          coul_offset_y+1:coul_offset_y+ny, iplaZ(q))
+      enddo
+    enddo
+
+  end function coulomb_boundary_fold
 
 end submodule derivatives_fd

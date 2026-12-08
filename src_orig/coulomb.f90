@@ -48,7 +48,8 @@ module Coulombmod
  use geninfo,          only: nx, ny, nz, dx, dp, stp
  use derivatives,      only: BC, coul_offset_x, coul_offset_y, coul_offset_z, &
  &                           initialize_fd_laplacian, coulomb_laplacian, &
- &                           coulomb_inv_laplacian, clean_fd_laplacian
+ &                           coulomb_inv_laplacian, coulomb_boundary_fold, &
+ &                           clean_fd_laplacian
  use densities,        only: densityvector, potentialvector
  use parameterization, only: dp, e2, pi, dv, coulorder, coultreatment
  use timing,           only: start_timer, stop_timer, T_coulomb
@@ -719,10 +720,10 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     !
     ! The boundary treatment: the Dirichlet values coulomb_bound wrote on the
     ! boundary planes of Solution enter the interior equations only through
-    ! the stencil terms that reach those planes. The field that carries the
-    ! plane values and vanishes on the interior reproduces exactly those
-    ! terms under coulomb_laplacian; folding its image into the source turns
-    ! the problem into the homogeneous one the pseudo-inverse solves.
+    ! the stencil terms that reach those planes. coulomb_boundary_fold is
+    ! exactly those terms, precomputed per axis at initialization, so the
+    ! inhomogeneous problem turns into the homogeneous one the pseudo-
+    ! inverse solves at the cost of a few slab operations.
     !
     ! Periodic builds carry no boundary planes, and the operator has the
     ! constant zero mode: coulomb_inv_laplacian drops it and returns the
@@ -733,24 +734,18 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     integer, intent(in)                  :: sx, sy, sz
 
     integer                              :: ox, oy, oz
-    real(KIND=dp), allocatable           :: planes(:,:,:), fold(:,:,:), source(:,:,:)
+    real(KIND=dp), allocatable           :: source(:,:,:)
 
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
 
-    allocate(planes, mold=Solution)
-    planes = Solution
-    planes(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz) = 0.0_dp
-
-    fold = coulomb_laplacian(planes, sx, sy, sz)
-
     allocate(source(nx,ny,nz))
     source = SourceTerm(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                  &
-&            - fold(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)
+&            - coulomb_boundary_fold(Solution)
 
     Solution(ox+1:ox+nx, oy+1:oy+ny, oz+1:oz+nz)                             &
 &      = coulomb_inv_laplacian(source, sx, sy, sz)
 
-    deallocate(planes, fold, source)
+    deallocate(source)
 
  end subroutine solve_coulomb_direct
 
