@@ -121,8 +121,7 @@ module angular_momentum
   public :: AX_X, AX_Y, AX_Z
   public :: TAU_ANGFAM
   public :: Jm_params
-  public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete,    &
-  &         Jmu_spme
+  public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete
 
 contains
 
@@ -150,15 +149,14 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jmu_spme_matrix(mu, me)
     !---------------------------------------------------------------------------
-    ! Block-matrix twin of Jmu_spme - the consumer's one request per
-    !  component, scenario-blind (D-8 of 2026-11-20): the honest word-1
-    !  generators while T is broken (goodqn bit 4 clear) and J_z in
-    !  every build; while T is conserved (bit 4 set) the honest x/y
-    !  objects are structurally zero over the stored half, so the same
-    !  request serves the TR-folded composite < i | J_mu T | j > instead,
-    !  the block packaging of the dense Jmu_spme fold content. The
-    !  scenario stays with the object's bits, never a Hephaestos marker
-    !  at the call site.
+    ! The consumer's one request per component, scenario-blind
+    !  (D-8 of 2026-11-20): the honest word-1 generators while T is
+    !  broken (goodqn bit 4 clear) and J_z in every build; while T is
+    !  conserved (bit 4 set) the honest x/y objects are structurally
+    !  zero over the stored half, so the same request serves the
+    !  TR-folded composite < i | J_mu T | j > instead. The scenario
+    !  stays with the object's bits, never a Hephaestos marker at the
+    !  call site.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu : component selector, AX_X / AX_Y / AX_Z
@@ -174,32 +172,6 @@ contains
       call Jm_composite_build(mu, me)
     endif
   end subroutine Jmu_spme_matrix
-  !----------------------------------------------------------------------------
-  function Jmu_spme(mu) result(me)
-    !---------------------------------------------------------------------------
-    ! Dense stored half of "the signature-flip content the basis affords":
-    !  the dense expansion of the scenario-blind block packaging
-    !  Jmu_spme_matrix (design 14.3 amendments, D-7/D-8 of 2026-11-20).
-    !  J_z is the honest generator in every build; J_x/J_y are the honest
-    !  word-1 generators while T is broken, the TR-folded composite
-    !  < i | J_mu T | j > while T is conserved - the stored-row /
-    !  image-column blocks (s, IEOR(s,1)) of the complete doubled-basis
-    !  matrix, packaged by the stored-k <-> image-k correspondence onto
-    !  the diagonal slots of their stored sectors.
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   mu : component selector, AX_X / AX_Y / AX_Z
-    ! Output:
-    !   me : the dense stored half, real(nwt, nwt)
-    !---------------------------------------------------------------------------
-    integer, intent(in)            :: mu
-    real(KIND=dp), allocatable      :: me(:, :)
-
-    type(block_matrix)             :: M
-
-    call Jmu_spme_matrix(mu, M)
-    me = M%dense()
-  end function Jmu_spme
   !----------------------------------------------------------------------------
   !----------------------------------------------------------------------------
   subroutine Jm_build(mu, me)
@@ -251,8 +223,8 @@ contains
     !  herm, symmetric storage as the mirror oracle measures), sty
     !  carried over from the honest operator, the family tau. Fill: the
     !  accessor's stored-row / image-column block (s, IEOR(s,1)) per
-    !  populated sector s - the packaging the dense Jmu_spme fold
-    !  content carries, measured identical to the t-kernel twins.
+    !  populated sector s - the fold packaging, measured identical
+    !  to the t-kernel twins.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu     : component selector, AX_X / AX_Y (the composite of J_z is

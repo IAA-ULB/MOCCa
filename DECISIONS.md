@@ -26,7 +26,7 @@ Constraint whichever way: the kernel-transpose oracle (and for derivatives
 the mirror-kind oracle) stays the arbiter of every kind sign - never re-derive,
 re-measure.
 
-Resolution (2026-12-07, commit 69061b3d): neither of the two originally
+Resolution (2026-12-07, commit 08780ae2): neither of the two originally
 framed options - the type grows a `lin` classification component
 (LINEAR / ANTILINEAR, optional init input, default LINEAR). The kind rule
 branches on the species: kind = herm*sty for LINEAR objects, kind = herm

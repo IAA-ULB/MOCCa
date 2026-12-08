@@ -162,7 +162,7 @@ eigenstate and a sigma_z = Rz.T invariant - MOCCa stores Rz eigenstates,
 so no second, z-simplex-based reality constraint exists and STy is the one
 antiunitary characteristic the type carries.
 
-AMENDED 2026-12-07 (D-1 resolution, commit 69061b3d): the (herm, sty)
+AMENDED 2026-12-07 (D-1 resolution, commit 08780ae2): the (herm, sty)
 machinery above is the LINEAR-operator classification. The type gained the
 `lin` component (LINEAR / ANTILINEAR), and the kind rule branches on it:
 kind = herm*sty for LINEAR objects, kind = herm for ANTILINEAR ones, whose
@@ -417,7 +417,7 @@ deductions consumers used to re-argue per family (trace over the
 doubled basis, mirror factors, structural zeros) become centrally
 implemented contracts (section 15.8), asserted once by the unit arms.
 
-AMENDED 2026-12-07 (D-1 resolution, commit 69061b3d): the CAVEAT above is
+AMENDED 2026-12-07 (D-1 resolution, commit 08780ae2): the CAVEAT above is
 resolved representationally - the sty-odd composite's ANTIHERMITIAN
 kind-completing label is retired. The composites init with the lin =
 ANTILINEAR species and herm = HERMITIAN, the antilinear adjoint class;
@@ -520,7 +520,7 @@ disambiguates and states the operator identity. The design text keeps
 name changed. The type-listing snippet above retains the historical name
 as the record of the landing.
 
-AMENDED 2026-12-07 (D-1 resolution by implementation, commit 69061b3d):
+AMENDED 2026-12-07 (D-1 resolution by implementation, commit 08780ae2):
 the type gains the `lin` component (LINEAR / ANTILINEAR = +1 / -1, the
 2a constant pattern), an OPTIONAL init input defaulting to LINEAR so
 every honest call site is unchanged. For ANTILINEAR objects `herm` is
@@ -852,7 +852,7 @@ ever made a block_matrix over a qp bookkeeping), the canonical-basis
 operator chains of the momentsofinertia / Ksum families, and the
 whole-matrix `transform_mat` call sites once their callers migrate.
 
-AMENDED 2026-12-07 (first consumer migration, commits 69061b3d, 9ecd23b6): the
+AMENDED 2026-12-07 (first consumer migration, commits 08780ae2, 50a6181e): the
 `sym_rotation` type gains the PAIR constructor `init_pair(HFBlocks, s, C,
 [tol])`: the identity rotation with the Kramers pair (s, IEOR(s,1))
 extracted from the full n x n array C, the pair's coupling sub-block
@@ -1313,7 +1313,7 @@ covered; the word-1 honest objects are structural zeros there too.
   grows an honest folded-composite constructor that does not reuse
   `herm` for a non-adjoint sign, is Wouter's decision; either way the
   oracle remains the arbiter of every kind sign, never re-derivation.
-  RESOLVED 2026-12-07 (commit 69061b3d, section 3 amendment): the
+  RESOLVED 2026-12-07 (commit 08780ae2, section 3 amendment): the
   ANTIHERMITIAN* row above is retired - the twins init lin = ANTILINEAR,
   herm = HERMITIAN (the antilinear adjoint class, the fermionic-T
   theorem), kind = herm = +1 as measured. The table keeps the
@@ -1660,7 +1660,7 @@ the bug), invisible to every consumer because CompOMCorrection
 contracts squares. The folded y row was confirmed as drafted. Both
 folded objects now carry the same per-component (herm, sty) shape as
 the landed angular-momentum family's K_x / K_y.
-AMENDED 2026-12-07 (commit 69061b3d): with the lin field (D-1
+AMENDED 2026-12-07 (commit 08780ae2): with the lin field (D-1
 resolution, section 3) the folded rows' herm is the antilinear adjoint
 class - HERMITIAN for both twins, lin = ANTILINEAR, kind = herm = +1
 symmetric as measured; the ANTIHERMITIAN kind-completing label of the

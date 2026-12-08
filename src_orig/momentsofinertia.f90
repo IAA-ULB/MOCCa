@@ -825,12 +825,8 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
 
     ! ------------------- END of all things parallel ---------------------------
 
-    si = 0
     do B = 1,8,2
-      N = HFBlocks_global(B)   ; if(N.eq.0) cycle   !<--- this is a loop over
-      N2= HFBlocks_global(B+1)                      !     global indices
-      T = N + N2
-      it = 1 ; if(B.gt.4) it=2
+      if(HFBlocks_global(B) .eq. 0) cycle
       !-------------------------------------------------------------------------
       ! The canonical-basis transform of the first legs, through
       !  sym_rotation (design 6a): per signature pair the per-sector
@@ -845,7 +841,6 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
       call Jm_x%rotate(Rpair)
       call Jm_y%rotate(Rpair)
       call Jm_z%rotate(Rpair)
-      si = si + N + N2
     enddo
     ! The rotated operators' partner-reconstructed expansions: the
     !  canonical-basis matrix elements the J2 contraction consumes.
