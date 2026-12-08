@@ -83,6 +83,8 @@ Locale warning: on machines with a non-C `LC_NUMERIC` (e.g. `nl_BE.UTF-8`), mawk
 
 Fortran is case-insensitive and `grep` is not: reference inventories must use `grep -i` (a case-sensitive grep undercounts - a 2026-12-08 dead-import verdict based on it was wrong: `CompNablaMelements` calls the lowercase `transfer_psi` in its body).
 
+"Dead import" verdicts must account for submodules: `functional_energy` etc. are `submodule (functional)` bodies, so the PARENT's module-level `use` statements reach them by host association - a grep that finds no call in the sibling file does not make the parent's import dead (removing `use linear_momentum` from `functional.f90` on 2026-12-08 broke `functional_energy` exactly this way).
+
 ## Agent tooling gotchas (session-proven)
 
 - Editing tracked docs with string-replacement tools: old_strings containing the section sign or Fortran backslash sequences (`\nabla`) fail to match on a byte-encoding mismatch, not a bad anchor. Anchor the edit on a nearby line without those characters, or use `sed -i`; keep the same characters out of the sed pattern too by matching surrounding words.
