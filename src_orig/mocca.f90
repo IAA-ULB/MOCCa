@@ -912,19 +912,25 @@ contains
       use wavefunctions, only: update_spwf_properties, nwt
       use wavefunctions, only: CAN_J, CAN_JTR, CAN_JTI, CAN_JJ, CAN_J2
       use wavefunctions, only: CAN_spin, CAN_STR, can_STI
-      use wavefunctions, only: spwf_r2_can, P_can
+      use wavefunctions, only: spwf_r2_can, P_can, HFBlocks_global
       use angular_momentum, only: J_spwf_properties
+      use block_matrix_module, only: sym_rotation
 
-      ! The canonical basis coincides with the HF basis in the HF/BCS
-      !  cases that reach this wrapper (the canonical transformation is
-      !  trivial there), so the J-family slots take the stored-basis
-      !  diagonal from the same block service (design 14.5).
+      type(sym_rotation) :: R_canprops
+
+      ! The J-family slots in the CANONICAL frame: this wrapper runs for
+      !  HFB runs only, where the canonical basis differs from the HF
+      !  basis - the full objects rotated by cantransfo (the identity
+      !  rotation in the efficientHFB in-place convention), design 14.5.
       call update_spwf_properties('CAN', CANTRANSFO, .false.,                &
                                 &  CAN_J, CAN_JTR, CAN_JTI, CAN_J2, CAN_JJ, & ! J-like stuff
                                 &  CAN_spin, CAN_STR, CAN_STI,              & ! spin-stuff
                                 &  spwf_r2_can,                             & ! radii
                                 &  P_can)                                     ! symmetry-stuff
-      if (nwt .gt. 0) call J_spwf_properties(CAN_J, CAN_JTR, CAN_JTI)
+      if (nwt .gt. 0) then
+         call R_canprops%init_from_dense(HFBlocks_global, CANTRANSFO)
+         call J_spwf_properties(CAN_J, CAN_JTR, CAN_JTI, R_canprops)
+      end if
    end subroutine update_spwf_properties_CAN
 
    subroutine full_printout(iter, converged, print_all_spwf_properties)

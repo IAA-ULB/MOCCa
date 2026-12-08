@@ -1642,15 +1642,25 @@ directly on the stored pairs (the composite is then an ordinary
 sector-diagonal object over the fully stored basis). Honest J_z always
 by the honest kernel diagonal.
 
-Frame (user-confirmed): the CAN basis coincides with the HF basis in
-the HF/BCS cases that call update_spwf_properties_CAN - the canonical
-transformation is trivial there - so one stored-basis producer serves
-both calls; the CAN slots are copies. The perform_transfo = .true.
-branch of the HF call (diagsphamil = .false., the default) integrates
-in the HFtransfo frame; its block route is the FULL fill plus
-`rotate` by the sym_rotation built from HFtransfo (A' = U^T A U, the
-step-22 machinery), then the diagonal - the same flop order as the
-legacy in-place rotate-integrate-unrotate dance, no cost regression.
+Frame: update_spwf_properties_CAN runs for HFB runs only (the
+PairingType == 2 gate) - and there the canonical basis genuinely
+differs from the HF basis, so the CAN J-family slots take the FULL
+fill plus `rotate` by cantransfo (the identity rotation in the
+efficientHFB in-place convention, where hfpsi itself is transformed
+and cantransfo reset). The HF/BCS cases where the canonical
+transformation is trivial never reach that wrapper. The
+perform_transfo = .true. branch of the HF call (diagsphamil =
+.false., e.g. the pairingscheme = 1 cranked runs) integrates in the
+HFtransfo frame; its block route is the FULL fill plus `rotate` by
+the sym_rotation built from HFtransfo (A' = U^T A U, the step-22
+machinery), then the diagonal - the same flop order as the legacy
+in-place rotate-integrate-unrotate dance, no cost regression.
+AMENDED 2026-12-08 (the cranking A/B): the first landing filled the
+CAN slots stored-frame, wrong for every HFB run - the canonical
+tables and, through the Jz constraint readjustment, the cranked
+trajectory itself drifted percent-level. The cantransfo rotation
+is mandatory in that wrapper; measured back to agreement on the
+cranking J/gradient scenarios.
 
 Out of the rebuild by physics (D-9): J^2/JJ stay on the mesh quad
 kernels - a block J.J product presumes the truncated basis resolves

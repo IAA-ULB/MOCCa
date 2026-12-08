@@ -143,12 +143,15 @@ Two corrections the survey forced onto the original framing:
   presumes the truncated basis resolves J|i> (the Q^2 argument), and
   spin has no design section yet. Registered as follow-ups, not losses.
 
-Frame facts (user-confirmed 2026-12-08): the CAN basis coincides with
-the HF basis in the HF/BCS cases that call update_spwf_properties_CAN
-(the canonical transformation is trivial there), so ONE stored-basis
-diagonal producer serves both; only the perform_transfo=.true. branch
-(diagsphamil=.false.) needs the full fill + rotate route, the step-22
-machinery, since the legacy routine integrates in the HFtransfo frame.
+Frame facts (user-confirmed 2026-12-08, corrected same day by the
+cranking A/B): the CAN basis coincides with the HF basis in the HF/BCS
+cases - but update_spwf_properties_CAN is gated on PairingType == 2
+(HFB), where cantransfo is NOT trivial: the CAN slots must take the
+full fill + rotate-by-cantransfo route (the first landing filled them
+stored-frame and drifted every HFB run's canonical tables and cranked
+trajectory; fixed after the cranking.sh A/B caught it). Only the
+perform_transfo=.true. branch (diagsphamil=.false.) of the HF call
+needs the HFtransfo rotation.
 
 ### D-2 Qlm_spme deletion gate — OPEN (design §13.2)
 
