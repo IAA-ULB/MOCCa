@@ -89,6 +89,7 @@ module angular_momentum
   use wavefunctions,     only: angmom_z_real, angmom_z_imag
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: TimeReverse
+  use wavefunctions,     only: sector_stored, sector_count, sector_image_index
   use block_matrix_module, only: block_matrix, block_filler
   use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
@@ -481,15 +482,15 @@ contains
 
     ! Sizes: an image sector counts its stored partner's states; a sector
     !  that is neither stored nor an image is structurally empty.
-    nrow = Jm_sector_count(srow)
-    ncol = Jm_sector_count(scol)
+    nrow = sector_count(srow)
+    ncol = sector_count(scol)
     if (nrow .eq. 0 .or. ncol .eq. 0) then
       if (allocated(A)) deallocate (A)
       return
     endif
 
-    row_img = (.not. Jm_sector_stored(srow))
-    col_img = (.not. Jm_sector_stored(scol))
+    row_img = (.not. sector_stored(srow))
+    col_img = (.not. sector_stored(scol))
 
     word = 1
     if (mu .eq. AX_Z) word = 0
@@ -537,7 +538,7 @@ contains
     !    the T-image materialised on the image side.
     allocate (A(nrow, ncol))
     do c = 1, ncol
-      gj = Jm_image_index(scol, c)
+      gj = sector_image_index(scol, c)
       psi_j = HFPsi(:, :, gj)
       call Jm_derive(psi_j, gj, derpsi_j)
       if (col_img) then
@@ -547,60 +548,13 @@ contains
         enddo
       endif
       do r = 1, nrow
-        gi = Jm_image_index(srow, r)
+        gi = sector_image_index(srow, r)
         psi_i = HFPsi(:, :, gi)
         if (row_img) psi_i = TimeReverse(psi_i)
         A(r, c) = Jm_element(mu, psi_i, psi_j, derpsi_j)
       enddo
     enddo
   end subroutine get_J_block
-  !----------------------------------------------------------------------------
-  function Jm_sector_stored(sector) result(stored)
-    !---------------------------------------------------------------------------
-    ! .true. when the sector carries stored spwfs (count > 0) in the
-    !  global block count bookkeeping, .false. for empty sectors - the
-    !  T-image slots in TR-conserving builds.
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector
-    logical :: stored
-
-    stored = (HFBlocks_global(sector + 1) .gt. 0)
-  end function Jm_sector_stored
-  !----------------------------------------------------------------------------
-  function Jm_sector_count(sector) result(n)
-    !---------------------------------------------------------------------------
-    ! Number of states of the sector in the doubled-basis view: the stored
-    !  count for stored sectors, the count of the T-partner sector for
-    !  image sectors, zero when the sector and its partner are both empty.
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector
-    integer :: n
-
-    if (Jm_sector_stored(sector)) then
-      n = HFBlocks_global(sector + 1)
-    else
-      n = HFBlocks_global(ieor(sector, 1) + 1)
-    endif
-  end function Jm_sector_count
-  !----------------------------------------------------------------------------
-  function Jm_image_index(sector, k) result(glob)
-    !---------------------------------------------------------------------------
-    ! The global spwf index of the k-th state of the sector in the
-    !  doubled-basis view: its own index for stored sectors; the index of
-    !  the k-th state of the T-partner sector for image sectors (the
-    !  stored-k <-> image-k correspondence).
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector, k
-    integer :: glob
-    integer :: partner
-
-    if (Jm_sector_stored(sector)) then
-      glob = sum(HFBlocks_global(1:sector)) + k
-    else
-      partner = ieor(sector, 1)
-      glob = sum(HFBlocks_global(1:partner)) + k
-    endif
-  end function Jm_image_index
   !----------------------------------------------------------------------------
   subroutine get_J_complete(mu, me)
     !---------------------------------------------------------------------------!
@@ -698,19 +652,19 @@ contains
       endif
 
       do c = 1, n
-        gj = Jm_image_index(scol, c)
+        gj = sector_image_index(scol, c)
         psi_j = HFPsi(:, :, gj)
         call Jm_derive(psi_j, gj, derpsi_j)
-        if (.not. Jm_sector_stored(scol)) then
+        if (.not. sector_stored(scol)) then
           psi_j = TimeReverse(psi_j)
           do k = 1, 3
             derpsi_j(:, k, :) = TimeReverse(derpsi_j(:, k, :))
           enddo
         endif
         do r = 1, m
-          gi = Jm_image_index(srow, r)
+          gi = sector_image_index(srow, r)
           psi_i = HFPsi(:, :, gi)
-          if (.not. Jm_sector_stored(srow)) psi_i = TimeReverse(psi_i)
+          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
           A(r, c) = Jm_element(params%mu, psi_i, psi_j, derpsi_j)
         enddo
       enddo

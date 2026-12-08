@@ -1956,6 +1956,15 @@ family is the suggested shape:
     ! kernels on demand; the $TR call-site gate supplies the images.
     function nabla_block(mu, srow, scol, basis) result(A)
 
+AMENDED 2026-12-08: the doubled-basis sector bookkeeping - the
+stored-sector test, the doubled-basis sector count and the global index
+of a doubled-basis state (the stored-k <-> image-k correspondence) -
+is SHARED machinery of wavefunctions.f90, the owner of HFBlocks_global
+and TimeReverse (sector_stored / sector_count / sector_image_index);
+the per-family duplicates of the angular-momentum and gradient
+accessors are gone. A family accessor builds on the shared helpers and
+owns only its class table, its tau and its kernels.
+
 Packaging note: for consumers contracting against stored-basis
 quantities (rho_can, kappa_can over nwt), the natural packaging of
 the cross blocks is the section 2d twin - the image columns relabelled

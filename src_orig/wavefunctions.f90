@@ -1835,6 +1835,54 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     TPsi(:,4) =   Psi(:,2)
     
   end function TimeReverse
+
+  function sector_stored(sector) result(stored)
+    !---------------------------------------------------------------------------
+    ! .true. when the sector carries stored spwfs (count > 0) in the
+    !  global block count bookkeeping, .false. for empty sectors - the
+    !  T-image slots in TR-conserving builds. The doubled-basis view of
+    !  the block counts, shared by the generator-module accessors.
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: sector
+    logical :: stored
+
+    stored = (HFBlocks_global(sector + 1) .gt. 0)
+  end function sector_stored
+
+  function sector_count(sector) result(n)
+    !---------------------------------------------------------------------------
+    ! Number of states of the sector in the doubled-basis view: the stored
+    !  count for stored sectors, the count of the T-partner sector for
+    !  image sectors, zero when the sector and its partner are both empty.
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: sector
+    integer :: n
+
+    if (sector_stored(sector)) then
+      n = HFBlocks_global(sector + 1)
+    else
+      n = HFBlocks_global(ieor(sector, 1) + 1)
+    endif
+  end function sector_count
+
+  function sector_image_index(sector, k) result(glob)
+    !---------------------------------------------------------------------------
+    ! The global spwf index of the k-th state of the sector in the
+    !  doubled-basis view: its own index for stored sectors; the index of
+    !  the k-th state of the T-partner sector for image sectors (the
+    !  stored-k <-> image-k correspondence).
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: sector, k
+    integer :: glob
+    integer :: partner
+
+    if (sector_stored(sector)) then
+      glob = sum(HFBlocks_global(1:sector)) + k
+    else
+      partner = ieor(sector, 1)
+      glob = sum(HFBlocks_global(1:partner)) + k
+    endif
+  end function sector_image_index
   
   function diag_of_mat(A) result(diag)
     !---------------------------------------------------------------------------

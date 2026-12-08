@@ -113,6 +113,7 @@ module linear_momentum
   use wavefunctions,     only: Derive_X_spwf, Derive_Y_spwf, Derive_Z_spwf
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: HFBlocks_global
+  use wavefunctions,     only: sector_stored, sector_count, sector_image_index
   use block_matrix_module, only: block_matrix, block_filler
   use block_matrix_module, only: HERMITIAN, ANTIHERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
@@ -578,15 +579,15 @@ contains
 
     ! Sizes: an image sector counts its stored partner's states; a sector
     !  that is neither stored nor an image is structurally empty.
-    nrow = Nabla_sector_count(srow)
-    ncol = Nabla_sector_count(scol)
+    nrow = sector_count(srow)
+    ncol = sector_count(scol)
     if (nrow .eq. 0 .or. ncol .eq. 0) then
       if (allocated(A)) deallocate (A)
       return
     endif
 
-    row_img = (.not. Nabla_sector_stored(srow))
-    col_img = (.not. Nabla_sector_stored(scol))
+    row_img = (.not. sector_stored(srow))
+    col_img = (.not. sector_stored(scol))
 
     ! The effective pairing word of the honest operator - init's iand
     !  rule (design 2c): parity grading bits the build has merged act
@@ -638,7 +639,7 @@ contains
     !    the T-image materialised on the image side.
     allocate (A(nrow, ncol))
     do c = 1, ncol
-      gj = Nabla_image_index(scol, c)
+      gj = sector_image_index(scol, c)
       call Nabla_basis_derive(gj, mu, basis, der)
       if (col_img) then
         ! The ket is the T-image: the legacy hidden_TR convention folds
@@ -646,7 +647,7 @@ contains
         der = TimeReverse(der)
       endif
       do r = 1, nrow
-        gi = Nabla_image_index(srow, r)
+        gi = sector_image_index(srow, r)
         call Nabla_basis_spinor(gi, basis, bra)
         if (row_img) then
           ! The bra is the T-image of the stored original.
@@ -656,53 +657,6 @@ contains
       enddo
     enddo
   end subroutine get_nabla_block
-  !----------------------------------------------------------------------------
-  function Nabla_sector_stored(sector) result(stored)
-    !---------------------------------------------------------------------------
-    ! .true. when the sector carries stored spwfs (count > 0) in the
-    !  global block count bookkeeping, .false. for empty sectors - the
-    !  T-image slots in TR-conserving builds.
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector
-    logical :: stored
-
-    stored = (HFBlocks_global(sector + 1) .gt. 0)
-  end function Nabla_sector_stored
-  !----------------------------------------------------------------------------
-  function Nabla_sector_count(sector) result(n)
-    !---------------------------------------------------------------------------
-    ! Number of states of the sector in the doubled-basis view: the stored
-    !  count for stored sectors, the count of the T-partner sector for
-    !  image sectors, zero when the sector and its partner are both empty.
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector
-    integer :: n
-
-    if (Nabla_sector_stored(sector)) then
-      n = HFBlocks_global(sector + 1)
-    else
-      n = HFBlocks_global(ieor(sector, 1) + 1)
-    endif
-  end function Nabla_sector_count
-  !----------------------------------------------------------------------------
-  function Nabla_image_index(sector, k) result(glob)
-    !---------------------------------------------------------------------------
-    ! The global spwf index of the k-th state of the sector in the
-    !  doubled-basis view: its own index for stored sectors; the index of
-    !  the k-th state of the T-partner sector for image sectors (the
-    !  stored-k <-> image-k correspondence).
-    !---------------------------------------------------------------------------
-    integer, intent(in) :: sector, k
-    integer :: glob
-    integer :: partner
-
-    if (Nabla_sector_stored(sector)) then
-      glob = sum(HFBlocks_global(1:sector)) + k
-    else
-      partner = ieor(sector, 1)
-      glob = sum(HFBlocks_global(1:partner)) + k
-    endif
-  end function Nabla_image_index
   !----------------------------------------------------------------------------
   subroutine Nabla_copy_block(M, srow, scol, A)
     !---------------------------------------------------------------------------
@@ -841,17 +795,17 @@ contains
       endif
 
       do c = 1, n
-        gj = Nabla_image_index(scol, c)
+        gj = sector_image_index(scol, c)
         call Nabla_basis_spinor(gj, params%basis, psi_j)
         call Nabla_basis_derive(gj, params%mu, params%basis, der_j)
-        if (.not. Nabla_sector_stored(scol)) then
+        if (.not. sector_stored(scol)) then
           psi_j = TimeReverse(psi_j)
           der_j = TimeReverse(der_j)
         endif
         do r = 1, m
-          gi = Nabla_image_index(srow, r)
+          gi = sector_image_index(srow, r)
           call Nabla_basis_spinor(gi, params%basis, psi_i)
-          if (.not. Nabla_sector_stored(srow)) psi_i = TimeReverse(psi_i)
+          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
           A(r, c) = Nabla_element(params%mu, psi_i, der_j)
         enddo
       enddo
