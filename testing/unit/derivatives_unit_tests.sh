@@ -63,16 +63,19 @@ fi
 mkdir -p work logs
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# Compile the driver against the generated module sources
+# Compile the driver against the generated module sources. One gfortran
+# invocation per file: no .mod file produced by an earlier file in the same
+# invocation is visible to a later one, so module sources compile one by one
+# and the driver links against the objects.
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+for src in compilation geninfo timing derivatives derivatives_fd; do
+  $CXX $OPTFLAGS $CXXFLAGS $PP -J work -c ../../build/$CONFIG/src_mf/$src.f90 \
+    -o work/$src.o \
+    || { echo "ERROR: compilation of $src failed"; exit 1; }
+done
 $CXX $OPTFLAGS $CXXFLAGS $PP -J work -o work/derivatives_unit_test \
-  derivatives_unit_test.f90 \
-  ../../build/$CONFIG/src_mf/compilation.f90 \
-  ../../build/$CONFIG/src_mf/timing.f90 \
-  ../../build/$CONFIG/src_mf/geninfo.f90 \
-  ../../build/$CONFIG/src_mf/derivatives.f90 \
-  ../../build/$CONFIG/src_mf/derivatives_fd.f90 \
-  $LA || { echo "ERROR: compilation of the derivatives unit test failed"; exit 1; }
+  derivatives_unit_test.f90 work/*.o $LA \
+  || { echo "ERROR: compilation of the derivatives unit test failed"; exit 1; }
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Run
