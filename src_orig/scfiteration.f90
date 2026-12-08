@@ -223,10 +223,12 @@ contains
 
     type(PotentialVector), allocatable :: X(:)
     integer                    :: N, info, i, j, lwork
-    integer, allocatable       :: ipiv(:)
     real(KIND=dp), allocatable :: beta(:), A(:,:), Acopy(:,:), eigval(:), rhs(:)
-    real(KIND=dp), allocatable :: work(:)
-    real(KIND=dp)              :: cond
+    real(KIND=dp), allocatable :: coef(:), work(:)
+
+    ! Relative cutoff for the regularized pseudo-inverse: Gram-matrix
+    ! eigenvalues below this fraction of the largest are treated as zero.
+    real(KIND=dp), parameter   :: eigcutoff = 1.0d-10
     
     N = min(size(iterates), Nsaved)
     
@@ -258,10 +260,12 @@ contains
     Acopy = A
 
     !---------------------------------------------------------------------------
-    ! Then, we investigate the condition number of the matrix A.
-    ! Since this matrix is not big (N ~ 10 at most) and symmetric, we don't mess
-    ! around with sophisticated methods 
-    allocate(eigval(N-1))    
+    ! Then, we solve the system in the eigenbasis of A. Eigenvalues below the
+    ! relative cutoff - including near-zero ones from an ill-conditioned Gram
+    ! matrix - are dropped: a regularized pseudo-inverse instead of a raw DSYSV
+    ! factorisation, which is what blows up when the stored iterates become
+    ! nearly linearly dependent.
+    allocate(eigval(N-1))
     lwork = 100 !3*(N-1) - 1
     allocate(Work(lwork))
     ! We simply diagonalize the matrix...
@@ -269,46 +273,37 @@ contains
 
     if(info .ne. 0) then
       print *, 'Problem with call to DSYEV in AndersonMixPotentials'
-      print *, 'INFO = ', info      
+      print *, 'INFO = ', info
       stop
     endif
     deallocate(work)
-    !... and calculate the condition number directly
-    cond = sqrt(eigval(N-1))/sqrt(eigval(1))
-    print *, 'condition number of A', cond, eigval(N-1), eigval(1)
-    print *, '2x2 submatrix', A(1,1:2)
-    print *, '2x2 submatrix', A(2,1:2)
-    !
-    ! MAYBE DO SOMETHING WITH THIS INFORMATION?
-    !
     !---------------------------------------------------------------------------
-    ! And then we solve the linear system: 
-    allocate(rhs(N-1)) ; rhs = 0.0d0  
+    ! And then we solve the linear system A beta = rhs, with
+    !   rhs_i = - < delta F_n | X(i) >,
+    ! in the eigenbasis: beta = V diag(1/lambda_kept) V^T rhs.
+    allocate(rhs(N-1)) ; rhs = 0.0d0
     do i=1,N-1
       rhs(i) = - PVectorInproduct(X(i), updates(1))
     enddo
-    
-    allocate(Ipiv(N-1))
-    allocate(work(1))
-    call dsysv ('U', N-1, 1, A, N-1, ipiv, rhs, N-1, work, -1,info)
-    lwork = int(work(1)) ; deallocate(work) ; allocate(work(lwork))
-    call dsysv ('U', N-1, 1, A, N-1, ipiv, rhs, N-1, work, lwork,info)
-    
-    if(info .ne. 0) then
-      print *, 'Problem with call to DSYSV in AndersonMixPotentials'
-      print *, 'INFO = ', info      
-      stop
-    endif
-    
-    print *, 'MIXCOEFFS', rhs
-    
+
+    allocate(coef(N-1))
+    coef = matmul(transpose(Acopy), rhs)
+    do j=1,N-1
+      if(eigval(j) .gt. eigcutoff * eigval(N-1)) then
+        coef(j) = coef(j) / eigval(j)
+      else
+        coef(j) = 0.0d0
+      endif
+    enddo
+    beta = matmul(Acopy, coef)
+    deallocate(coef)
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! rhs now contains the solution to the linear system, i.e. the mixing 
+    ! beta now contains the solution to the linear system, i.e. the mixing
     ! values beta_i.
     F = iterates(1) +  stepsize * updates(1)
     do i=1,N-1
-      F = F +               rhs(i) * (iterates(i+1) + (-1.0d0) * iterates(1)) &
-       &    +   stepsize * (rhs(i) * (updates(i+1)  + (-1.0d0) * updates(1)))
+      F = F +               beta(i) * (iterates(i+1) + (-1.0d0) * iterates(1)) &
+       &    +   stepsize * (beta(i) * (updates(i+1)  + (-1.0d0) * updates(1)))
     enddo
 
     return 

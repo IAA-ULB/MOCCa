@@ -347,6 +347,8 @@ $DECLARATION
     module subroutine save_potential_history(F_in, F_out)
     type(PotentialVector), intent(in) :: F_in, F_out
   end subroutine save_potential_history
+    module subroutine reset_potential_history()
+  end subroutine reset_potential_history
     
     ! ---- functional_fields
     module function Add_potentialvector(F1, F2) result(F)

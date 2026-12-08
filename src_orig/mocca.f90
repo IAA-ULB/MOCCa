@@ -307,6 +307,7 @@ contains
       use densities,     only: sx_rho, sy_rho, sz_rho
       use functional,    only: calcPotentials, potentials, potentials_out,      &
            &                   precondition_potentials, save_potential_history, &
+           &                   reset_potential_history, &
            &                   CalcEnergy, PairStabFactor, update_E_history
       use evolution,     only: Evolve_subspace, Calc_Sphamil, subspace_rotation,&
            &                   apply_subspace_rotation, d2H, feasibleproject
@@ -348,6 +349,7 @@ contains
 9    format(' Iter =', i5, '; writing checkpoint to file ', a20, '.')
 
      ConvergenceAchieved = .false.
+     potentials_frozen = .true.
      do iter = 1, maxiter
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! First, do some bookkeeping
@@ -442,6 +444,10 @@ contains
          ! ...but only if Iter > FreezeIter AND d2H < d2H_freeze
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          if ((iter > freezeiter) .and. (d2H < d2H_freeze)) then
+            ! Regime jump: any history saved before the freeze belongs to
+            ! a different fixed-point map and would poison the Anderson
+            ! subspace.
+            if (potentials_frozen) call reset_potential_history()
             potentials_frozen = .false.
          end if
 

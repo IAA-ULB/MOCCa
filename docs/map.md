@@ -73,6 +73,11 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` (spectrum_lobpcg_module.f90) errors out at its iteration
   ceiling unless the optional `converged` output is passed; the caller then
   owns the partial (sorted) result.
+- The Anderson history (`Potential_iterates`/`Potential_updates`,
+  functional.f90) is only valid for one fixed-point map: `reset_potential_history`
+  clears it and must be called at regime jumps (potential freeze release) and
+  between runs (`clean_potentials` does the latter). `save_potential_history`
+  reallocates on the next call.
 - Integration tests (`testing/integration/*.sh`) expect
   `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
   of AGENTS.md.

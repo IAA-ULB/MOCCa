@@ -362,9 +362,10 @@ $POTENTIALPRECON
     !---------------------------------------------------------------------------
     ! Clean up the allocated potentials for multiple runs.
     !---------------------------------------------------------------------------
+    call reset_potential_history()
 
   end subroutine clean_potentials
-  
+
 
 module subroutine save_potential_history(F_in, F_out)
     !---------------------------------------------------------------------------
@@ -385,10 +386,19 @@ module subroutine save_potential_history(F_in, F_out)
     enddo
     Potential_iterates(1)  = F_in
     Potential_updates(1)   = F_out + (-1.0d0) * F_in
-!  print *, 'SAVING', maxval(abs(Potential_updates(1)%F_I_I))
-!  print *,  maxval(abs(F_in%F_I_I))
-!  print *,  maxval(abs(F_out%F_I_I))
 end subroutine save_potential_history
+
+module subroutine reset_potential_history()
+    !---------------------------------------------------------------------------
+    ! Throw away all stored iterates and updates. Called at regime jumps
+    ! (potential freeze release) and when cleaning up between runs:
+    ! iterates from a different fixed-point map poison the Anderson
+    ! subspace.
+    !---------------------------------------------------------------------------
+
+    if(allocated(Potential_updates)) deallocate(Potential_updates)
+    if(allocated(Potential_iterates)) deallocate(Potential_iterates)
+end subroutine reset_potential_history
 
 
 end submodule functional_potentials
