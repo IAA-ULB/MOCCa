@@ -50,6 +50,8 @@ NEXT UP pointer - never appended to as a diary.
 
 | 24 | Ksum & momentsofinertia (design 6a amendment): survey verdict - the Ksum family has no rotation-shaped chains (Bogoliubov images and transposed V terms are qp-phase material), the migration target is the deferred legs of calcJ2andBelyaev_HFB; the producer-side J_canonical_cut service (per-Kramers-pair init_pair round trip through the HF-diagonal frame, skipped when diagsphamil, cutoff dress by cutw weights, cantransfo rotations) returns the DRESSED stored-basis expansions plus the canonical ones - the legacy dressed the matrices in place and calcJ20/calcJ11 consume the dressed inputs, so the canonical-only first shape lost the cutoff suppression of the printed Belyaev (+0.78% uniform at iteration 0, design 6a CORRECTED 2026-12-08, fixed before commit); consumer's dense jx/jy/jz fills and the cut_cr helper removed | LANDED | 7054ae67 | cranking.sh NLO-T A/B vs the pre-cut parked anchor: J/omega/gradient bit-identical in physical content (timers only); minimal.sh NLO A/B bit-identical vs pre-step anchor; moments net + cross-build green; 4-config frozen mf compile + NLO mf+fam compile 0 errors; fission/symmetries/blocking/fam nets deferred to CI |
 
+| 25 | D-8 FOLLOW-UP, folded flag (design 15.9 row 2 amendment, DECISIONS D-8): Nabla_half_fm scenario-blind - honest z always, honest x/y while T broken, the TR-folded composite while conserved, the choice on goodqn bit 4 inside the producer; the $TR/$NTR gate at the CompCOMCorrection call site and the explicit .false. at the Psp call deleted; the arm's explicit folded access moves to the public NablaT_half_fm reference and check_halffm additionally asserts the scenario-blind lane serves the twin while bit 4 is set; the J2_pairing_cut $TR/$NTR gates stay PARKED on D-5 (distinct physics: half- vs full-density weights, folded x/y terms only while T conserved - user direction) | LANDED | 595f3c8e | moments net + cross-build green NLO/NLO-T/NLO-P, halffm twin and scenario-lane checks exact 0.0 (lane check armed on NLO/NLO-P, skipped by design on NLO-T); minimal.sh NLO A/B vs the step-24 anchor bit-identical in physical content (0 diff lines); 4-config frozen mf compile + NLO mf+fam compile 0 errors; fprettify/fortitude clean; CompCOMCorrection's own numerical A/B (no local scenario arms COM2body) deferred to CI with blocking/fission |
+
 Test-infrastructure commits alongside: cd8d9b8e (moments_testing + unit_test
 flag to &mesh/), 7dcc6118 + 57217a28 (cross-build runscript + CI job),
 b64a9707 (block_matrix CI job), ed8cac5f (fam golden reference for the
@@ -59,10 +61,9 @@ spurious-mode scenario).
 
 1. The remaining sym_rotation consumers of §6a: the FAM qp-space
    `U^T O U` factor of get_qpme_op (the qp/Bogoliubov phase, with the
-   pair-mixing rotation successor of init_pair); also D-8 follow-ups
-   (the folded flag of Nabla_half_fm and the remaining `$TR`/`$NTR`
-   contraction gates in the migrated routine are D-5-adjacent);
-   fission.sh stays the heavy gate at the end of the chain.
+   pair-mixing rotation successor of init_pair); the J2_pairing_cut
+   `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB stay parked
+   on D-5; fission.sh stays the heavy gate at the end of the chain.
 2. The D-9 leftovers: the spin-family and diagonal t-kernels
    (angmom_xt_real/angmom_yt_imag and their spin twins) are
    oracle-only references of the testing arm and the $NTR migration

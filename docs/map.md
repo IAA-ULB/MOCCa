@@ -43,7 +43,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | functional | `functional.f90` | readfunctional, printfunctional, printedfcoefs, PrintEnergy, effmass_pot, transfer_coulomb_mesh, ... +9 more | compilation, geninfo |
 | gmres | `fam_gmres.f90` | alloc_gmres, dealloc_gmres, set_left_precond, init_gmres, iterate_gmres, minimize_residual, ... +1 more | geninfo |
 | hartreefock | `hartree-fock.f90` | NaiveFill, FiniteTemperatureHF, FToccupations, gasoccupations, CalcHFgaps | vectors, wavefunctions |
-| linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_basis_spinor, ... +6 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_basis_spinor, ... +7 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | linear_momentum_testing | `linear_momentum_testing.f90` | run_linear_momentum_tests, axis_label, tr_conserving_basis, test_object, check_structure, check_values, ... +18 more | block_matrix_module, compilation, densities, geninfo, linear_momentum, wavefunctions |
 | moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +37 more | Densities, block_matrix_module, geninfo, sphericalharmonics, wavefunctions |
 | moments_testing | `moments_testing.f90` | run_moments_tests, test_Qlm_dense, test_Qlm_trace, test_Qlm_fullbox, fullbox_chambers, fullbox_me, ... +1 more | compilation, geninfo |
