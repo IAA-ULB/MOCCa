@@ -220,6 +220,23 @@ Observations:
   states pollute the density and the SCF needs more iterations to
   drag them along. The criterion should scale with the convergence
   target, and 1E-2 (d2h ~ 4E-09) is the spot for this class of case.
+- Anderson mixing (mixingscheme=1, Kerker-preconditioned updates,
+  mixstepsize=1.0) under LOBPCG@1E-2 + preconditioner, 48Ti (30/35),
+  16^3: depth 10 converges in 57 SCF iterations (vs 93 plain, 229
+  heavy-ball - the section-2 thesis confirmed), 39 825 h applications,
+  43.5 s, at a MACHINE-PRECISION fixed point: d2h = 1.4E-16, energy
+  -418.3259746662 (2E-7 below the plain-mixing values, which carry
+  their residual noise). Depth 5: 69 iterations, 47 245 applications,
+  d2h 8.2E-17 - depth 10 is better, as the plan expected. Caveat: the
+  extrapolated potential steps are large, so the warm-started inner
+  solves work ~3x harder per iteration (699 vs 234 applications per
+  SCF iteration): in h applications AND wall time, plain 1E-2 mixing
+  (21 725, 19.8 s) still beats Anderson on this small case, and
+  heavy-ball remains cheapest of all (~8 s). The combination to
+  explore next: Anderson + the cheap per-iteration levers (criterion
+  scaled to the step size, or fixed-iteration inner solves whose
+  residual noise sits below the Anderson residual), which is exactly
+  plan item 5.
 - Prototype status (on-the-fly classification + tail cache, flagged
   `lobpcg_tail_cache`, default off and verified bit-identical when
   off): NOT working yet. Both variants tried - promotion margin 2 MeV,
