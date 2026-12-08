@@ -1435,6 +1435,11 @@ contains
 
     ! The consumer service: identity rotation (exact - an identity
     !  matmul changes no floating-point value) and the stored frame.
+    !  The arrays start zeroed before both calls - the caller's
+    !  convention the service relies on (untouched slots stay zero).
+    spin = 0.0d0
+    STR = 0.0d0
+    STI = 0.0d0
     call R%init(HFBlocks_global)
     call S_spwf_properties(spin, STR, STI, R)
     call check_spin_service('spin: identity-rotated service', spin, STR, STI,   &

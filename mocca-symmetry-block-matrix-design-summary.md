@@ -1734,6 +1734,23 @@ the cranking NLO-T A/B for the HFB canonical slots; 4-config
 compile. The spin t-kernels demote to oracle-only references, like
 the angmom ones.
 
+Measured at the landing (2026-12-08, same sandbox and A/B method as
+14.5): 4-config frozen -O3 mf compile + NLO fam compile 0 errors;
+the test_spin arm green on all three builds - the mirror oracle
+measures the assumed kinds, the diagonal producers identical to the
+legacy per-state kernels state by state (fold route NLO/NLO-P,
+t-kernel route NLO-T), both service routes exact; minimal NLO A/B
+vs the pre-step anchor bit-identical in physical content (timers
+only); cranking.sh NLO-T vs a worktree build of the pre-step
+commit: ALL THREE scenarios bit-identical through the whole
+trajectory, timers and banner excepted - the spin slot arithmetic
+reproduces the legacy per-state kernels exactly, including the
+rotated canonical slots of the HFB runs. The first arm drive
+failed on a test-side omission (the identity-rotation check read
+untouched slots without zeroing them first - denormal garbage,
+not a producer defect); the heavy gates stay with CI per the
+standing direction.
+
 ## 15. Gradient operators: the linear_momentum module
 
 Target (agreed 2026-11-19, design stage): the single-particle matrix
