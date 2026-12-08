@@ -80,9 +80,11 @@ $COULOMB_COMPLEX complex(KIND=dp), allocatable :: FoldedCoul(:,:,:,:), FoldedExc
 
  !---------------------------------------------------------------------------
  ! The amount of iterations to keep in memory for the density and/or potential
- ! mixing and estimation of the convergence rate
+ ! mixing and estimation of the convergence rate. The Anderson subspace
+ ! benefits from depth (the Gram cost is negligible next to the block
+ ! solves), so the default is generous.
 #if(PASTA == 0)
- integer            :: memory = 3
+ integer            :: memory = 10
 #else
  ! We squeeze out every drop of memory we can
  integer            :: memory = 0

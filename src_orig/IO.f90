@@ -110,9 +110,10 @@ contains
     !   will be acted upon by just one single rank. 
     !---------------------------------------------------------------------------
     use geninfo,       only : ReadGenInfo
-    use evolution,     only : ReadEvolution, diagsphamil
+    use evolution,     only : ReadEvolution, diagsphamil,                &
+    &                          lobpcg_residual_criterion
     use wavefunctions, only : ReadWFdata
-    use scfiteration,  only : readscfiteration, scfscheme
+    use scfiteration,  only : readscfiteration, scfscheme, mixingscheme
     use moments,       only : readmomentdata
     use functional,    only : readfunctional
     use pairing,       only : initpairing
@@ -145,6 +146,17 @@ contains
     call initpairing(file_number)
     call ReadEvolution(file_number)
     call ReadSCFIteration(file_number)
+
+    ! Anderson/DIIS mixing needs a deterministic fixed-point map: the
+    ! Gram matrix is built from potential differences that shrink toward
+    ! the inner-solve noise floor exactly when the acceleration matters
+    ! most. With potential mixing active, solve the occupied states far
+    ! tighter than the 1E-4 default. 1E-7 sits ~13x above the observed
+    ! round-off floor of the residual (~7.5E-9 on a cold 12^3 O16 solve);
+    ! a criterion below the floor aborts the run at the solve ceiling.
+    if(mixingscheme > 0) then
+      lobpcg_residual_criterion = min(lobpcg_residual_criterion, 1.0e-7_dp)
+    end if
 
     !
     ! Only set diagsphamil here - we need information from
