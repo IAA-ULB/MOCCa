@@ -126,7 +126,11 @@ module derivatives
  ! The mesh geometry of GenInfo is the only dependency of this module on
  ! the rest of MOCCa; the explicit only-list keeps GenInfo's other entities
  ! from leaking to every consumer of the derivatives module.
+ ! k_shx/y/z back the phase shift of the periodic LF derivative matrices.
  use geninfo, only: nx, ny, nz, dx, pi
+#if(USE_Periodic>0)
+ use geninfo, only: k_shx, k_shy, k_shz
+#endif
  use timing
 
  implicit none
