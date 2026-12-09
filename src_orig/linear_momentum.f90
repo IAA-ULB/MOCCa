@@ -79,6 +79,7 @@ module linear_momentum
   public :: TAU_NABLAFAM
   public :: Nabla_params
   public :: Nabla_spme_matrix
+  public :: Nabla_half_bm
   public :: Nabla_half_fm
   public :: NablaT_half_fm
   public :: get_nabla_block
@@ -305,6 +306,29 @@ contains
     val = dv * val
   end function Nabla_element
   !----------------------------------------------------------------------------
+  function Nabla_half_bm(mu, spwf_basis) result(M)
+    !---------------------------------------------------------------------------
+    ! Block-valued stored half of the selected nabla: the honest generator
+    !  in TR-broken builds, the folded pair when T is conserved - the
+    !  scenario-blind lane, of which Nabla_half_fm is the dense shape.
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   mu        : component selector, AX_X / AX_Y / AX_Z
+    !   spwf_basis: 'HF' / 'CAN' / 'DEN'
+    ! Output:
+    !   M         : the stored half as a block_matrix
+    !---------------------------------------------------------------------------
+    integer, intent(in)          :: mu
+    character(len=*), intent(in) :: spwf_basis
+    type(block_matrix) :: M
+
+    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
+      call Nabla_spme_matrix(mu, spwf_basis, M)
+    else
+      call NablaT_spme_matrix(mu, spwf_basis, M)
+    endif
+  end function Nabla_half_bm
+  !----------------------------------------------------------------------------
   function Nabla_half_fm(mu, spwf_basis) result(me)
     !---------------------------------------------------------------------------
     ! Dense legacy shape of the stored half of the selected nabla.
@@ -320,14 +344,10 @@ contains
     character(len=*), intent(in) :: spwf_basis
     real(KIND=dp), allocatable   :: me(:, :)
 
-    type(block_matrix) :: M
+    type(block_matrix) :: Mtmp
 
-    if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
-      call Nabla_spme_matrix(mu, spwf_basis, M)
-    else
-      call NablaT_spme_matrix(mu, spwf_basis, M)
-    endif
-    me = M%dense()
+    Mtmp = Nabla_half_bm(mu, spwf_basis)
+    me   = Mtmp%dense()
   end function Nabla_half_fm
   !----------------------------------------------------------------------------
   function NablaT_half_fm(mu, spwf_basis) result(me)

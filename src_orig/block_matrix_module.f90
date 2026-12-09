@@ -218,6 +218,7 @@ module block_matrix_module
     procedure :: dense          => dense_block_matrix
     procedure :: print_dense    => print_dense_block_matrix
     procedure :: full_trace     => full_trace_block_matrix
+    procedure :: contract        => contract_block_matrix
     procedure :: diag          => diag_block_matrix
     procedure :: rotate         => rotate_block_matrix
   end type block_matrix
@@ -804,6 +805,53 @@ contains
       t = ts
     endif
   end function full_trace_block_matrix
+  !----------------------------------------------------------------------------
+  function contract_block_matrix(this, wrow, wcol, isplit) result(s)
+    !---------------------------------------------------------------------------
+    ! Weighted Frobenius sum over the represented matrix,
+    !     s(q) = sum_{i in q} sum_j wrow(i) wcol(j) M(i,j)^2 ,
+    ! with q = 1 the global rows 1..isplit and q = 2 the rest, the weights
+    ! supplied at the global row / column indices of the stored basis:
+    ! every stored block, and - like dense() reconstructs them - the kind
+    ! partner of every off-diagonal block, whose weighted square
+    ! contribution equals the stored block's (the transpose permutes the
+    ! weights, the kind sign squares away).
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   wrow, wcol : weights, real(n)
+    !   isplit     : last global row index of the first group
+    ! Output:
+    !   s(2)       : the weighted sums of squares per row group
+    !---------------------------------------------------------------------------
+    class(block_matrix), intent(in) :: this
+    real(8), intent(in)             :: wrow(:), wcol(:)
+    integer, intent(in)             :: isplit
+    real(8) :: s(2)
+
+    integer :: b, r, c, is, js, g
+    real(8) :: wr, wc, contrib
+
+    s = 0.0d0
+    do b = 1, this%nblocks
+      if (.not. allocated(this%blocks(b)%A)) cycle
+      is = this%blocks(b)%is
+      js = this%blocks(b)%js
+      do c = 1, size(this%blocks(b)%A, 2)
+        wc = wcol(js + c - 1)
+        do r = 1, size(this%blocks(b)%A, 1)
+          g  = is + r - 1
+          wr = wrow(g)
+          contrib = wr * wc * this%blocks(b)%A(r, c)**2
+          if (this%blocks(b)%srow .ne. this%blocks(b)%scol) contrib = 2*contrib
+          if (g .le. isplit) then
+            s(1) = s(1) + contrib
+          else
+            s(2) = s(2) + contrib
+          endif
+        enddo
+      enddo
+    enddo
+  end function contract_block_matrix
 
   !----------------------------------------------------------------------------
   function diag_block_matrix(this, i) result(v)

@@ -726,6 +726,15 @@ What remains of the runtime surface:
   verify stored blocks obey `A(s',s) = kind * A(s,s')^T`.
 - traces and elementwise contractions stay at the call sites, as today.
 
+AMENDED 2026-12-09 (CompCOMCorrection migration): the type gains
+`contract(wrow, wcol, isplit) result(s(2))` - the weighted Frobenius
+sum over the REPRESENTED matrix (stored blocks plus the kind partners,
+matching dense()'s semantics), split by global row group at `isplit`.
+This is the block-native shape of the diagonal-weighted sums the
+consumers above perform; CompCOMCorrection's ph and $TR pp legs are its
+first users. The $NTR pp leg stays dense: it is a mirrored double-block
+sum through conjugp, a different contract, parked as registry item 077.
+
 The transposed-partner access machinery that mat-vec would have needed
 is not built; nothing else requires it. The `sym_block%transposed`
 component drafted for it was removed with the element-wise path
@@ -2200,6 +2209,24 @@ the implicit design:
   identical to the eager design, with no family-wide doubled storage;
 - `$NTR` consumers: the full basis already is the object; the
   accessor degenerates to the stored blocks.
+
+AMENDED 2026-12-09 (D-5 resolution + consumer migration): the D-5
+adjudication is settled by user statement - the fac/4 is the
+canonical-occupation convention (rho_can carries the Kramers-pair
+occupation) and the closing 2x is the doubled-basis contraction; no
+fermionic-T pairing phase (DECISIONS.md D-5). The migration lands the
+scenario-blind block-valued accessor `Nabla_half_bm` (the dense
+`Nabla_half_fm` becomes its dense() wrapper, kept for the testing
+arm's production-lane check) and rewrites the ph and `$TR` pp legs of
+`CompCOMCorrection` as `contract` calls - the dense `nwt^2` loops and
+the module-level `COM2_ph/pp_debug` scaffolding are deleted. The `$NTR`
+mirrored pp leg stays dense (registry item 077). Gates: block unit net
+green; HF and BCS A/B against the pre-step worktree binary
+bit-identical in physical content (timers only); the committed golden
+minimal reference is astropc19-keyed and not comparable on this
+toolchain (the row-21 environmental token diff) - the A/B is the gate;
+`$NTR` cranked-Mg24 HFB A/B not yet run (gate scenario
+rebuilding parked with item 077).
 
 What the implicit design buys over the five-generator eager one:
 numerically nothing changes, the consumers keep their code shape; the

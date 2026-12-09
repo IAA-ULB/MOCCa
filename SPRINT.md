@@ -52,6 +52,8 @@ NEXT UP pointer - never appended to as a diary.
 
 | 25 | D-8 FOLLOW-UP, folded flag (design 15.9 row 2 amendment, DECISIONS D-8): Nabla_half_fm scenario-blind - honest z always, honest x/y while T broken, the TR-folded composite while conserved, the choice on goodqn bit 4 inside the producer; the $TR/$NTR gate at the CompCOMCorrection call site and the explicit .false. at the Psp call deleted; the arm's explicit folded access moves to the public NablaT_half_fm reference and check_halffm additionally asserts the scenario-blind lane serves the twin while bit 4 is set; the J2_pairing_cut $TR/$NTR gates stay PARKED on D-5 (distinct physics: half- vs full-density weights, folded x/y terms only while T conserved - user direction) | LANDED | 595f3c8e | moments net + cross-build green NLO/NLO-T/NLO-P, halffm twin and scenario-lane checks exact 0.0 (lane check armed on NLO/NLO-P, skipped by design on NLO-T); minimal.sh NLO A/B vs the step-24 anchor bit-identical in physical content (0 diff lines); 4-config frozen mf compile + NLO mf+fam compile 0 errors; fprettify/fortitude clean; CompCOMCorrection's own numerical A/B (no local scenario arms COM2body) deferred to CI with blocking/fission |
 
+| 26 | CompCOMCorrection block-native cleanup + D-5 (design 6 amendment, DECISIONS D-5 RESOLVED by user statement 2026-12-09): the block_matrix `contract(wrow, wcol, isplit) result(s(2))` op - weighted Frobenius sum over the REPRESENTED matrix: stored blocks plus the kind partners of off-diagonal ones (dense() semantics; the partner's weighted square equals the stored block's - transpose permutes the weights, the kind sign squares away), split by global row group at isplit; the scenario-blind block-valued accessor Nabla_half_bm (Nabla_half_fm becomes its dense() wrapper, kept for the arm's production-lane check; Psp of verify_COM_motion takes the block lane's dense()); the ph and $TR pp legs of CompCOMCorrection rewritten as contract calls, no dense nwt^2 loops and no isospin-mask vectors (the split is the isplit argument); the $TR factors kept verbatim per the D-5 resolution: fac/4 = rho_can pair-occupation convention, tail 2x = the doubled-basis contraction; the module-level COM2_ph/pp_debug arrays and the commented-out debug prints deleted; the $NTR mirrored pp leg stays dense - registry item 077 | LANDED | 26e25fd7 | block unit net green (incl. refusal scenarios 1-14); HF O16 A/B vs the pre-step worktree anchor: physical content identical (42 timer lines only); BCS O16 A/B exercising the $TR pp leg with nonzero kappa: physics identical (42 timer lines only); 3-config frozen -O3 mf compile; two A/B-caught defects fixed during the step (unrestored isospin-mask weights in the intermediate masked shape - eliminated by the final no-mask shape; partner blocks missing from the contraction); golden minimal not comparable on this toolchain (astropc19-keyed reference, row-21 environmental token diff) - the A/B is the gate; $NTR cranked-Mg24 HFB A/B not run (registry item 077) |
+
 Test-infrastructure commits alongside: cd8d9b8e (moments_testing + unit_test
 flag to &mesh/), 7dcc6118 + 57217a28 (cross-build runscript + CI job),
 b64a9707 (block_matrix CI job), ed8cac5f (fam golden reference for the
@@ -62,8 +64,9 @@ spurious-mode scenario).
 1. The remaining sym_rotation consumers of §6a: the FAM qp-space
    `U^T O U` factor of get_qpme_op (the qp/Bogoliubov phase, with the
    pair-mixing rotation successor of init_pair); the J2_pairing_cut
-   `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB stay parked
-   on D-5; fission.sh stays the heavy gate at the end of the chain.
+   `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB are now
+   UNBLOCKED (D-5 resolved 2026-12-09); fission.sh stays the heavy
+   gate at the end of the chain.
 2. The D-9 leftovers: the spin-family and diagonal t-kernels
    (angmom_xt_real/angmom_yt_imag and their spin twins) are
    oracle-only references of the testing arm and the $NTR migration
@@ -74,6 +77,10 @@ spurious-mode scenario).
    remaining Qlm_spme reference (DECISIONS.md D-2).
 
 Deferred / parked (not lost - do not re-litigate):
+- The $NTR mirrored pp leg of CompCOMCorrection stays dense (registry
+  item 077 in the personal notes registry): a mirrored double-block
+  sum through conjugp, not a contract shape; user-deferred 2026-12-09,
+  gated by a cranked-Mg24 HFB scenario that must be rebuilt first.
 - §15.4 DEN-vs-cantransfo audit; sym_rotation production consumers
   (candidates in design §6a).
 - FAM rows beyond step 5 (CompNablaMelements deletion, test_RP_commutator)

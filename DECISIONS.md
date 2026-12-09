@@ -284,12 +284,16 @@ d in the follow-up commit of the same date.
 
 ## Open - technical adjudications (deciding test named; no user input needed)
 
-### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — UNADJUDICATED
+### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — RESOLVED (2026-12-09, user statement)
 
-The factors are empirically certified as preserved (A/B bit-identical,
-§15.5 row 2) but whether they are mechanistically the §15.8 mechanism-1
-T-pair mirroring is not settled. Settle if the mechanism is ever needed for a
-future consumer, not before.
+The factors are pure bookkeeping, not an unadjudicated mechanism:
+`fac/4` is the canonical-occupation convention (rho_can carries the
+Kramers-pair occupation, twice the per-state occupation of the doubled
+basis) and the closing `2x` is the doubled-basis contraction itself.
+No residual fermionic-T pairing phase; the signs are pinned by the
+bit-identical A/B against the pre-change binaries (HF and BCS, $TR).
+Both factors are kept verbatim in the block-native rewrite of the
+routine; the rewrite itself is commit-referenced in SPRINT.md.
 
 ## Decided / resolved (record)
 
