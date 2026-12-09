@@ -219,14 +219,17 @@ contains
 
     real(dp), allocatable :: y(:,:,:), hy(:,:,:), yc(:,:,:), g(:,:), c(:,:), work(:)
     real(dp), allocatable :: hx_store(:,:,:), p_store(:,:,:), r_store(:,:,:)
-    real(dp), allocatable :: ynew(:,:), xov(:,:), xt(:,:,:), hxt(:,:,:), pt(:,:,:)
-    real(dp), allocatable :: w(:), tolv(:)
+    real(dp), allocatable :: hp_store(:,:,:)
+    real(dp), allocatable :: ynew(:,:), xt(:,:,:), hxt(:,:,:), pt(:,:,:)
+    real(dp), allocatable :: hyc(:,:,:)
+    real(dp), allocatable :: hpt(:,:,:)
+    real(dp), allocatable :: w(:), tolv(:), pcoef(:)
     logical, allocatable  :: replaced(:), locked(:), skip(:)
     integer, allocatable  :: act(:)
     real(dp)              :: defect, theta, dres, ov
     real(dp)              :: lfrac, pmargin
     integer               :: ma, na, nc, k, j, jc, it, iceil, lwork, info
-    logical               :: x_broken, all_converged, caching
+    logical               :: all_converged, caching, h_ok
 
     external :: DSYEV
 
@@ -248,7 +251,7 @@ contains
          &               'lobpcg_solve')
     if(n  <= 0) call stp('lobpcg_solve: empty block.', 'lobpcg_solve')
 
-    allocate(tolv(n), locked(n), act(n), skip(n))
+    allocate(tolv(n), locked(n), act(n), skip(n), pcoef(n))
     caching = present(fermi_energy)
     if(caching) then
        pmargin = merge(promote_margin, 0.0_dp, present(promote_margin))
@@ -261,10 +264,13 @@ contains
 
     ! Allocatable locals persist across calls (one call per symmetry block);
     ! reallocate for this block's mv and n.
-    if(allocated(y)) deallocate(y, hy, hx_store, p_store, r_store, yc)
+    if(allocated(y)) deallocate(y, hy, hx_store, p_store, r_store, yc,      &
+         &                      hp_store, hyc)
     allocate(y(mv,4,3*n), hy(mv,4,3*n), yc(mv,4,n), hx_store(mv,4,n),        &
-         &   p_store(mv,4,n), r_store(mv,4,n), ynew(mv,4), xov(n,n),         &
-         &   xt(mv,4,n), hxt(mv,4,n), pt(mv,4,n), replaced(3*n))
+         &   p_store(mv,4,n), r_store(mv,4,n), ynew(mv,4),                &
+         &   xt(mv,4,n), hxt(mv,4,n), pt(mv,4,n), replaced(3*n),             &
+         &   hp_store(mv,4,n), hpt(mv,4,n),                &
+         &   hyc(mv,4,n))
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Deflation pre-pass: the residuals of the input states, from their
@@ -316,6 +322,9 @@ contains
           locked(k) = .true.      ! Strict floor: no loose-tolerance locking
           nc = nc + 1
           yc(:,:,nc) = x(:,:,k)
+          ! The h of a constraint column: hx_store is exact here (the
+          ! pre-pass applied it to this very x).
+          hyc(:,:,nc) = hx_store(:,:,k)
           thetas(k) = theta
        endif
     enddo
@@ -354,9 +363,15 @@ contains
        do j=1,na
           k = act(j)
           y(:,:,j)     = x(:,:,k)
+          hy(:,:,j)    = hx_store(:,:,k)
           y(:,:,na+j)  = r_store(:,:,k)
        enddo
-       if(it > 1) then
+       if(it > 2) then
+          do j=1,na
+             y(:,:,2*na+j)  = p_store(:,:,act(j))
+             hy(:,:,2*na+j) = hp_store(:,:,act(j))
+          enddo
+       elseif(it == 2) then
           do j=1,na
              y(:,:,2*na+j) = p_store(:,:,act(j))
           enddo
@@ -374,42 +389,41 @@ contains
           call stop_timer(T_lobpcg_precon)
        endif
 
-       ! Is the X block orthonormal before the orthonormalization pass? If not, the pass
-       ! modifies the X columns and the hx_store shortcut below is invalid
-       ! (its h belongs to the pre-orthonormalization x) - h must be recomputed on them.
-       ! The same holds when the basis repair replaces an X column.
-       call block_overlap(mv, na, dv, y, xov)
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+       ! The action of h on the active basis. The X block is free while
+       ! hx_store is exact (the pre-pass applied it; the Ritz rotation
+       ! propagates it). The residual block is genuinely new at every
+       ! iteration: its h is applied here, on the UNORTHONORMALIZED column
+       ! (h is linear, and the orthonormalization below transforms hy
+       ! along y). The P block needs an application only at it = 2, where
+       ! it enters as the raw residual of it = 1 (a direction outside the
+       ! previous span); from it = 3 on it is a rotation of stored h
+       ! columns and rides on hp_store.
+       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
        do j=1,na
-          xov(j,j) = xov(j,j) - 1.0_dp
+          hy(:,:,na+j) = apply_h(mv, y(:,:,na+j))
        enddo
-       defect = maxval(abs(xov))
-       x_broken = defect > x_orth_defect_tol
+       if(it == 2) then
+          do j=1,na
+             hy(:,:,2*na+j) = apply_h(mv, y(:,:,2*na+j))
+             hp_store(:,:,act(j)) = hy(:,:,2*na+j)
+          enddo
+       endif
 
        call start_timer(T_lobpcg_ortho)
-       call orthonormalize_block(mv, ma, nc, dv, yc, y, replaced)
+       call orthonormalize_block(mv, ma, nc, dv, yc, y, replaced, hy, hyc,   &
+            &                    h_ok)
        call stop_timer(T_lobpcg_ortho)
-       x_broken = x_broken .or. any(replaced(1:na))
-
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       ! The action of h on the active basis. The X block is free while x
-       ! is a rotation of the previous orthonormal basis and hx_store of
-       ! the previous hY by the SAME coefficient matrix: h x = hx_store.
-       ! If the orthonormalization pass modified the X block, that identity is broken and
-       ! h is recomputed on it - a stale hx_store here is self-sustaining
-       ! (it is rotated forward forever) and turns one bad iteration into
-       ! permanent garbage.
-       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-       if(it > 1 .and. .not. x_broken) then
-          do j=1,na
-             hy(:,:,j) = hx_store(:,:,act(j))
-          enddo
-       else if(it > 1) then
-          do j=1,na
+       ! A failed factorization leaves hy untransformed: recompute from
+       ! the orthonormalized basis. The same for repaired columns, whose
+       ! random replacement is invisible to the h map.
+       if(.not. h_ok) then
+          do j=1,ma
              hy(:,:,j) = apply_h(mv, y(:,:,j))
           enddo
        endif
-       do j=merge(na+1, 1, it > 1 .and. .not. x_broken), ma
-          hy(:,:,j) = apply_h(mv, y(:,:,j))
+       do j=1,ma
+          if(replaced(j)) hy(:,:,j) = apply_h(mv, y(:,:,j))
        enddo
 
        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -468,7 +482,10 @@ contains
        ! assignment: the position-indexed vectors rotate arbitrarily inside
        ! near-degenerate clusters, and the iteration map chatters instead
        ! of contracting there. At it = 1 there is no previous step: P is
-       ! the state's own residual.
+       ! the state's own (raw) residual - a direction outside the previous
+       ! basis span, which the preconditioned residual cannot offer; its h
+       ! is applied once at the it = 2 assembly, and the P recurrence from
+       ! then on is a rotation of stored h columns.
        if(it == 1) then
           do j=1,na
              p_store(:,:,act(j)) = r_store(:,:,act(j))
@@ -476,8 +493,12 @@ contains
        else
           call rotate_basis(mv, ma-na, na, y(:,:,na+1:ma),                      &
                &            c(na+1:ma,1:na), pt)
+          call rotate_basis(mv, ma-na, na, hy(:,:,na+1:ma),                     &
+               &            c(na+1:ma,1:na), hpt)
           do j=1,na
-             p_store(:,:,act(j)) = pt(:,:,j)
+             k = act(j)
+             p_store(:,:,k)  = pt(:,:,j)
+             hp_store(:,:,k) = hpt(:,:,j)
           enddo
        endif
 
@@ -507,12 +528,20 @@ contains
           dres = sqrt(max(dres, 0.0_dp))
           ! Strict floor: no loose-tolerance locking
           if(dres < lfrac*min(tolv(k), tolerance)) then
+             ! Project x against the constraints; the SAME overlaps drive
+             ! the h projection (h linear), so they are captured first.
              do jc=1,nc
-                x(:,:,k) = x(:,:,k)                                          &
-                     &        - dv*sum(yc(:,:,jc)*x(:,:,k))*yc(:,:,jc)
+                pcoef(jc) = dv*sum(yc(:,:,jc)*x(:,:,k))
+                x(:,:,k) = x(:,:,k) - pcoef(jc)*yc(:,:,jc)
              enddo
              nc = nc + 1
              yc(:,:,nc) = x(:,:,k)
+             ! h of the new constraint: the same projection applied to
+             ! hx_store (h is linear, the overlaps are the ones above).
+             hyc(:,:,nc) = hx_store(:,:,k)
+             do jc=1,nc-1
+                hyc(:,:,nc) = hyc(:,:,nc) - pcoef(jc)*hyc(:,:,jc)
+             enddo
              act(j:na-1) = act(j+1:na)
              na = na - 1
           endif
@@ -639,17 +668,26 @@ contains
   ! caller knows the basis columns are not the ones h acted on). The
   ! resulting defect max|(Y L^{-T})^T D (Y L^{-T}) - I| is verified
   ! against orthonormalize_cholesky_defect_tol.
+  ! The h columns hy are transformed with the SAME map: the constraint
+  ! projection subtracts hyc weighted by the y-overlaps (h linear), the
+  ! Cholesky solve is a second DTRSM on hy. On return hy = h(y) exactly,
+  ! so the caller's h stores stay valid without reapplication.
   ! Fallback path: blocked classical Gram-Schmidt with a second pass
   ! (CGS2, orthonormalize_block_cgs2) whenever the factorization fails
   ! or the defect exceeds the tolerance - the robust route for
-  ! near-degenerate bases, at twice the projection work.
+  ! near-degenerate bases, at twice the projection work. The map is not
+  ! tracked there: h_ok comes back .false. and the caller recomputes hy.
   !-----------------------------------------------------------------------------
-  subroutine orthonormalize_block(mv, m, nc, dv, yc, y, replaced)
+  subroutine orthonormalize_block(mv, m, nc, dv, yc, y, replaced, hy, hyc,  &
+       &                          h_ok)
     integer, intent(in)     :: mv, m, nc
     real(dp), intent(in)    :: dv
     real(dp), intent(in)    :: yc(mv,4,nc)
     real(dp), intent(inout) :: y(mv,4,m)
     logical, intent(out)    :: replaced(m)
+    real(dp), intent(inout) :: hy(mv,4,m)
+    real(dp), intent(in)    :: hyc(mv,4,nc)
+    logical, intent(out)    :: h_ok
 
     real(dp), allocatable   :: gram(:,:), coef(:,:), ldiag(:)
     real(dp)                :: defect, hn, proj
@@ -658,13 +696,17 @@ contains
     external :: DPOTRF
 
     allocate(gram(m,m), coef(max(m,nc),m), ldiag(m))
+    h_ok = .true.
 
-    ! Project the deflation constraints out of every column.
+    ! Project the deflation constraints out of every column; the same
+    ! y-overlap coefficients drive the h projection (h linear).
     if(nc > 0) then
        call DGEMM('t','n', nc, m, 4*mv, dv, yc, 4*mv, y, 4*mv,             &
             &      0.0_dp, coef, max(m,nc))
        call DGEMM('n','n', 4*mv, m, nc, -1.0_dp, yc, 4*mv, coef,           &
             &      max(m,nc), 1.0_dp, y, 4*mv)
+       call DGEMM('n','n', 4*mv, m, nc, -1.0_dp, hyc, 4*mv, coef,          &
+            &      max(m,nc), 1.0_dp, hy, 4*mv)
     endif
 
     ! G = Y^T D Y, in-place factorization G = L L^T (lower triangular).
@@ -675,6 +717,7 @@ contains
 
     if(.not. broken) then
        call DTRSM('r','l','t','n', 4*mv, m, 1.0_dp, gram, m, y, 4*mv)
+       call DTRSM('r','l','t','n', 4*mv, m, 1.0_dp, gram, m, hy, 4*mv)
        ! Keep the L diagonal: it carries the MGS residual norms the
        ! dependent-column repair tests against.
        do i=1,m
@@ -690,7 +733,9 @@ contains
     endif
 
     if(broken) then
-       ! Near-degenerate basis: fall back to the second classical pass.
+       ! Near-degenerate basis: fall back to the second classical pass;
+       ! its map is not tracked, so the caller must rebuild hy.
+       h_ok = .false.
        call orthonormalize_block_cgs2(mv, m, nc, dv, yc, y, replaced)
        return
     endif
