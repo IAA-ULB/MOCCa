@@ -115,7 +115,7 @@ contains
     use wavefunctions, only : ReadWFdata
     use scfiteration,  only : readscfiteration, scfscheme, mixingscheme
     use moments,       only : readmomentdata
-    use functional,    only : readfunctional
+    use functional,    only : readfunctional, preconfactor
     use pairing,       only : initpairing
 #if( $FAM == 1)
     use fam,           only : readfam
@@ -157,6 +157,14 @@ contains
     ! the residual round-off floor aborts the run at the solve ceiling.
     if(mixingscheme > 0) then
       lobpcg_residual_criterion = min(lobpcg_residual_criterion, 1.0e-2_dp)
+      ! The high-pass filter of the potential updates (preconfactor) works
+      ! against Anderson/DIIS mixing: it dampens the short-wavelength
+      ! components of the potential changes that the mixing history
+      ! extrapolates. With a converged inner eigensolve the SCF map is
+      ! deterministic and the filter protects nothing; the benchmark
+      ! evidence shows monotonically more SCF iterations with filter
+      ! strength (docs/lobpcg-mixing-handoff.md, org mean-field/075).
+      preconfactor = 0.0_dp
     end if
 
     !
