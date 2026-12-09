@@ -91,3 +91,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.
+- ifx does not short-circuit `.and.`/`.or.`: a guard like
+  `present(opt) .and. opt` loads an ABSENT optional argument and
+  segfaults (gfortran short-circuits and hides this). Nest the
+  `present()` check; see the lin/`TR_composite` guard of
+  `init_block_matrix` for the pattern.

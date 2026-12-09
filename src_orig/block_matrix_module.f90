@@ -351,11 +351,20 @@ contains
       print *, 'init_block_matrix: lin must be LINEAR or ANTILINEAR, got', lin_
       stop 1
     endif
-    if (lin_ .eq. ANTILINEAR .and. .not.                                          &
-    &   (present(TR_composite) .and. TR_composite)) then
-      print *, 'init_block_matrix: an ANTILINEAR object must be the',            &
-      &         ' TR composite (TR_composite = .true.)'
-      stop 1
+    ! Nested ifs, not `present() .and. arg`: ifx does not short-circuit
+    ! .and. and would load an ABSENT optional argument (gfortran
+    ! short-circuits and hides this). See docs/map.md gotchas.
+    if (lin_ .eq. ANTILINEAR) then
+      if (.not. present(TR_composite)) then
+        print *, 'init_block_matrix: an ANTILINEAR object must be the',          &
+        &         ' TR composite (TR_composite = .true.)'
+        stop 1
+      endif
+      if (.not. TR_composite) then
+        print *, 'init_block_matrix: an ANTILINEAR object must be the',          &
+        &         ' TR composite (TR_composite = .true.)'
+        stop 1
+      endif
     endif
 
     ! The only place MOCCa's 1-based block ordering is converted to 0-based
