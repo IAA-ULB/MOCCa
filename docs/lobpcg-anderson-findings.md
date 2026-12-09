@@ -58,16 +58,22 @@ from memory.
    Pu240 Anderson trajectory (160 -> 323 iterations) despite the lower
    per-iteration cost.
 
-5. **The unoccupied tier was over-solving.** `lobpcg_tail_criterion` =
-   10 eV (default 1 eV) cuts Pu240 to 114 SCF iterations and -29% wall
-   time at an unchanged d2h plateau: tail states only need to stay out
-   of the occupied window, and their box-continuum convergence is slow.
+5. **The unoccupied tier was over-solving - and there is an interior
+   optimum.** `lobpcg_tail_criterion` = 10 eV (default 1 eV) cuts Pu240
+   to 114 SCF iterations and -29% wall time at an unchanged d2h plateau;
+   at 100 eV the run REGRESSES (9+ MeV from the fixed point after 200
+   iterations - the sloppy tail states contaminate the SCF map itself).
+   The bracket: 1 eV works, 10 eV is optimal, 100 eV fails.
 
-6. **Locking must stay tight.** Raising `lobpcg_lock_fraction` to 0.1 is
-   counterproductive: 4x the Pu240 trajectory and a d2h plateau degraded
-   to 6.4E-7. The frozen constraints' error floors every other state's
-   deflated iteration (the module header's warning, now measured). The
-   direction to test is lower, not higher.
+6. **Locking has an interior optimum at the default 1E-2.** Raising
+   `lobpcg_lock_fraction` to 0.1 is counterproductive: 4x the Pu240
+   trajectory and a d2h plateau degraded to 6.4E-7 (the frozen
+   constraints' error floors every other state's deflated iteration -
+   the module header's warning, now measured). Lowering it to 1E-3 also
+   lengthens the trajectory past the baseline (no convergence within 200
+   iterations): tighter locking keeps states in the active set (paying
+   the pre-pass h) longer. The default sits at the optimum from both
+   sides.
 
 7. **Dispersion quality: LOBPCG dominates heavy-ball.** At the same
    converged energy, Pu240 heavy-ball plateaus at d2h = 1E-5 (its
@@ -95,6 +101,11 @@ Pu240, 16^3 dx=0.8, to convergence, serial laptop:
 | heavy-ball                             | 206 s    | 614       | 138k           |
 | LOBPCG+Anderson m8 (findings 1-4)      | 345 s    | 160       | 203k           |
 | LOBPCG+Anderson m8 + finding 5         | 278 s    | 114       | 162k           |
+
+(The tuned configuration of the table's last row converges within a
+200-iteration budget; the extreme variants of findings 5/6 - tail 100
+eV, lock 1E-3, or both - do not, sitting 7-10 MeV high at the cap with
+identical per-iteration cost.)
 
 The remaining walltime gap to heavy-ball is the h-application count per
 SCF iteration (~2.2x) and the dense algebra share (~54%: orthonormalized
