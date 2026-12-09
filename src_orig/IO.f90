@@ -148,14 +148,15 @@ contains
     call ReadSCFIteration(file_number)
 
     ! Anderson/DIIS mixing needs a deterministic fixed-point map: the
-    ! Gram matrix is built from potential differences that shrink toward
-    ! the inner-solve noise floor exactly when the acceleration matters
-    ! most. With potential mixing active, solve the occupied states far
-    ! tighter than the 1E-4 default. 1E-7 sits ~13x above the observed
-    ! round-off floor of the residual (~7.5E-9 on a cold 12^3 O16 solve);
-    ! a criterion below the floor aborts the run at the solve ceiling.
+    ! Gram matrix is built from potential differences, so sloppy inner
+    ! solves poison the mixing exactly when the acceleration matters
+    ! most. The benchmark evidence (48Ti, docs/lobpcg-mixing-handoff.md)
+    ! puts the optimum at 1E-2: the plateau d2h is set by the potential
+    ! self-consistency, and tighter criteria only buy wasted inner-solve
+    ! work. Tighter user-supplied values are honored; a criterion below
+    ! the residual round-off floor aborts the run at the solve ceiling.
     if(mixingscheme > 0) then
-      lobpcg_residual_criterion = min(lobpcg_residual_criterion, 1.0e-7_dp)
+      lobpcg_residual_criterion = min(lobpcg_residual_criterion, 1.0e-2_dp)
     end if
 
     !
