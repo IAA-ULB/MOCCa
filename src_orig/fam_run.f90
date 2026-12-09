@@ -26,6 +26,7 @@ program run_FAM
   ! TODO: document the module
   !===========================
   use compilation, only : dp
+  use geninfo,     only : unit_test
 
   ! Input/output imports
   use IO,          only : ReadWavefunction, ReadInput, setBelyaevProcedure

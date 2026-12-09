@@ -45,6 +45,7 @@ contains
       use fission_MOI,   only: N_inertia
       use version,       only: print_header
       use derivatives,   only: inilag
+      use unit_testing,  only: run_unit_tests
       use timing,        only: start_timer, stop_timer, print_all_timers, T_MOCCa,&
            &                   initialize_all_timers
 #if(USE_MPI > 0)
@@ -53,8 +54,7 @@ contains
       ! This include statement is not particularly elegant, but appending it with an
       ! 'only'-list seems to generate behaviour that is not consistent across compilers.
 #endif
-
-
+      ! unit testing
       !------------------------------------------------------------------------------
       ! Convergence signals
       ! Iteration counter
@@ -106,6 +106,10 @@ contains
       !------------------------------------------------------------------------------
       ! Go out and try to reach convergence, only to fail time and time again....
       call run_mean_field(iteration, iomsg)
+      !------------------------------------------------------------------------------
+      ! Optionally run the unit test suites on the final mean-field state.
+      ! Note: terminates the program if unit_test is set!
+      call run_unit_tests()
       !------------------------------------------------------------------------------
       ! Perform analysis on the final many-body state
       ! (i) calculate and print the collective moment of inertias
@@ -171,7 +175,7 @@ contains
            &                   guessgaps, SolvePairing, rho_pairing,     &
            &                   kappa_pairing, rho_can, kappa_can,        &
            &                   calc_avg_gap
-      use geninfo,       only: store_derivatives
+      use geninfo,       only: store_derivatives, NPROCS
       use densities,     only: Density, densit, construct_canonical_basis
       use moments,       only: CalculateMoments, adapt_COM
       use functional,    only: potentials_read,calcPotentials,           &
@@ -245,10 +249,16 @@ contains
 
       ! Update all spwf properties
 #if(PASTA == 0)
-      ! the memory and CPU time requirements of these routine scale very badly...
-      call update_spwf_properties_HF() !
-      if (PairingType == 2) call update_spwf_properties_CAN()
-      print_adv_spwf_properties = .true.
+      if (NPROCS == 1) then
+        ! the memory and CPU time requirements of these routine scale very
+        !  badly... and the block machinery they feed is rank-local storage:
+        !  skip the property machinery on MPI runs (see docs/map.md gotchas)
+        call update_spwf_properties_HF() !
+        if (PairingType == 2) call update_spwf_properties_CAN()
+        print_adv_spwf_properties = .true.
+      else
+        print_adv_spwf_properties = .false.
+      endif
 #else
       print_adv_spwf_properties = .false.
 #endif
@@ -296,7 +306,7 @@ contains
      !---------------------------------------------------------------------------
       use compilation,   only: dp
       use geninfo,       only: MaxIter, d2H_freeze, FreezeIter, PrintIter
-      use geninfo,       only: store_derivatives, to_upper, stp
+      use geninfo,       only: store_derivatives, to_upper, stp, NPROCS
       use wavefunctions, only: sphamil, HFTransfo, spenergies, deriveHF
       use densities,     only: Density, densit, construct_canonical_basis
       use densities,     only: sx_rho, sy_rho, sz_rho
@@ -393,7 +403,7 @@ contains
          call ReadjustAllMoments(1) ! TODO: remove the input dependence here...
          call ReadjustAllMoments(2)
          ! Update value of the average angular momentum
-         if (check_cranking() .and. .not. crank_smooth) then
+         if (NPROCS == 1 .and. check_cranking() .and. .not. crank_smooth) then
             call update_spwf_properties_HF()
             if (PairingType == 2) call update_spwf_properties_CAN()
          end if
@@ -856,23 +866,32 @@ contains
       ! the correct input depending on the type of calculation we are performing.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       use evolution, only: diagsphamil
-      use wavefunctions, only: update_spwf_properties, HFTransfo
+      use wavefunctions, only: update_spwf_properties, HFTransfo, nwt
       use wavefunctions, only: HF_J, HF_JTR, HF_JTI, HF_JJ, HF_J2
       use wavefunctions, only: HF_spin, HF_STR, HF_STI
-      use wavefunctions, only: spwf_r2_HF, P_HF
+      use wavefunctions, only: spwf_r2_HF, P_HF, HFBlocks_global
+      use angular_momentum, only: J_spwf_properties, S_spwf_properties
+      use block_matrix_module, only: sym_rotation
 
-      if (diagsphamil) then
+      type(sym_rotation) :: R_hfprops
+
+      if (diagsphamil .or. nwt .eq. 0) then
          call update_spwf_properties('HF', HFTRANSFO, .false.,           &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
                                  &  HF_spin, HF_STR, HF_STI,            & ! spin-stuff
                                  &  spwf_r2_hf,                         & ! radii
                                  &  P_hf)                                 ! symmetry-stuff
+         call J_spwf_properties(HF_J, HF_JTR, HF_JTI)
+         call S_spwf_properties(HF_spin, HF_STR, HF_STI)
       else
          call update_spwf_properties('HF', HFTRANSFO, .true.,    &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
                                  &  HF_spin, HF_STR, HF_STI,            & ! spin-stuff
                                  &  spwf_r2_hf,                         & ! radii
                                  &  P_hf)                                 ! symmetry-stuff
+         call R_hfprops%init_from_dense(HFBlocks_global, HFTRANSFO)
+         call J_spwf_properties(HF_J, HF_JTR, HF_JTI, R_hfprops)
+         call S_spwf_properties(HF_spin, HF_STR, HF_STI, R_hfprops)
       end if
 
    end subroutine update_spwf_properties_HF
@@ -884,16 +903,25 @@ contains
       ! the correct input depending on the type of calculation we are performing.
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       use pairing, only: cantransfo
-      use wavefunctions, only: update_spwf_properties, nwn
+      use wavefunctions, only: update_spwf_properties, nwt
       use wavefunctions, only: CAN_J, CAN_JTR, CAN_JTI, CAN_JJ, CAN_J2
       use wavefunctions, only: CAN_spin, CAN_STR, can_STI
-      use wavefunctions, only: spwf_r2_can, P_can
+      use wavefunctions, only: spwf_r2_can, P_can, HFBlocks_global
+      use angular_momentum, only: J_spwf_properties, S_spwf_properties
+      use block_matrix_module, only: sym_rotation
 
+      type(sym_rotation) :: R_canprops
+     
       call update_spwf_properties('CAN', CANTRANSFO, .false.,                &
                                 &  CAN_J, CAN_JTR, CAN_JTI, CAN_J2, CAN_JJ, & ! J-like stuff
                                 &  CAN_spin, CAN_STR, CAN_STI,              & ! spin-stuff
                                 &  spwf_r2_can,                             & ! radii
                                 &  P_can)                                     ! symmetry-stuff
+      if (nwt .gt. 0) then
+         call R_canprops%init_from_dense(HFBlocks_global, CANTRANSFO)
+         call J_spwf_properties(CAN_J, CAN_JTR, CAN_JTI, R_canprops)
+         call S_spwf_properties(CAN_spin, CAN_STR, CAN_STI, R_canprops)
+      end if
    end subroutine update_spwf_properties_CAN
 
    subroutine full_printout(iter, converged, print_all_spwf_properties)

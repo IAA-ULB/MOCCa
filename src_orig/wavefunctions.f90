@@ -346,6 +346,8 @@ contains
 #if(USE_MPI>0)
     integer                             :: mpi_err
 #endif
+    integer                             :: io
+    character(len=500)                  :: msg
 
     namelist /wfs/ nwn, nwp, osc_freq, print_adv_spwf_properties, &
     &              max_spwf_per_rank, max_drop_ranks, ini_strategy, &
@@ -354,10 +356,11 @@ contains
     ! Only the first MPI rank reads input
     if(MPI_rank .eq. 0) then
       if(present(file_number)) then
-        read(unit=file_number, nml = wfs)
+        read(unit=file_number, nml = wfs, iostat=io, iomsg=msg)
       else
-        read(unit=*, nml = wfs)
+        read(unit=*, nml = wfs, iostat=io, iomsg=msg)
       endif
+      if(io.ne.0) call find_nml_error('wfs', msg, file_number)
     endif
 
     ini_strategy = to_upper(ini_strategy)
@@ -1832,6 +1835,66 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     TPsi(:,4) =   Psi(:,2)
     
   end function TimeReverse
+
+  function sector_stored(sector) result(stored)
+  !---------------------------------------------------------------------------
+  ! Is this sector populated with stored spwfs?
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  ! Output : stored - .true.  if the sector holds stored spwfs
+  !                   .false. if the sector only exists as a T image
+  !---------------------------------------------------------------------------
+    integer, intent(in) :: sector
+    logical :: stored
+
+    stored = (HFBlocks_global(sector + 1) .gt. 0)
+  end function sector_stored
+
+  function sector_count(sector) result(n)
+  !---------------------------------------------------------------------------
+  ! Number of states of a sector in the doubled basis. A sector with
+  ! stored spwfs contributes its own states; an image sector contributes
+  ! the states of its time-reversed partner (symmetry word XOR 1), whose
+  ! stored states double as its images. Zero only when the sector and
+  ! its partner are both empty.
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  ! Output : n      - number of states of the sector in the doubled basis
+  !---------------------------------------------------------------------------
+    integer, intent(in) :: sector
+    integer :: n
+
+    if (sector_stored(sector)) then
+      n = HFBlocks_global(sector + 1)
+    else
+      n = HFBlocks_global(ieor(sector, 1) + 1)
+    endif
+  end function sector_count
+
+  function sector_image_index(sector, k) result(glob)
+  !---------------------------------------------------------------------------
+  ! Global spwf index of the k-th state of a sector in the doubled
+  ! basis. For a sector with stored spwfs this is its own k-th state;
+  ! for an image sector it is the k-th stored state of the time-reversed
+  ! partner sector (symmetry word XOR 1) - the stored-k <-> image-k
+  ! pairing. The caller time-reverses such a spinor itself where the
+  ! operator requires it.
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  !          k      - the state within the sector, 1 <= k <= sector_count
+  ! Output : glob   - the global spwf index serving as the k-th state
+  !---------------------------------------------------------------------------
+    integer, intent(in) :: sector, k
+    integer :: glob
+    integer :: partner
+
+    if (sector_stored(sector)) then
+      glob = sum(HFBlocks_global(1:sector)) + k
+    else
+      partner = ieor(sector, 1)
+      glob = sum(HFBlocks_global(1:partner)) + k
+    endif
+  end function sector_image_index
   
   function diag_of_mat(A) result(diag)
     !---------------------------------------------------------------------------
@@ -1935,6 +1998,10 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     !
     !       J_x = 1/2*( 0  1 ) + i z \partial_y - i y\partial_z
     !                 ( 1  0 )
+    !
+    ! NOTE: this kernel currently has no caller in production code. Its only
+    !  reference in the tree is the opposite-half purity print of the
+    !  angular-momentum testing arm (angular_momentum_testing.f90).
     !---------------------------------------------------------------------------
 
     real(KIND=dp), intent(in) :: wf1(mv,4), wf2(mv,4), dwf1(mv,3,4)
@@ -1947,8 +2014,8 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       ! Spin part
       angmom = angmom     + 0.5d0*(  wf2(i,1) * wf1(i,4)                       &
       &                            - wf2(i,2) * wf1(i,3)                       & 
-      &                            + wf2(i,3) * wf1(i,1)                       &
-      &                            - wf2(i,4) * wf1(i,2))                        
+      &                            + wf2(i,3) * wf1(i,2)                       &
+      &                            - wf2(i,4) * wf1(i,1))                        
       ! Orbital part
       angmom = angmom &
       &           + wf2(i,1) * meshgrid_shifted(i,3) * dwf1(i,2,1)             &
@@ -1978,6 +2045,10 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     !
     !       s_x = 1/2*( 0  1 )
     !                 ( 1  0 )
+    !
+    ! NOTE: this kernel currently has no caller anywhere in the tree; it is
+    !  kept as the imaginary half of the spin-x matrix elements for
+    !  completeness.
     !---------------------------------------------------------------------------
 
     real(KIND=dp), intent(in) :: wf1(mv,4), wf2(mv,4)
@@ -1989,8 +2060,8 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       ! Spin part
       sx = sx             + 0.5d0*(  wf2(i,1) * wf1(i,4)                       &
       &                            - wf2(i,2) * wf1(i,3)                       & 
-      &                            + wf2(i,3) * wf1(i,1)                       &
-      &                            - wf2(i,4) * wf1(i,2))                        
+      &                            + wf2(i,3) * wf1(i,2)                       &
+      &                            - wf2(i,4) * wf1(i,1))                        
     enddo
     sx = sx * dv
 
@@ -2828,14 +2899,22 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       !  perform_transfo: whether to apply the unitary transformation or not
       !
       ! Output:
-      !  J      : diagonal matrix elements of J
-      !  JTR    : real      part of the diagonal matrix elements of JT
-      !  JTI    : imaginary part of the diagonal matrix elements of JT
+      !  J      : diagonal matrix elements of J - only the array is zeroed
+      !           here; J(3,:) is filled by the caller from the block
+      !           machinery (design 14.5)
+      !  JTR    : real      part of the diagonal matrix elements of JT -
+      !           zeroed here, JTR(1,:) filled by the caller
+      !  JTI    : imaginary part of the diagonal matrix elements of JT -
+      !           zeroed here, JTI(2,:) filled by the caller
       !  J2     : matrix elements of J^2
       !  JJ     : "total angular momentum",i.e. J such that J(J+1) = sum_mu <J_mu^2>
-      !  spin   : matrix element of spin operator S
-      !  STR    : real      part of the diagonal matrix elements of ST
-      !  STI    : imaginary part of the diagonal matrix elements of ST
+      !  spin   : matrix element of spin operator S - only the array is
+      !           zeroed here; spin(3,:) is filled by the caller from the
+      !           block machinery (design 14.6)
+      !  STR    : real      part of the diagonal matrix elements of ST -
+      !           zeroed here, STR(1,:) filled by the caller
+      !  STI    : imaginary part of the diagonal matrix elements of ST -
+      !           zeroed here, STI(2,:) filled by the caller
       !  r2     : diagonal matrix elements of r2
       !  P      : diagonal matrix elements of parity operator P
       !----------------------------------------------------------------------------
@@ -2905,10 +2984,10 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
             der_index = 1
           endif
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-          ! Angular momenta
-          JTR(1,wave)  = angmom_xt_real(psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
-          JTI(2,wave)  = angmom_yt_imag(psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
-          J(3,wave)    = angmom_z_real( psi(:,:,si+i), psi(:,:,si+i),dpsi(:,:,:,der_index))
+          ! Angular momenta: the J-family diagonal slots (J(3,:), JTR(1,:),
+          ! JTI(2,:)) are no longer integrated here - the caller fills them
+          ! from the angular-momentum block machinery (design 14.5); this
+          ! loop keeps the quadratic, spin, radius and parity properties.
 
           J2(1,wave)     = angmom_x_quad(psi(:,:,si+i), dpsi(:,:,:,der_index), &
           &                              psi(:,:,si+i), dpsi(:,:,:,der_index))
@@ -2919,9 +2998,9 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
 
           JJ(wave) =  (-1.0d0 + sqrt(1.d0 + 4*sum(J2(:,wave))))/2.d0
 
-          STR (1,wave) = spin_xt_real(psi(:,:,si+i), psi(:,:,si+i))
-          STI (2,wave) = spin_yt_imag(psi(:,:,si+i), psi(:,:,si+i))
-          spin(3,wave) = spin_z_real (psi(:,:,si+i), psi(:,:,si+i))
+          ! The spin-family diagonal slots (spin(3,:), STR(1,:),
+          ! STI(2,:)) are filled by the caller from the angular-momentum
+          ! block machinery as well (design 14.6).
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! <r^2>
           r2(wave) = sum(sum(psi(:,:,si+i)**2,2) * sum(meshgrid**2,2)) * dv
@@ -3896,8 +3975,102 @@ subroutine Transfer_derpsi_complete(derpsi, wave, basis &
 
 end subroutine Transfer_derpsi_complete
 
+subroutine Basis_spinor_spwf(glob, basis, psi)
+  !-----------------------------------------------------------------------------
+  ! The spinor of the spwf with global index glob, in the selected basis.
+  !  The serial, global-index fetch that pairs with Derive_basis_spwf
+  !  (which see); the per-pair fills of the block-matrix operator
+  !  modules run on this convention.
+  !
+  !  Input:  glob - global spwf index, 1..nwt
+  !          basis - 1 = HF, 2 = CAN, 3 = DEN
+  !  Output: psi - the spinor, (mv, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob, basis
+  real(KIND=dp), intent(out) :: psi(:, :)
+
+  select case (basis)
+  case (1)
+    psi = HFPsi(:, :, glob)
+  case (2)
+    psi = canpsi(:, :, glob)
+  case (3)
+    psi = denpsi(:, :, glob)
+  case default
+    call stp('Basis_spinor_spwf: basis must be 1 = HF, 2 = CAN or 3 = DEN.')
+  end select
+end subroutine Basis_spinor_spwf
+
+subroutine Derive_basis_spwf(glob, direction, basis, derpsi)
+  !-----------------------------------------------------------------------------
+  ! The derivative of the spwf with global index glob, in the selected
+  ! basis and direction: the stored derivative when the run keeps them,
+  ! otherwise the Derive_X/Y/Z_spwf primitives with the per-state
+  ! reflection signs.
+  !
+  ! Input:  glob   - global spwf index, 1..nwt
+  !         direction - derivative direction, 1 = x, 2 = y, 3 = z
+  !         basis  - 1 = HF, 2 = CAN, 3 = DEN
+  ! Output: derpsi - the derivative, (mv, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob, direction, basis
+  real(KIND=dp), intent(out) :: derpsi(:, :)
+  real(KIND=dp), pointer     :: psis(:, :, :)
+  real(KIND=dp), pointer :: dpsis(:, :, :, :)
+  nullify (psis, dpsis)
+  select case (basis)
+  case (1)
+    psis => HFPsi
+    dpsis => HFdPsi
+  case (2)
+    psis => CANPsi
+    dpsis => CANdPsi
+  case (3)
+    psis => DENpsi
+    dpsis => DENdPsi
+  case default
+    call stp('Derive_basis_spwf: basis must be 1 = HF, 2 = CAN or 3 = DEN.')
+  end select
+  if (store_derivatives) then
+    derpsi = dpsis(:, direction, :, glob)
+  else
+    select case (direction)
+    case (1)
+      call Derive_X_spwf(psis(:, :, glob), sx(:, glob), derpsi)
+    case (2)
+      call Derive_Y_spwf(psis(:, :, glob), sy(:, glob), derpsi)
+    case (3)
+      call Derive_Z_spwf(psis(:, :, glob), sz(:, glob), derpsi)
+    case default
+      call stp('Derive_basis_spwf: direction must be 1, 2 or 3 (x, y, z).')
+    end select
+  endif
+end subroutine Derive_basis_spwf
+
+subroutine Gradient_complete_spwf(glob, derpsi)
+  !-----------------------------------------------------------------------------
+  ! The complete gradient (x, y and z) of the stored HF spinor with
+  !  global index glob: the stored derivatives when the run keeps them,
+  !  otherwise the Derive_X/Y/Z_spwf primitives with the per-state
+  !  reflection signs.
+  !
+  !  Input:  glob - global spwf index, 1..nwt
+  !  Output: derpsi - the complete gradient, (mv, 3, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob
+  real(KIND=dp), intent(out) :: derpsi(:, :, :)
+
+  if (store_derivatives) then
+    derpsi = HFdpsi(:, :, :, glob)
+  else
+    call Derive_X_spwf(HFPsi(:, :, glob), sx(:, glob), derpsi(:, 1, :))
+    call Derive_Y_spwf(HFPsi(:, :, glob), sy(:, glob), derpsi(:, 2, :))
+    call Derive_Z_spwf(HFPsi(:, :, glob), sz(:, glob), derpsi(:, 3, :))
+  endif
+end subroutine Gradient_complete_spwf
+
 !-------------------------------------------------------------------------------
-! A natural place for this routine would be in basis_transform.f90, but it is 
+! A natural place for this routine would be in basis_transform.f90, but it is
 ! needed in this module....
 !-------------------------------------------------------------------------------
  

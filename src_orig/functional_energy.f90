@@ -571,8 +571,7 @@ $EREAR
     ! Note
     ! (*) that no symmetries have been used yet at this point
     ! (*) I have not explicitly kept track of the vector nature of P.
-    ! (*) The matrix elements of nabla are calculated in compnablamelements
-    !     in the densities module.
+    ! (*) the matrix elements of nabla come from the linear_momentum module
     !---------------------------------------------------------------------------
     ! There is also a phenomenological way to include the two-body part as a
     ! rescaling of the one-body part, as documented in
@@ -591,14 +590,24 @@ $EREAR
     !
     ! It is activated by putting COM1Body = 3, COM2BODY = 0.
     !---------------------------------------------------------------------------
+    use linear_momentum,   only: Nabla_half_bm, AX_X, AX_Y, AX_Z
+    use block_matrix_module, only: block_matrix
+
     real(KIND=dp), intent(out)    :: comcorr(2,2)
     logical, intent(in)           :: override_2body
     real(KIND=dp), intent(in)     :: kin(2)
 
     integer       :: it, i,j
 $NTR integer       :: B, ibar, jbar, ii, jj, N, N2, N3, N4, si
-    real(KIND=dp) :: NablaMElements(3,2,nwt,nwt), fac
+    ! Gradient matrix elements per component
+    type(block_matrix) :: Mx, My, Mz
+    real(KIND=dp), allocatable :: NablaME_x(:,:), NablaME_y(:,:)
+    real(KIND=dp), allocatable :: NablaME_z(:,:)
     real(KIND=dp) :: Butler_t, Butler_f, prefac(2)
+    real(KIND=dp) :: fac
+    ! Per-direction ph and pp contributions before the prefactor and the
+    !  doubled-basis contraction
+    real(KIND=dp) :: COM2_ph(3,2), COM2_pp(3,2)
 
     call start_timer(T_com)
     call start_timer(T_com1)
@@ -637,36 +646,40 @@ $NTR    endif
       !-------------------------------------------------------------------------
       call start_timer(T_com2)
 
-      NablaMElements = compNablaMelements()
+      ! The gradient matrix elements from the linear_momentum generators,
+      !  as block matrices over the stored basis - the scenario-blind
+      !  lane: the honest trio when T is broken, the folded pair for x/y
+      !  when T is conserved.
+      Mx = Nabla_half_bm(AX_X, 'DEN')
+      My = Nabla_half_bm(AX_Y, 'DEN')
+      Mz = Nabla_half_bm(AX_Z, 'DEN')
       call start_timer(T_com2_summation)
 
       COMCorrection(2,:) = 0.0
-      COM2pp = 0.0 ; COM2ph = 0.0 ; COM2_pp_debug = 0.0 ; COM2_ph_debug=0.0
-      do i=1,nwt
-         ! We sum over all possible (i,j) pairs, the matrix elements are
-         ! correctly calculated either way.
-         it = 1
-         if(i.gt.nwn) it = 2
-         do j=1,nwt
-            ! + sum_ij rho_ii rho_jj |Nabla_ij|^2
-            ! v^2 v^2 part
-            fac = rho_can(i)*rho_can(j)
-$TR         fac = fac / 4.0d0 ! rho_can is twice too large if T is conserved
-            COM2_ph_debug(1,it) = COM2_ph_debug(1,it) + fac*NablaMElements(1,1,i,j)**2
-            COM2_ph_debug(2,it) = COM2_ph_debug(2,it) + fac*NablaMElements(2,2,i,j)**2
-            COM2_ph_debug(3,it) = COM2_ph_debug(3,it) + fac*NablaMElements(3,1,i,j)**2
-$TR         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-$TR         ! - sum_ij kappa^*{i ibar} kappa^*_{i ibar} kappa_{jbar j}
-$TR         !                                    Nabla_{i j} \Nabla_{ibar jbar}
-$TR         ! uv uv part
-$TR         ! (in the case of conserved time-reversal)
-$TR         fac = kappa_can(i)*kappa_can(j)
-$TR         COM2_pp_debug(1,it) = COM2_pp_debug(1,it) + fac*NablaMElements(1,1,i,j)**2
-$TR         COM2_pp_debug(2,it) = COM2_pp_debug(2,it) + fac*NablaMElements(2,2,i,j)**2
-$TR         COM2_pp_debug(3,it) = COM2_pp_debug(3,it) + fac*NablaMElements(3,1,i,j)**2
-         enddo
-      enddo
+      COM2pp = 0.0 ; COM2ph = 0.0 ; COM2_pp = 0.0 ; COM2_ph=0.0
 
+      ! + sum_ij rho_ii rho_jj |Nabla_ij|^2 : the particle-hole part as
+      !  the weighted norm of the represented matrix, the isospin split
+      !  by the row-group argument (neutrons first, as in rho_can).
+      COM2_ph(1,1:2) = Mx%contract(rho_can, rho_can, nwn)
+      COM2_ph(2,1:2) = My%contract(rho_can, rho_can, nwn)
+      COM2_ph(3,1:2) = Mz%contract(rho_can, rho_can, nwn)
+$TR   COM2_ph = COM2_ph/4.0d0 ! rho_can is twice the per-state occupation
+
+$TR   ! - sum_ij kappa^*_{i ibar} kappa_{jbar j}
+$TR   !       Nabla_{i j} Nabla_{ibar jbar} : the pairing part, the same
+$TR   !  weighted norm with the kappa_can weights; the half-sum doubling
+$TR   !  happens with the prefactor below.
+$TR   COM2_pp(1,1:2) = Mx%contract(kappa_can, kappa_can, nwn)
+$TR   COM2_pp(2,1:2) = My%contract(kappa_can, kappa_can, nwn)
+$TR   COM2_pp(3,1:2) = Mz%contract(kappa_can, kappa_can, nwn)
+
+$NTR   ! The mirrored double sum over the conjugate pairs still walks the
+$NTR   !  dense expansion of the honest trio: the fold/mirror contract of
+$NTR   !  design 15.8 is not block-served yet.
+$NTR   NablaME_x = Mx%dense()
+$NTR   NablaME_y = My%dense()
+$NTR   NablaME_z = Mz%dense()
 $NTR      si = 0
 $NTR      do B=1,8,4 ! This is essentially an isospin loop now
 $NTR        N  = HFblocks_global(B) ; if(N.eq.0) cycle
@@ -687,15 +700,15 @@ $NTR            ! (in the case of broken time-reversal)
 $NTR            jj   = si +  j
 $NTR            jbar = conjugp(jj) ; if(jbar .eq.0) cycle
 $NTR            fac = -  kappa_can(ii)*kappa_can(jbar)
-$NTR            COM2_pp_debug(3,it) = COM2_pp_debug(3,it) &
-$NTR            &                   + fac * NablaMElements(3,1,ii,jj)          &
-$NTR            &                         * NablaMElements(3,1,ibar,jbar)
-$NTR            COM2_pp_debug(1,it) = COM2_pp_debug(1,it) &
-$NTR            &                   + fac * NablaMElements(1,1,ii,jj)          &
-$NTR            &                         * NablaMElements(1,1,ibar,jbar)
-$NTR            COM2_pp_debug(2,it) = COM2_pp_debug(2,it) &
-$NTR            &                   - fac * NablaMElements(2,2,ii,jj)          &
-$NTR            &                         * NablaMElements(2,2,ibar,jbar)
+$NTR            COM2_pp(3,it) = COM2_pp(3,it) &
+$NTR            &                   + fac * NablaME_z(ii,jj)          &
+$NTR            &                         * NablaME_z(ibar,jbar)
+$NTR            COM2_pp(1,it) = COM2_pp(1,it) &
+$NTR            &                   + fac * NablaME_x(ii,jj)          &
+$NTR            &                         * NablaME_x(ibar,jbar)
+$NTR            COM2_pp(2,it) = COM2_pp(2,it) &
+$NTR            &                   - fac * NablaME_y(ii,jj)          &
+$NTR            &                         * NablaME_y(ibar,jbar)
 $NTR            ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 $NTR          enddo
 $NTR        enddo
@@ -706,18 +719,18 @@ $NTR      enddo
       ! The prefactor f
       prefac=hbm*nucleonmass/(neutrons*nucleonmass(1) + protons*nucleonmass(2))
       do it=1,2
-        COM2_ph_debug(:,it) = prefac(it) * COM2_ph_debug(:,it)
-        COM2_pp_debug(:,it) = prefac(it) * COM2_pp_debug(:,it)
+        COM2_ph(:,it) = prefac(it) * COM2_ph(:,it)
+        COM2_pp(:,it) = prefac(it) * COM2_pp(:,it)
       enddo
       ! In the case of Time-reversal conservation, we summed over only half
       ! the states
-$TR   COM2_ph_debug = 2*COM2_ph_debug
-$TR   COM2_pp_debug = 2*COM2_pp_debug
+$TR   COM2_ph = 2*COM2_ph
+$TR   COM2_pp = 2*COM2_pp
 
       ! Summing the three directions
       do it=1,2
-        COM2ph(it) = sum(COM2_ph_debug(:,it))
-        COM2pp(it) = sum(COM2_pp_debug(:,it))
+        COM2ph(it) = sum(COM2_ph(:,it))
+        COM2pp(it) = sum(COM2_pp(:,it))
       enddo
 
       ! The final relevant energy is the sum of ph and pp contributions
@@ -995,6 +1008,9 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     
     use fission_MOI
     use densities
+    use moments, only: Qlm_spme_fm
+    use linear_momentum, only : Nabla_spme_matrix, AX_Z
+    use block_matrix_module, only: block_matrix
     
     1 format (' Pushing model                 M_0 (MeV/c^2)')
     2 format (25x, 'neutrons        protons          total', / &
@@ -1004,18 +1020,18 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     7 format (1x, 80('-'),/, &
     &         '   Am               | ', 3f16.5, /, 80('-'))
     
-    real(KIND=dp), allocatable :: NablaMElements(:,:,:,:)
     real(KIND=dp) :: mat(2,2), Pmat(2,2), totalmass
       
+    type(block_matrix) :: Pz
     real(KIND=dp) :: Psp(nwt,nwt), Qsp(nwt,nwt), hbar
     real(KIND=dp) :: P20(nwt,nwt), Q20(nwt,nwt)
-    
+
     ! Calculate hbar to make its use consistent
     hbar =  sqrt(hbm(1) * 2  * 0.5 * sum(nucleonmass))
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-    ! Calculate single-particle matrix elements of nabla_z 
-    NablaMElements = compNablaMElements()
-    Psp            =  NablaMElements(3,1,:,:) 
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Calculate single-particle matrix elements of nabla_z
+    call Nabla_spme_matrix(AX_Z, 'DEN', Pz)
+    Psp            =  Pz%dense()
     if(pairingtype.eq.2) then
       ! Attention, in a HFB calculation these are the matrix elements in the 
       ! canonical basis, while Bogoliubov refers to the HF basis. So, we 
@@ -1028,9 +1044,9 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
         
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Calculate single-particle matrix elements of z-c.o.m. coordinate
-    Qsp            = sqrt(4*pi/3) * Qlm_spme(1,0,.false.) * 10 
-                    ! Q10 = sqrt(3/4pi) * z 
-                    ! and the routine Qlm_spme uses units of b^1/2 => factor 10
+    Qsp            = sqrt(4*pi/3) * Qlm_spme_fm(1,0,.false.)
+                    ! Q10 = sqrt(3/4pi) * z, single-particle matrix
+                    ! elements in fm units from the block_matrix generator
     Qsp(1:nwn,1:nwn)         =      Qsp(1:nwn,1:nwn)        /(neutrons+protons)
     Qsp(nwn+1:nwt,nwn+1:nwt) =      Qsp(nwn+1:nwt,nwn+1:nwt)/(protons +neutrons)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

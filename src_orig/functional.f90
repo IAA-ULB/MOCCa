@@ -85,7 +85,7 @@ module functional
                     mpi_rank, mv, neutrons, nx, ny, nz, pi, protons,   &
                     reduZ, rps, simulate_spherical_bc,                 &
                     store_derivatives, stp
- use densities, only: CompNablaMelements, denddpsi, denpsi,              &
+ use densities, only: denddpsi, denpsi,                                   &
                      Density, print_maxval,                            &
                      sx_rho, sx_rho_antisym, sy_rho, sy_rho_antisym,    &
                      sz_rho, sz_rho_antisym
@@ -156,9 +156,6 @@ module functional
     ! Separation of 2-body Centre-of-mass correction into particle-hole
     ! and pairing parts for diagnostic printing
     real(KIND=dp) :: COM2pp(2), COM2ph(2)
-    ! Debugging quantities for the COM2body correction: a separation of all
-    ! these energies according to Cartesian direction
-    real(KIND=dp) :: COM2_pp_debug(3,2), COM2_ph_debug(3,2)
     ! Two definitions of the pairingenergy: one obtained by summing the gaps
     ! and one by integrating the particle-particle part of the functional
     real(KIND=dp) :: PairingEnergy(2), PairDenEnergy(2)
@@ -563,15 +560,6 @@ $PRINTCOEF_PAIR
      print 62 , COMcorrection(2,:), sum(COMcorrection(2,:))
      print 621, COM2ph(:), sum(COM2ph(:))
      print 622, COM2pp(:), sum(COM2pp(:))
-
-     !print *, 'DEBUG'
-     !print ('(a3, 3f15.6)'), 'ph X',COM2_ph_debug(1,:)
-     !print ('(a3, 3f15.6)'), 'ph Y',COM2_ph_debug(2,:)
-     !print ('(a3, 3f15.6)'), 'ph Z',COM2_ph_debug(3,:)
-     !print ('(a3, 3f15.6)'), 'pp X',COM2_pp_debug(1,:)
-     !print ('(a3, 3f15.6)'), 'pp Y',COM2_pp_debug(2,:)
-     !print ('(a3, 3f15.6)'), 'pp Z',COM2_pp_debug(3,:)
-     !print *
     endif
 
     if(rotcorr .ne.  0 .or. vibcorr .ne. 0) then
