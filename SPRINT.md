@@ -79,6 +79,11 @@ Deferred / parked (not lost - do not re-litigate):
 - FAM rows beyond step 5 (CompNablaMelements deletion, test_RP_commutator)
   - deferred by user direction; see DECISIONS.md D-3/D-4.
 - Spin operators beyond J (the spin_* kernels) - no design section yet.
+- MPI validity of the block-matrix generators (D-10, 2026-12-09): the
+  generators read spwf storage with global indices; under MPI that
+  crashes/garbles. Property updates are skipped on NPROCS > 1
+  (mocca.f90), the CI `parallel` job is disabled - re-enable together
+  with MPI-aware generator fills. See DECISIONS.md D-10.
 
 ## Conventions (user-confirmed; full reasoning in commit messages and design)
 

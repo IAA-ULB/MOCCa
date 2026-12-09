@@ -337,9 +337,15 @@ jobs:
             testing/integration/logs/cranking.${{ env.SUFFIX }}.out.omega
           retention-days: 2
 
+  # DISABLED (2026-12-09, D-10 in DECISIONS.md): the block-matrix
+  # generators read spwf storage with global indices, which is invalid
+  # under MPI (rank-local HFdPsi/HFPsi storage) - calcJ2andBelyaev
+  # segfaults/garbles on MPI ranks. Re-enable once the generators are
+  # MPI-aware or an MPI fill arm exists (DECISIONS.md D-10).
   parallel:
+    if: false
     needs: compile-mf-nuclei
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'parallel'
+
     runs-on: ubuntu-latest
     container: ghcr.io/iaa-ulb/mocca-ci-oneapi:latest
     strategy:

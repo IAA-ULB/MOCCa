@@ -184,7 +184,7 @@ contains
            &                   guessgaps, SolvePairing, rho_pairing,     &
            &                   kappa_pairing, rho_can, kappa_can,        &
            &                   calc_avg_gap
-      use geninfo,       only: store_derivatives
+      use geninfo,       only: store_derivatives, NPROCS
       use densities,     only: Density, densit, construct_canonical_basis
       use moments,       only: CalculateMoments, adapt_COM
       use functional,    only: potentials_read,calcPotentials,           &
@@ -258,10 +258,16 @@ contains
 
       ! Update all spwf properties
 #if(PASTA == 0)
-      ! the memory and CPU time requirements of these routine scale very badly...
-      call update_spwf_properties_HF() !
-      if (PairingType == 2) call update_spwf_properties_CAN()
-      print_adv_spwf_properties = .true.
+      if (NPROCS == 1) then
+        ! the memory and CPU time requirements of these routine scale very
+        !  badly; the machinery they feed also assumes all spwfs are
+        !  rank-local (see docs/map.md gotchas), so skip on MPI runs
+        call update_spwf_properties_HF() !
+        if (PairingType == 2) call update_spwf_properties_CAN()
+        print_adv_spwf_properties = .true.
+      else
+        print_adv_spwf_properties = .false.
+      endif
 #else
       print_adv_spwf_properties = .false.
 #endif
@@ -309,7 +315,7 @@ contains
      !---------------------------------------------------------------------------
       use compilation,   only: dp
       use geninfo,       only: MaxIter, d2H_freeze, FreezeIter, PrintIter
-      use geninfo,       only: store_derivatives, to_upper, stp
+      use geninfo,       only: store_derivatives, to_upper, stp, NPROCS
       use wavefunctions, only: sphamil, HFTransfo, spenergies, deriveHF
       use densities,     only: Density, densit, construct_canonical_basis
       use densities,     only: sx_rho, sy_rho, sz_rho
@@ -406,7 +412,7 @@ contains
          call ReadjustAllMoments(1) ! TODO: remove the input dependence here...
          call ReadjustAllMoments(2)
          ! Update value of the average angular momentum
-         if (check_cranking() .and. .not. crank_smooth) then
+         if (NPROCS == 1 .and. check_cranking() .and. .not. crank_smooth) then
             call update_spwf_properties_HF()
             if (PairingType == 2) call update_spwf_properties_CAN()
          end if

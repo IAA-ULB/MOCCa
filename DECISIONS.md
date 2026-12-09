@@ -8,6 +8,57 @@ before deciding.
 
 ## Open - user to decide
 
+### D-10 Block-matrix generators are not MPI-valid — DECIDED (2026-12-09, option C)
+
+Wouter: skip the J/spin property machinery on MPI, like PASTA already
+does — these quantities are not needed on MPI runs. The `parallel` CI
+job is disabled (`if: false`, comment points back here); re-enable it
+once the generators are made MPI-valid (option A: designated-rank
+block fills via the transfer routines, keeping block_matrix_module
+rank-free) — that work is deferred, not lost. The interim
+NPROCS == 1 guards at both update_spwf_properties call sites in
+mocca.f90 stand as the permanent shape for the property machinery.
+Still true and worth fixing when MPI work resumes: the dense
+calcJ2andBelyaev path silently reads wrong slots on MPI ranks.
+
+Evidence: the ifx `parallel (NLO, ifx)` CI job (runs 48093170929,
+48257346276) segfaults at startup; reproduced locally in the oneapi
+container with resolved tracebacks. Root cause: `Jm_derive` (and every
+`HFPsi(:, :, g)` read with a global index in the block fillers) assumes
+all spwfs are resident; under MPI `HFdPsi` is allocated `nwt_local`
+(wavefunctions.f90:422) and `HFPsi` holds only the rank's share beyond
+its `nwt_local` slots - out-of-bounds read (crash) or wrong-slot read
+(silent garbage). The legacy loops of calcJ2andBelyaev were MPI-aware
+(rank_map/spwf_inverse + transfer_psi/transfer_derpsi, see
+b157aff9^ momentsofinertia.f90:270-283); the block-matrix migration
+(b157aff9, c2902b87) dropped that. Serial builds are unaffected
+(global == local), which is why only the parallel job is red.
+
+Interim guards landed (uncommitted): update_spwf_properties_HF/CAN
+skipped on NPROCS > 1 at both mocca.f90 call sites - these are
+diagnostics, and skipping matches the PASTA precedent. NOT sufficient:
+calcJ2andBelyaev runs on every print iteration via CalcEnergy
+(calc_expensive), and its MOI corrections feed the energy the parallel
+test compares; a skip would change MPI energies, not just crash.
+
+Options:
+- A. Make the generators MPI-aware: per stored block, the designated
+  rank (rank_map of the block's first spwf) computes it, fetching
+  partner spinors/derivatives through the existing transfer_psi /
+  transfer_derpsi pattern; result broadcast. Consumers unchanged; the
+  biggest effort, and it must respect D-8 (marker-free consumers).
+- B. Keep a dedicated MPI-aware fill arm for the block-served
+  consumers under MPI (the legacy loops, $MPI-guarded), block path for
+  serial. Dual paths; smallest physics risk.
+- C. Serial-only sprint, stated: guard calcJ2andBelyaev off under MPI
+  and accept that the parallel test cannot run its energy comparison
+  until A or B - the job then tests nothing and should be disabled.
+
+Constraint from AGENTS.md: block_matrix_module stays rank-free; the
+sprint is declared serial-only, so whichever option lands, the module
+itself must not grow rank logic - the MPI awareness belongs in the
+generator family (angular_momentum.f90) or the caller.
+
 ### D-1 Folded-composite class labelling (JxT/JyT) — DECIDED (2026-12-07, by implementation)
 
 The measured folded-kinds resolution (design §14.1/§14.2/§2d) is operational,

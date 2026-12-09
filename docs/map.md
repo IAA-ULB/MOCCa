@@ -96,3 +96,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
   segfaults (gfortran short-circuits and hides this). Nest the
   `present()` check; see the lin/`TR_composite` guard of
   `init_block_matrix` for the pattern.
+- The block-matrix generators assume every spwf is resident locally;
+  under MPI `HFdPsi` is allocated `nwt_local` and `HFPsi` holds only
+  the rank's share (D-10 in DECISIONS.md). MPI consumers must map
+  through rank_map/spwf_inverse + the transfer routines, or skip the
+  block-served work (the property updates do).
