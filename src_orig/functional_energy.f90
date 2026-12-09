@@ -571,9 +571,7 @@ $EREAR
     ! Note
     ! (*) that no symmetries have been used yet at this point
     ! (*) I have not explicitly kept track of the vector nature of P.
-    ! (*) the matrix elements of nabla come from the linear_momentum
-    !     module on block_matrix (design 15); the legacy compnablamelements
-    !     in the densities module stays as its A/B oracle.
+    ! (*) the matrix elements of nabla come from the linear_momentum module
     !---------------------------------------------------------------------------
     ! There is also a phenomenological way to include the two-body part as a
     ! rescaling of the one-body part, as documented in
@@ -598,9 +596,7 @@ $EREAR
 
     integer       :: it, i,j
 $NTR integer       :: B, ibar, jbar, ii, jj, N, N2, N3, N4, si
-    ! Gradient matrix elements per component (design 15.5 row 2): the
-    ! stored half that matters for the COM sums, dense over the full
-    ! stored basis - x/z carry the Re half, y the Im half.
+    ! Gradient matrix elements per component
     real(KIND=dp), allocatable :: NablaME_x(:,:), NablaME_y(:,:)
     real(KIND=dp), allocatable :: NablaME_z(:,:)
     real(KIND=dp) :: Butler_t, Butler_f, prefac(2)
@@ -644,14 +640,8 @@ $NTR    endif
       call start_timer(T_com2)
 
       ! The gradient matrix elements from the linear_momentum generators
-      ! on block_matrix (design 15), in the canonical 'DEN' basis of rho_can
-      ! and kappa_can - scenario-blind per D-8: the honest trio in
-      ! TR-broken builds, the TR-folded twins plus the honest nabla_z in
-      ! TR-conserving ones, the choice on goodqn bit 4 inside the
-      ! producer - the same array contents the legacy compNablaMelements
-      ! carried (the unit arm of linear_momentum_testing is the A/B), one
-      ! dense array per component in the legacy half conventions: x/z
-      ! the Re half [legacy slot (mu,1)], y the Im half [legacy slot (2,2)].
+      !  These are represented as block matrices - note that some of these 
+      !  naturally carry intrinsic T operations if time-reversal is conserved.
       NablaME_x = Nabla_half_fm(AX_X, 'DEN')
       NablaME_y = Nabla_half_fm(AX_Y, 'DEN')
       NablaME_z = Nabla_half_fm(AX_Z, 'DEN')
@@ -1031,10 +1021,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     ! Calculate hbar to make its use consistent
     hbar =  sqrt(hbm(1) * 2  * 0.5 * sum(nucleonmass))
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-    ! Calculate single-particle matrix elements of nabla_z in the canonical
-    ! ('DEN') basis from the linear_momentum generator on block_matrix (design
-    ! 15.5 row 3): the honest z-component, Re half - identical content to the
-    ! legacy compNablaMElements slot (3,1).
+    ! Calculate single-particle matrix elements of nabla_z 
     Psp            =  Nabla_half_fm(AX_Z, 'DEN')
     if(pairingtype.eq.2) then
       ! Attention, in a HFB calculation these are the matrix elements in the 

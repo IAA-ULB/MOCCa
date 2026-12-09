@@ -38,16 +38,14 @@ contains
       ! meta-codes that want to run MOCCa multiple times.
       !==============================================================================
       use compilation,   only: dp
-      use geninfo,       only: MPI_RANK, unit_test
+      use geninfo,       only: MPI_RANK
       use IO,            only: ReadInput, PrintInput, write_advanced_output
       use IO,            only: readwavefunction, outputfilename, writewavefunction
       use fission_MOI,   only: calc_collective_inertia, print_collective_inertia
       use fission_MOI,   only: N_inertia
-      use moments_testing, only: run_moments_tests
-      use angular_momentum_testing, only: run_angular_momentum_tests
-      use linear_momentum_testing, only: run_linear_momentum_tests
       use version,       only: print_header
       use derivatives,   only: inilag
+      use unit_testing,  only: run_unit_tests
       use timing,        only: start_timer, stop_timer, print_all_timers, T_MOCCa,&
            &                   initialize_all_timers
 #if(USE_MPI > 0)
@@ -56,8 +54,7 @@ contains
       ! This include statement is not particularly elegant, but appending it with an
       ! 'only'-list seems to generate behaviour that is not consistent across compilers.
 #endif
-
-
+      ! unit testing
       !------------------------------------------------------------------------------
       ! Convergence signals
       ! Iteration counter
@@ -110,15 +107,9 @@ contains
       ! Go out and try to reach convergence, only to fail time and time again....
       call run_mean_field(iteration, iomsg)
       !------------------------------------------------------------------------------
-      ! Optionally run the angular-momentum and moments unit tests on the
-      ! final mean-field state. Both suites are armed with unit_test = .true.
-      ! in &mesh/; the angular-momentum suite returns on success so the
-      ! moments tests (which terminate the program) still run afterwards.
-      if (unit_test) call run_angular_momentum_tests()
-      if (unit_test) call run_linear_momentum_tests()
-      ! Note: contains an exit statement! Arming the flag does not result in
-      ! a physics calculation - no further analysis or output is produced.
-      if (unit_test) call run_moments_tests()
+      ! Optionally run the unit test suites on the final mean-field state.
+      ! Note: terminates the program if unit_test is set!
+      call run_unit_tests()
       !------------------------------------------------------------------------------
       ! Perform analysis on the final many-body state
       ! (i) calculate and print the collective moment of inertias
@@ -260,8 +251,8 @@ contains
 #if(PASTA == 0)
       if (NPROCS == 1) then
         ! the memory and CPU time requirements of these routine scale very
-        !  badly; the machinery they feed also assumes all spwfs are
-        !  rank-local (see docs/map.md gotchas), so skip on MPI runs
+        !  badly... and the block machinery they feed is rank-local storage:
+        !  skip the property machinery on MPI runs (see docs/map.md gotchas)
         call update_spwf_properties_HF() !
         if (PairingType == 2) call update_spwf_properties_CAN()
         print_adv_spwf_properties = .true.
@@ -884,11 +875,6 @@ contains
 
       type(sym_rotation) :: R_hfprops
 
-      ! The J-family diagonal slots come from the angular-momentum block
-      !  machinery (design 14.5): the stored-basis diagonal when the HF
-      !  basis is the diagonal one (diagsphamil), the full matrices
-      !  rotated by HFtransfo otherwise - the frame the legacy loops
-      !  integrated.
       if (diagsphamil .or. nwt .eq. 0) then
          call update_spwf_properties('HF', HFTRANSFO, .false.,           &
                                  &  HF_J, HF_JTR, HF_JTI, HF_J2, HF_JJ, & ! J-like stuff
@@ -925,12 +911,7 @@ contains
       use block_matrix_module, only: sym_rotation
 
       type(sym_rotation) :: R_canprops
-
-      ! The J-family slots in the CANONICAL frame: this wrapper runs for
-      !  HFB runs only, where the canonical basis differs from the HF
-      !  basis - the full objects rotated by cantransfo (the identity
-      !  rotation in the efficientHFB in-place convention), design 14.5.
-      !  The spin-family slots follow the same route (design 14.6).
+     
       call update_spwf_properties('CAN', CANTRANSFO, .false.,                &
                                 &  CAN_J, CAN_JTR, CAN_JTI, CAN_J2, CAN_JJ, & ! J-like stuff
                                 &  CAN_spin, CAN_STR, CAN_STI,              & ! spin-stuff

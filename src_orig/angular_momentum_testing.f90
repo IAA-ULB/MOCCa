@@ -69,8 +69,9 @@ module angular_momentum_testing
   !       Green here adjudicates the O(1) opposite-half purity prints as
   !       the reduced-mesh residues of 14.2b, never the reverse.
   !   (7) complete window, per component of the honest trio (design
-  !       15.8, D-7 15.9 row 3): the eager doubled-basis materialisation
-  !       of get_J_complete against the lean accessor on every block -
+  !       15.8, D-7 15.9 row 3): the arm-owned eager doubled-basis
+  !       materialisation (arm_build_window) against the lean accessor
+  !       on every block -
   !       the image-image content at full tau coverage, not sampled -
   !       plus the full_trace contract (its only nonzero-content member
   !       is J_z); degeneration asserted block by block in bit-4-clear
@@ -94,6 +95,7 @@ module angular_momentum_testing
   use wavefunctions,     only: spin_x_real, spin_y_imag, spin_z_real
   use wavefunctions,     only: spin_xt_real, spin_yt_imag
   use wavefunctions,     only: HFBlocks_global
+  use wavefunctions,     only: sector_stored, sector_image_index
   use wavefunctions,     only: TimeReverse
   use block_matrix_module, only: block_matrix, KIND_SYMMETRIC,                  &
   &                              KIND_ANTISYMMETRIC
@@ -102,7 +104,6 @@ module angular_momentum_testing
   use block_matrix_module, only: sym_rotation
   use angular_momentum,  only: AX_X, AX_Y, AX_Z
   use angular_momentum,  only: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block
-  use angular_momentum,  only: get_J_complete
   use angular_momentum,  only: Jmu_spme_diagonal
   use angular_momentum,  only: J_spwf_properties
   use angular_momentum,  only: Smu_spme_diagonal
@@ -1050,6 +1051,91 @@ contains
     call M%fill_blocks(ang_twin_fill, params)
   end subroutine arm_build_twin
 !===============================================================================
+  subroutine arm_build_window(mu, W)
+    !------------------------------------------------------------------------------
+    ! The arm-owned eager DEBUG WINDOW of design 15.8 (D-7, 15.9 row 3),
+    !  the complete doubled-basis matrix of the honest J_mu built by this
+    !  module's own arithmetic (Jm_oracle_kernel on materialised T-images
+    !  via TimeReverse - spinor and gradient alike, T commuting with the
+    !  gradient). Doubling: +i entries copied to their -i partner slots
+    !  (design 15.6 - pure XOR, no new type machinery); the init mask
+    !  carries every good quantum number except bit 4. In bit-4-clear
+    !  builds the window degenerates to the honest object.
+    !------------------------------------------------------------------------------
+    integer, intent(in)   :: mu
+    type(block_matrix), intent(out) :: W
+
+    type(ang_twin_params) :: params
+    integer :: counts(8), s, word, sty_class
+
+    if (iand(goodqn, 16) .eq. 0) then
+      call Jmu_honest_matrix(mu, W)
+      return
+    endif
+
+    counts(1:8) = HFBlocks_global(1:8)
+    do s = 1, 8
+      if (counts(s) .eq. 0) counts(s) = HFBlocks_global(ieor(s - 1, 1) + 1)
+    enddo
+
+    word = 1
+    if (mu .eq. AX_Z) word = 0
+    sty_class = STY_EVEN
+    if (mu .eq. AX_Y) sty_class = STY_ODD
+    call W%init(counts, word, HERMITIAN, sty_class, TAU_ANGFAM,             &
+    &           goodqn=iand(goodqn, 15))
+
+    if (W%nblocks .eq. 0) return
+    params%st = W%st
+    params%mu = mu
+    call W%fill_blocks(window_fill, params)
+  end subroutine arm_build_window
+!===============================================================================
+  subroutine window_fill(srow, scol, A, params)
+    !------------------------------------------------------------------------------
+    ! block_filler callback of the arm-owned window: one oracle-kernel
+    !  invocation per doubled-basis pair, index routing per (sector,
+    !  in-sector rank) through the accessor's sector bookkeeping - never
+    !  through the window's own sector bounds.
+    !------------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: m, n, r, c, k, gi, gj
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+    real(KIND=dp) :: derpsi_j(mv, 3, 4)
+
+    select type (params)
+    type is (ang_twin_params)
+      m = params%st(srow + 1) - params%st(srow)
+      n = params%st(scol + 1) - params%st(scol)
+      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
+        print *, 'window_fill: params%st inconsistent with the block.'
+        call stp('Sector bounds inconsistent in window_fill.')
+      endif
+
+      do c = 1, n
+        gj = sector_image_index(scol, c)
+        psi_j = HFPsi(:, :, gj)
+        call Jm_fresh_derive(psi_j, gj, derpsi_j)
+        if (.not. sector_stored(scol)) then
+          psi_j = TimeReverse(psi_j)
+          do k = 1, 3
+            derpsi_j(:, k, :) = TimeReverse(derpsi_j(:, k, :))
+          enddo
+        endif
+        do r = 1, m
+          gi = sector_image_index(srow, r)
+          psi_i = HFPsi(:, :, gi)
+          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
+          A(r, c) = Jm_oracle_kernel(params%mu, .false., psi_i, psi_j, derpsi_j)
+        enddo
+      enddo
+    end select
+  end subroutine window_fill
+!===============================================================================
   function tr_conserving_basis() result(istr)
     !------------------------------------------------------------------------------
     ! .true. when the stored basis carries no -i signature states (even
@@ -1499,7 +1585,7 @@ contains
 
     ifail = 0
     call Jmu_honest_matrix(mu, M)
-    call get_J_complete(mu, W)
+    call arm_build_window(mu, W)
 
     if (iand(goodqn, 16) .eq. 0) then
       ! Bit 4 clear: the window degenerates to the honest object.

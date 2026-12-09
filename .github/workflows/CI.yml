@@ -838,6 +838,74 @@ jobs:
           retention-days: 2
 
   #-----------------------------------------------------------------------------
+  # Unit tests of the angular-momentum machinery of the angular_momentum
+  # module (design summary section 14): the kernel-transpose mirror oracle,
+  # the structure/value/partner/purity checks of the honest and folded
+  # generators, the retrieval-contract checks and the complete-matrix window
+  # against the lean accessor, in the conservative, TR-broken and
+  # parity-broken builds.
+  #-----------------------------------------------------------------------------
+
+  angular_unit_tests:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'angular_unit_tests'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [NLO]
+        COMPILER: [gfortran]
+
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+      SUFFIX_T: ${{ matrix.CONFIG }}-T.${{ matrix.COMPILER }}.NUCLEI.serial
+      SUFFIX_P: ${{ matrix.CONFIG }}-P.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download conservative executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Download TR-broken executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX_T }}
+          path: exec/
+
+      - name: Download parity-broken executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX_P }}
+          path: exec/
+
+      - name: Make executables
+        run: |
+          chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+          chmod +x exec/MOCCa.${{ env.SUFFIX_T }}.exe
+          chmod +x exec/MOCCa.${{ env.SUFFIX_P }}.exe
+
+      - name: Run angular_unit_tests
+        run: |
+          cd testing/unit/
+          bash angular_unit_tests.sh ${{ env.SUFFIX }} ${{ env.SUFFIX_T }} ${{ env.SUFFIX_P }}
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: angular_unit_tests.${{ env.SUFFIX }}.logs
+          path: |
+            testing/unit/logs/angular_unit_tests.${{ env.SUFFIX }}.out
+            testing/unit/logs/angular_unit_tests.${{ env.SUFFIX_T }}.out
+            testing/unit/logs/angular_unit_tests.${{ env.SUFFIX_P }}.out
+          retention-days: 2
+
+  #-----------------------------------------------------------------------------
   # Unit tests of the symmetry-block matrix module itself (block_matrix_module,
   # design summary sections 3-6a): construction of the block list from the
   # HFBlocks bookkeeping, the fill callbacks, the dense expansion and the

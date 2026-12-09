@@ -39,7 +39,7 @@ module GenInfo
   !     Integers indicating the reduction of the Cartesian axes.
   !
   !   GOODQN   : $GOODQN
-  !     Good quantum numbers of the HF basis blocks (block-matrix design 2b):
+  !     Good quantum numbers of the HF basis blocks
   !     bit 0 = q(Rz), bit 1 = parity, bit 2 = Tz. A bit is set iff this
   !     build conserves the corresponding symmetry (bit 2 always).
   !
@@ -67,29 +67,12 @@ module GenInfo
   integer, parameter                     :: reduY = $REDUY
   integer, parameter                     :: reduZ = $REDUZ
   !-----------------------------------------------------------------------------
-  ! Good quantum numbers of the HF basis blocks in this build, with the same
-  !  bit assignment as the symmetry-block sector words (design summary of the
-  !  symmetry-block matrix, sections 2a and 2b):
-  !     bit 0 (1) : q(Rz)  good  - signature grades the basis blocks
-  !     bit 1 (2) : parity good  - parity grades the basis blocks
-  !     bit 2 (4) : Tz     good  - always: neutrons and protons never merge
-  !     bit 3 (8) : STy    good  - the y-time-simplex is conserved, all
-  !                 stored spwfs are its invariants, and operators of
-  !                 definite STy characteristic have purely real (even)
-  !                 or purely imaginary (odd) matrix elements
-  ! A quantum number is good iff the corresponding self-consistent symmetry
-  !  is conserved in this build; if it is broken, the states of both
-  !  characters are merged into a single storage block and the bit is clear.
-  !  Bits 0-2 mask the block pairing; bit 3 records the time simplex: the
-  !  init constructor of block_matrix_module takes the operator's physical
-  !  classes - Hermiticity and STy characteristic, derived kind = herm*sty
-  !  - and consumers read bit 3 to know whether an STy-tagged matrix is the
-  !  complete operator (omitted half identically zero) or one half of a
-  !  complex (re, im) pair.
-  ! Injected by Hephaestos ($GOODQN): a property of the build scenario, not
-  !  recoverable from runtime block counts. The init constructor of
-  !  block_matrix_module intersects the physical operator words with bits
-  !  0-2 of this mask and stores it verbatim.
+  ! Good quantum numbers of the HF basis blocks in this build
+  !     bit 0 (1) : q(Rz)  good  - signature quantum number can be used 
+  !     bit 1 (2) : parity good  - parity quantum number can be used
+  !     bit 2 (4) : Tz     good  - protons and neutrons can be separated
+  !     bit 3 (8) : STy    good  - spwfs are invariants of STy
+  ! 
   integer, parameter                     :: goodqn = $GOODQN
   !-----------------------------------------------------------------------------
   !Number of points in every direction and total number of points
@@ -106,10 +89,9 @@ module GenInfo
   real(KIND=dp)  :: dx = 0.8_dp
   real(KIND=dp)  :: dv = (0.8_dp**3)*(2**$NUMSYM)
   !---------------------------------------------------------------------------
-  ! Run the unit tests of the development testing modules on start-up (the
-  ! moments tests in the mean-field executable, the FAM tests in the FAM
-  ! executable): the tests run on the final mean-field state and the code
-  ! stops afterwards - this will not result in a physics calculation.
+  ! Run the unit tests of the development testing modules on start-up. 
+  ! The tests run on the final mean-field state and the code stops afterwards 
+  ! - this will not result in a physics calculation.
   ! Read through the &mesh/ namelist so it is available to every executable.
   logical        :: unit_test = .false.
   !-----------------------------------------------------------------------------

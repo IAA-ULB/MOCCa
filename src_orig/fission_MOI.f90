@@ -92,9 +92,8 @@ module fission_MOI
   integer, PARAMETER   :: inertia_m_hardcoded(4) = (/ 0, 2, 0, 2 /)
   !-----------------------------------------------------------------------------
   ! Development oracle switch for the symmetry-block migration of the
-  !  single-particle multipole matrix elements (design summary section
-  !  13.3): when true, calc_collective_inertia computes every requested
-  !  moment both the legacy way (Qlm_spme) and the new way
+  !  single-particle multipole matrix elements: when true, calc_collective_inertia
+  !  computes every requested moment both the legacy way (Qlm_spme) and the new way
   !  (Qlm_spme_matrix) and prints the maximal deviations of the two paths
   !  plus symmetry self-checks on the dense expansion. OFF BY DEFAULT,
   !  armed through the &inertia/ namelist; committed test inputs never
@@ -287,9 +286,7 @@ contains
     !
     ! Steps:
     !  (1) Calculate all the single-particle matrix elements of the Qlm
-    !      in the HF basis with routine Qlm_spme_fm (design section 13,
-    !      the symmetry-block generator), in fm^l units: the whole chain
-    !      below runs in fm-based units
+    !      in the HF basis with routine Qlm_spme_fm
     !  (2) Transform these matrix elements to the qp basis
     !      with routine calc_Q20
     !  (3) Sum the matrix elements, weighted with the appropriate power of 
@@ -335,16 +332,7 @@ contains
       m = inertia_m(i)
 
       ! Calculate all relevant single-particle matrix elements.
-      ! Design summary section 13.3, row 5: they come from the
-      !  symmetry-block generator (Qlm_spme_fm) in fm^l, and the whole
-      !  inertia chain runs in fm-based units from here. The b^(l/2)
-      !  units of the legacy Qlm_spme are restored only at the output
-      !  boundary (print_collective_inertia / write_inertias).
-      ! Hardcoded to consider only real parts at the moment.
       Qsp(:,:,i) = Qlm_spme_fm(l,m,.false.)
-      ! Development oracle for the symmetry-block migration of these matrix
-      !  elements (design summary section 13.3): off unless spme_oracle is
-      !  set in the &inertia/ namelist.
       if(spme_oracle) call Qlm_spme_oracle(l,m)
       if(pairingtype.eq.2) then
         ! Transform to the quasiparticle basis if needed

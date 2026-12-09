@@ -207,8 +207,6 @@ module fam
   ! 2: printing all function calls. Useful for debugging. 
   ! 3: printing all sp matrices at each iteration. Useful for debugging. 
   !-----------------------------------------------------------------------------
-  ! The unit_test flag that starts run_FAM_tests now lives in the &mesh/
-  ! namelist of the geninfo module, so it is available to every executable.
 
   interface get_ph_hp_blocks
     module procedure get_ph_hp_blocks_complex

@@ -22,68 +22,28 @@
 !
 !===============================================================================
 module angular_momentum
-!==============================================================================
+  !==============================================================================
+  ! Machinery for the matrix representation of angular momentum operators
+
+  !              J_x, J_y, J_z
   !
-  ! Single-particle matrix elements of the angular-momentum operators on
-  !  the symmetry-block matrix type (design summary section 14).
+  ! Properties:
+  !    - All operators are linear and hermitian
+  !    - All are time-odd and isospin-even
+  !    - J_x and J_z are STy-even
+  !    - J_y is STy-odd
   !
-  !  One interface, three objects (D-7 of 2026-11-20, design 14.3
-  !  amendment / 15.9 row 2): the public generators build the honest trio
+  ! Notes
+  !  - this module is free of Hephaestos-$ markers deliberately.
+  !     the block_matrix object carries all symmetry informatoin
+  !  - the matrix elements are computed with the angmom kernels
+  !     of the wavefunctions module.
   !
-  !   J_x, J_y, J_z  - the one-body operators over the stored basis.
-  !  J_x/J_y flip the z-signature (word 1), J_z conserves it (word 0);
-  !  all three are Hermitian, parity-even and isoscalar; J_y is the
-  !  STY_ODD member of the triad. In TR-conserving builds the word-1
-  !  partners of the stored sectors are empty, so honest J_x/J_y come
-  !  out as structural zeros there - the odd-m multipole precedent, no
-  !  special case.
-  !
-  !  The TR-folded content <a|J_mu T|b> is served by the get_J_block
-  !  accessor: the 15.8 retrieval contract of the gradient family in the
-  !  J shape - any block of the complete doubled-basis matrix on demand,
-  !  the fold materialised by the honest kernels on the TimeReverse
-  !  images of image-side states, the J_z image-image blocks by the tau
-  !  sign flip. The eager twin entry point of the first landing has
-  !  retired; the t-kernels of wavefunctions.f90 remain the owner of the
-  !  fold conventions, exercised by the unit arm as the reference the
-  !  accessor packaging is asserted against. The composites are
-  !  HERMITIAN as operators,
-  !      (J.T)^dagger = T^-1 J = +(J.T)   for MOCCa's FERMIONIC T**2=-1,
-  !  not a corollary of the linear-operator algebra of design 2a; their
-  !  class tags are pinned to the kernel-transpose oracle of the
-  !  angular_momentum_testing module (design 14.1): the oracle's mirror
-  !  measurement is the authority the tags have to agree with,
-  !  re-verified by the unit arm at every run - never re-derive the
-  !  kind signs.
-  !
-  ! The generators wrap the angmom kernels of wavefunctions.f90 VERBATIM -
-  !  one kernel invocation per stored pair, exactly the arithmetic of the
-  !  legacy loops of calcJ2andBelyaev_HFB, so those loops remain the A/B
-  !  oracle of the consumer migration (the step-3 precedent).
-  !
-  ! Scope decisions (design 14 and 14.3):
-  !  - this module is free of $-markers; consumers gate by symmetry
-  !    scenario downstream - only $TR-marked call sites may request
-  !    image-involving blocks from the accessor.
-  !  - single-node, serial semantics like the multipole generator: the
-  !    basis is indexed globally through HFpsi, matching the matrix's own
-  !    HFBlocks_global bookkeeping.
-  !
-  ! Conventions
-  ! ------------
-  !  *) The composite order is J.T acting on the ket: the kernels compute
-  !     < wf2 | J_mu T | wf1 > with the T-fold baked into their per-
-  !     component sign tables.
-  !  *) dwf1 is the complete gradient of wf1 only, exactly as the kernels
-  !     receive it in the legacy path; stored derivatives (HFdpsi) are used
-  !     when available, otherwise the Derive_X/Y/Z_spwf primitives with the
-  !     sx/sy/sz per-component reflection signs - the serial branch of
-  !     Transfer_derpsi_complete.
   !==============================================================================
   use compilation,       only: dp
   use geninfo
-  use wavefunctions,     only: HFPsi, HFdpsi, sx, sy, sz, nwt
-  use wavefunctions,     only: Derive_X_spwf, Derive_Y_spwf, Derive_Z_spwf
+  use wavefunctions,     only: HFPsi, nwt
+  use wavefunctions,     only: Gradient_complete_spwf
   use wavefunctions,     only: angmom_x_real, angmom_x_imag
   use wavefunctions,     only: angmom_y_real, angmom_y_imag
   use wavefunctions,     only: angmom_z_real, angmom_z_imag
@@ -102,22 +62,17 @@ module angular_momentum
   implicit none
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-  ! Component labels of the generators: 1 = x, 2 = y, 3 = z (the honest trio).
+  ! Component labels of the generators: 1 = x, 2 = y, 3 = z
   integer, parameter :: AX_X = 1
   integer, parameter :: AX_Y = 2
   integer, parameter :: AX_Z = 3
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - !
-  ! Time parity of the family (design 14.1, D-7 of 2026-11-20):
-  !  T J_mu T^-1 = -J_mu; the composite inherits it
-  !  (T(J.T)T^-1 = tau(J) (J.T)). Feeds the objects' tau metadata and the
-  !  accessor's image-image sign flip - the both-ways check of the unit
-  !  arm is the arbiter, never intuition.
+  ! Time parity of angular momentum operators
   integer, parameter :: TAU_ANGFAM = -1
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - !
-  ! State handed through the block_filler callback (design section 5): the
-  !  sector bounds of the matrix being filled and the object selector.
+  ! Information that fill_matrix needs to call the correct mesh-kernel
   type :: Jm_params
     integer :: st(0:8)     ! sector bounds of the matrix under construction
     integer :: mu          ! component: AX_X / AX_Y / AX_Z
@@ -138,7 +93,7 @@ module angular_momentum
   public :: AX_X, AX_Y, AX_Z
   public :: TAU_ANGFAM
   public :: Jm_params
-  public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block, get_J_complete
+  public :: Jmu_honest_matrix, Jmu_spme_matrix, get_J_block
   public :: Jmu_spme_diagonal
   public :: J_spwf_properties
   public :: Smu_honest_matrix, Smu_spme_matrix, get_S_block
@@ -152,20 +107,15 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jmu_honest_matrix(mu, me)
     !---------------------------------------------------------------------------
-    ! Stored half of the matrix elements of the honest J_mu, as one
-    !  symmetry-block matrix: Re for x/z (STY_EVEN, kind symmetric), Im
-    !  for y (STY_ODD, kind antisymmetric), all Hermitian. Words: 1 for
-    !  x/y (z-signature flipping), 0 for z; parity- and isospin-even.
-    !  Symmetry-forbidden objects are not an error: they store zero
-    !  matrices through empty block lists - guarding user input is the
-    !  caller's business.
+    ! Build the matrix elements of J_\mu among all of the spwfs that are
+    !  actually stored - i.e. without additional T-operations
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu : component selector, AX_X / AX_Y / AX_Z
     ! Output:
-    !   me : the stored half of the matrix elements (dimensionless)
+    !   me : the stored half of the matrix elements
     !---------------------------------------------------------------------------
-    integer, intent(in)           :: mu
+    integer, intent(in)             :: mu
     type(block_matrix), intent(out) :: me
 
     call Jm_build(mu, me)
@@ -173,14 +123,8 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jmu_spme_matrix(mu, me)
     !---------------------------------------------------------------------------
-    ! The consumer's one request per component, scenario-blind
-    !  (D-8 of 2026-11-20): the honest word-1 generators while T is
-    !  broken (goodqn bit 4 clear) and J_z in every build; while T is
-    !  conserved (bit 4 set) the honest x/y objects are structurally
-    !  zero over the stored half, so the same request serves the
-    !  TR-folded composite < i | J_mu T | j > instead. The scenario
-    !  stays with the object's bits, never a Hephaestos marker at the
-    !  call site.
+    ! A symmetry-blind way to construct the matrix elements of J_mu.
+    ! If T is conserved:  J_x, J_y incorporate an additional T
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu : component selector, AX_X / AX_Y / AX_Z
@@ -190,6 +134,7 @@ contains
     integer, intent(in)           :: mu
     type(block_matrix), intent(out) :: me
 
+    ! no extra handling needed if T is broken or J_z is requested
     if (mu .eq. AX_Z .or. .not. btest(goodqn, 4)) then
       call Jmu_honest_matrix(mu, me)
     else
@@ -199,20 +144,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jmu_spme_diagonal(mu, me)
     !---------------------------------------------------------------------------
-    ! The diagonal matrix elements only, in the packaging of the spwf
-    !  property tables (design 14.5, D-9): the T-FOLDED composite
-    !  diagonal for the signature-flipping components - Re <i|J_x T|i>,
-    !  Im <i|J_y T|i> - in EVERY build, honest J_z for the conserving
-    !  one. This is deliberately not the Jmu_spme scenario split: the
-    !  legacy tables print the folded composite as the spwf's "Jx"/"Jy"
-    !  in the TR-broken builds too.
-    !
-    ! The object is a diagonal_only block_matrix: the fill computes one
-    !  kernel invocation per state. Fill routes: with goodqn bit 4 set
-    !  the composite diagonal comes from the honest kernels on the
-    !  materialised T-image of the state itself (the accessor's fold
-    !  route, measured bit-identical to the t-kernel arithmetic); with
-    !  bit 4 clear the t-kernels run directly on the stored pairs.
+    ! Compute only the diagonal matrix elements of J_mu.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu : component selector, AX_X / AX_Y / AX_Z
@@ -281,10 +213,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jm_diag_z_fill(srow, scol, A, params)
     !---------------------------------------------------------------------------
-    ! Diagonal filler of the honest J_z: one kernel invocation per state,
-    !  < k | J_z | k > on the stored spinor and its gradient. The
-    !  off-diagonal elements are padding zeros, never a statement about
-    !  the operator.
+    ! Diagonal filler of J_z - offdiagonal ME's remain at zero
     !---------------------------------------------------------------------------
     integer, intent(in)   :: srow, scol
     real(KIND=dp), intent(out) :: A(:, :)
@@ -301,7 +230,7 @@ contains
       do k = 1, size(A, 2)
         g = params%st(scol) + k - 1
         psi = HFPsi(:, :, g)
-        call Jm_derive(psi, g, derpsi)
+        call Gradient_complete_spwf(g, derpsi)
         A(k, k) = angmom_z_real(psi, psi, derpsi)
       enddo
     end select
@@ -309,11 +238,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jm_diag_fold_fill(srow, scol, A, params)
     !---------------------------------------------------------------------------
-    ! Diagonal filler of the TR composite while T is conserved (goodqn
-    !  bit 4 set): the stored-row / image-column fold of the accessor,
-    !  restricted to its in-block diagonal - the honest kernel on the
-    !  state's own materialised T-image, spinor and gradient alike,
-    !  measured bit-identical to the t-kernel arithmetic (design 14.3).
+    ! Diagonal filler of J_mu.T - offdiagonal ME's remain at zero
     !---------------------------------------------------------------------------
     integer, intent(in)   :: srow, scol
     real(KIND=dp), intent(out) :: A(:, :)
@@ -330,7 +255,7 @@ contains
       do k = 1, size(A, 2)
         g = params%st(scol) + k - 1
         psi = HFPsi(:, :, g)
-        call Jm_derive(psi, g, derpsi)
+        call Gradient_complete_spwf(g, derpsi)
         psi = TimeReverse(psi)
         do c = 1, 3
           derpsi(:, c, :) = TimeReverse(derpsi(:, c, :))
@@ -342,10 +267,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine Jm_diag_t_fill(srow, scol, A, params)
     !---------------------------------------------------------------------------
-    ! Diagonal filler of the TR composite while T is broken (goodqn bit 4
-    !  clear): the t-kernels directly on the stored state, whose sign
-    !  tables carry the T-fold - the verbatim legacy arithmetic of the
-    !  spwf property loops.
+    ! Diagonal filler of J_mu - offdiagonal ME's remain at zero
     !---------------------------------------------------------------------------
     integer, intent(in)   :: srow, scol
     real(KIND=dp), intent(out) :: A(:, :)
@@ -362,7 +284,7 @@ contains
       do k = 1, size(A, 2)
         g = params%st(scol) + k - 1
         psi = HFPsi(:, :, g)
-        call Jm_derive(psi, g, derpsi)
+        call Gradient_complete_spwf(g, derpsi)
         if (params%mu .eq. AX_X) then
           A(k, k) = angmom_xt_real(psi, psi, derpsi)
         else
@@ -396,24 +318,12 @@ contains
   !----------------------------------------------------------------------------
   subroutine J_spwf_properties(J, JTR, JTI, R)
     !---------------------------------------------------------------------------
-    ! The spwf property tables service (design 14.5, D-9): fill the
-    !  J-family diagonal slots of update_spwf_properties' output arrays
-    !  - JTR(1,:) = Re <i|J_x T|i>, JTI(2,:) = Im <i|J_y T|i>, J(3,:) =
-    !  <i|J_z|i> - the packaging the per-spwf tables print, in every
-    !  build. All other entries of the arrays are left untouched (the
-    !  caller's convention zeroes them). Serial semantics, like the
-    !  generators.
-    !
-    ! Without R the values are those of the STORED basis, through the
-    !  diagonal_only packaging - one kernel invocation per state. With
-    !  R the full word-0 objects (the composite pair for x/y, honest
-    !  J_z) are rotated into the R frame first: the printing frame of
-    !  the diagsphamil = .false. runs, where the legacy loops
-    !  integrated the HFtransfo-rotated spinors.
+    ! Calculate the diagonal matrix elements of angular momentum operators for
+    !  printing/diagnostic purposes w.r.t. HFPsi or any basis associated
+    !  with it through a unitary transformation.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
-    !   R   : optional basis rotation of the frame the diagonals are
-    !         taken in
+    !   R   : optional basis rotation of the frame the diagonals are  taken in
     ! Input/output:
     !   J   : (3, nwt), J(3, :) overwritten
     !   JTR : (3, nwt), JTR(1, :) overwritten
@@ -426,6 +336,8 @@ contains
     type(block_matrix) :: M
 
     do mu = AX_X, AX_Z
+      ! Unitary transformation asked for; first complete the full matrix
+      !  in that basis
       if (present(R)) then
         if (mu .eq. AX_Z) then
           call Jmu_honest_matrix(AX_Z, M)
@@ -503,7 +415,7 @@ contains
       do c = 1, n
         gj = sj + c - 1
         psi_j = HFPsi(:, :, gj)
-        call Jm_derive(psi_j, gj, derpsi_j)
+        call Gradient_complete_spwf(gj, derpsi_j)
         do r = 1, m
           gi = si + r - 1
           if (gi .eq. gj) then
@@ -689,7 +601,7 @@ contains
       do c = 1, n
         gj = sj + c - 1
         psi_j = HFPsi(:, :, gj)
-        call Jm_derive(psi_j, gj, derpsi_j)
+        call Gradient_complete_spwf(gj, derpsi_j)
         do r = 1, m
           gi = si + r - 1
           if (gi .eq. gj) then
@@ -735,33 +647,6 @@ contains
       val = 0.0d0
     end select
   end function Jm_element
-  !----------------------------------------------------------------------------
-  subroutine Jm_derive(psi, glob, derpsi)
-    !---------------------------------------------------------------------------
-    ! Complete gradient of the stored spinor with the global index glob,
-    !  exactly the serial branch of Transfer_derpsi_complete of the
-    !  wavefunctions module: the stored derivatives when the run keeps
-    !  them, otherwise the Derive_X/Y/Z_spwf primitives with the per-
-    !  component reflection signs of the spwf.
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   psi    : the spinor, (mv, 4)
-    !   glob   : its global index
-    ! Output:
-    !   derpsi : the complete gradient, (mv, 3, 4)
-    !---------------------------------------------------------------------------
-    real(KIND=dp), intent(in)  :: psi(:, :)
-    integer, intent(in)        :: glob
-    real(KIND=dp), intent(out) :: derpsi(:, :, :)
-
-    if (store_derivatives) then
-      derpsi = HFdpsi(:, :, :, glob)
-    else
-      call Derive_X_spwf(psi, sx(:, glob), derpsi(:, 1, :))
-      call Derive_Y_spwf(psi, sy(:, glob), derpsi(:, 2, :))
-      call Derive_Z_spwf(psi, sz(:, glob), derpsi(:, 3, :))
-    endif
-  end subroutine Jm_derive
   !----------------------------------------------------------------------------
   subroutine get_J_block(mu, srow, scol, A)
     !---------------------------------------------------------------------------
@@ -887,7 +772,7 @@ contains
     do c = 1, ncol
       gj = sector_image_index(scol, c)
       psi_j = HFPsi(:, :, gj)
-      call Jm_derive(psi_j, gj, derpsi_j)
+      call Gradient_complete_spwf(gj, derpsi_j)
       if (col_img) then
         psi_j = TimeReverse(psi_j)
         do k = 1, 3
@@ -902,122 +787,6 @@ contains
       enddo
     enddo
   end subroutine get_J_block
-  !----------------------------------------------------------------------------
-  subroutine get_J_complete(mu, me)
-    !---------------------------------------------------------------------------!
-    ! The one-call DEBUG WINDOW of design 15.8 (D-7, 15.9 row 3): the
-    !  complete doubled-basis matrix of the honest J_mu materialised
-    !  EAGERLY as one block_matrix - stored-x-stored, stored-x-image and
-    !  image-x-image blocks alike, every element computed by the honest
-    !  kernels on states materialised through TimeReverse of their stored
-    !  originals (spinor and gradient alike: T is spinor-pointwise and
-    !  commutes with the gradient). The unit arm is the exercised caller.
-    !
-    !  The window's basis is the DOUBLE of the stored one where goodqn
-    !  bit 4 is set (the stored basis is the q(Rz) = +i half of a
-    !  T-symmetric set): every empty sector counts its T-partner's
-    !  states (the stored-k <-> image-k correspondence), and the init
-    !  mask carries every good quantum number EXCEPT bit 4 - the
-    !  window's basis IS the whole physical basis, so its plain trace
-    !  and full_trace ARE one and the same, the adjudication the trace
-    !  contract of this row asserts. With bit 4 clear the accessor's own
-    !  degeneration applies: no image sectors exist, the stored basis is
-    !  already the whole physical basis, and the window degenerates to
-    !  the honest generator's object.
-    !
-    !  The window never gates production and stays $TR-gated at the
-    !  call site (the caller-gates-scenarios rule).
-    !---------------------------------------------------------------------------!
-    ! Input:
-    !   mu : component selector, AX_X / AX_Y / AX_Z
-    ! Output:
-    !   me : the complete matrix over the doubled (or, bit 4 clear,
-    !        stored) basis, honest kernels throughout
-    !---------------------------------------------------------------------------!
-    integer, intent(in)           :: mu
-    type(block_matrix), intent(out) :: me
-
-    type(Jm_params) :: params
-    integer :: counts(8), s, word, sty_class
-
-    if (iand(goodqn, 16) .eq. 0) then
-      call Jm_build(mu, me)
-      return
-    endif
-
-    ! Doubling: +i entries copied to their -i partner slots (design
-    !  15.6 - pure XOR, no new type machinery).
-    counts(1:8) = HFBlocks_global(1:8)
-    do s = 1, 8
-      if (counts(s) .eq. 0) counts(s) = HFBlocks_global(ieor(s - 1, 1) + 1)
-    enddo
-
-    word = 1
-    if (mu .eq. AX_Z) word = 0
-    sty_class = STY_EVEN
-    if (mu .eq. AX_Y) sty_class = STY_ODD
-    call me%init(counts, word, HERMITIAN, sty_class, TAU_ANGFAM,             &
-    &            goodqn=iand(goodqn, 15))
-
-    if (me%nblocks .eq. 0) return
-    params%st = me%st
-    params%mu = mu
-    call me%fill_blocks(Jm_complete_fill, params)
-  end subroutine get_J_complete
-  !----------------------------------------------------------------------------
-  subroutine Jm_complete_fill(srow, scol, A, params)
-    !---------------------------------------------------------------------------!
-    ! block_filler callback of the debug window: one honest kernel
-    !  invocation per doubled-basis pair, stored states taken from HFPsi,
-    !  image states materialised as TimeReverse of their stored originals
-    !  (gradient reversed slice by slice, T commuting with the gradient).
-    !  Index routing is per (sector, in-sector rank) through the doubled-
-    !  basis bookkeeping, never through the window's own sector bounds.
-    !---------------------------------------------------------------------------!
-    ! Input:
-    !   srow, scol : sector words 0..7 of the doubled-basis block
-    !   params     : type(Jm_params): the window's own (doubled) bounds + mu
-    ! Output:
-    !   A          : the block storage, overwritten entirely
-    !---------------------------------------------------------------------------!
-    integer, intent(in)   :: srow, scol
-    real(KIND=dp), intent(out) :: A(:, :)
-    class(*), intent(in)  :: params
-
-    integer :: m, n, r, c, k, gi, gj
-    real(KIND=dp) :: psi_i(mv, 4)
-    real(KIND=dp) :: psi_j(mv, 4)
-    real(KIND=dp) :: derpsi_j(mv, 3, 4)
-
-    select type (params)
-    type is (Jm_params)
-      m = params%st(srow + 1) - params%st(srow)
-      n = params%st(scol + 1) - params%st(scol)
-      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
-        print *, 'Jm_complete_fill: params%st inconsistent with the block.'
-        call stp('Sector bounds inconsistent in Jm_complete_fill.')
-      endif
-
-      do c = 1, n
-        gj = sector_image_index(scol, c)
-        psi_j = HFPsi(:, :, gj)
-        call Jm_derive(psi_j, gj, derpsi_j)
-        if (.not. sector_stored(scol)) then
-          psi_j = TimeReverse(psi_j)
-          do k = 1, 3
-            derpsi_j(:, k, :) = TimeReverse(derpsi_j(:, k, :))
-          enddo
-        endif
-        do r = 1, m
-          gi = sector_image_index(srow, r)
-          psi_i = HFPsi(:, :, gi)
-          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
-          A(r, c) = Jm_element(params%mu, psi_i, psi_j, derpsi_j)
-        enddo
-      enddo
-    end select
-  end subroutine Jm_complete_fill
-
   !----------------------------------------------------------------------------
   !----------------------------------------------------------------------------
   !

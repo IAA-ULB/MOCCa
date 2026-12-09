@@ -22,97 +22,30 @@
 !
 !===============================================================================
 module linear_momentum
-!==============================================================================
+  !==============================================================================
+  ! Machinery for the matrix representation of the derivative operators
   !
-  ! Single-particle matrix elements of the gradient operators on the
-  !  symmetry-block matrix type (design summary section 15).
+  !              \nabla_x, \nabla_y, \nabla_z
   !
-  ! Five objects, two families:
+  ! which, when multiplied by i, are equal to the momentum operators.
   !
-  !   (a) the honest trio \nabla_x, \nabla_y, \nabla_z - the one-body
-  !       operators over the stored basis, as many of them as the build
-  !       can represent. All three are ANTIHERMITIAN, parity-odd and
-  !       isoscalar; \nabla_x/\nabla_y flip the z-signature (word 3),
-  !       \nabla_z conserves it (word 2). The stored halves follow the
-  !       15.2 class table: Re for \nabla_x/\nabla_z (STY_EVEN), Im for
-  !       \nabla_y (STY_ODD), kinds -1/-1/+1. In TR-conserving builds
-  !       the partner sectors of honest \nabla_x/\nabla_y are empty, so
-  !       they come out as structural zeros there - the odd-m multipole
-  !       precedent, no special case.
+  ! Properties:
+  !    - All nabla operators are linear and hermitian
+  !    - All nabla are time-even, parity-odd and isospin-even
+  !    - nabla_x and nabla_z are STy-even;  nabla_y is STy-odd
   !
-  !   (b) the TR-folded pair \nabla_x.T, \nabla_y.T - the matrix elements
-  !       with the time-reversal images of the stored states as kets, the
-  !       objects the hidden_TR branches of the legacy CompNablaMelements
-  !       compute (design sections 2d and 15): T conserves parity and
-  !       isospin and flips the z-signature, so the composites have word
-  !       IEOR(word, 1) = 2, within reach of the stored sectors. The fold
-  !       bakes in exactly as the legacy does: TimeReverse applied to
-  !       the transferred derivative of the ket. Their class tags are
-  !       pinned to the mirror oracle of the linear_momentum_testing
-  !       module, which measures both composites SYMMETRIC:
-  !            \nabla_x.T : HERMITIAN x STY_EVEN    -> kind +1
-  !            \nabla_y.T : ANTIHERMITIAN x STY_ODD -> kind +1
-  !       the per-component shape the J family landed with for K_x/K_y.
-  !       The legacy's in-loop mirror fill contradicts the measured
-  !       composite for the folded x - the angular-momentum 14.2b wart
-  !       in reverse, consumer-invisible because every consumer
-  !       contracts squares; the record lives in design 15.2.
+  ! Attention: multiplying by i means that the MOMENTUM operators
+  !    - Remain linear, hermitian, parity-odd and isospin-even
+  !    - Become time-odd and switch STy-character
   !
-  ! D-7 / design 15.9 row 2 (2026-11-20), D-8 follow-up (2026-12-08):
-  !  the five-object public interface collapses. The public face is
-  !  the honest generator, the scenario-blind Nabla_half_fm packaging
-  !  (its folded branch is the private twin engine, the CompCOMCorrection
-  !  lane while T is conserved), the accessor and the explicit
-  !  NablaT_half_fm twin reference of the unit arm; the eager twin
-  !  sibling entry is private since this row.
-  !
-  ! The generators wrap the legacy per-pair arithmetic VERBATIM - one
-  !  dv*sum per stored pair, the exact component contractions of
-  !  CompNablaMelements - so that routine remains the A/B oracle of the
-  !  consumer migration (the step-3 precedent). Densified block products
-  !  (the design's 13.1 pattern) are deliberately NOT used: per-pair
-  !  fidelity first, performance later.
-  !
-  ! Retrieval contract (design section 15.8): the additional matrix
-  !  elements - those involving the T-image states - are carried
-  !  IMPLICITLY. get_nabla_block serves any block of the complete
-  !  doubled-basis matrix on demand: stored blocks from the honest
-  !  generators, image-image blocks by the tau sign flip of their
-  !  stored counterparts (the algebra route - armed per family by the
-  !  both-ways check of the unit arm), image-row/image-column blocks by
-  !  the honest kernels on materialised T-images, and everything not
-  !  paired by the operator word as structural zero. block_matrix_module
-  !  itself learns nothing about time reversal; the tau value lives here
-  !  as a compile-time constant because the accessor is per-family.
-  !
-  ! Scope decisions (design section 15):
-  !  - this module is free of $-markers; the folded generators exist in
-  !    every build, their CALLERS gate by symmetry scenario downstream
-  !    (only $TR-marked call sites ever need them).
-  !  - single-node, serial semantics like the angular-momentum and
-  !    multipole generators: the basis is indexed globally through
-  !    the spwf arrays, matching the matrix's own HFBlocks_global
-  !    bookkeeping. CompNablaMelements keeps its MPI machinery until
-  !    the deletion gate.
-  !  - the basis argument mirrors the legacy routine: 'HF', 'CAN' or
-  !    'DEN' select HFPsi/canpsi/denpsi; the DERivative companions are
-  !    taken from storage when the run keeps them, otherwise derived
-  !    on the fly - the serial branch of Transfer_derpsi.
-  !
-  ! Conventions
-  ! ------------
-  !  *) MOCCa's time reversal is FERMIONIC: T**2 = -1 (design 14).
-  !  *) tau, the gradient family's time parity (design 15.8): T is
-  !     antilinear, so the i of p = -i(\nabla) is what makes the
-  !     momentum time-odd - \nabla itself is time-EVEN, tau = +1. The
-  !     composite \nabla_mu.T inherits the parent's tau:
-  !     T(\nabla_mu T)T^-1 = tau (\nabla_mu T).
+  ! Notes
+  !  - this module is free of Hephaestos-$ markers deliberately.
+  !     the block_matrix object carries all symmetry information
   !==============================================================================
   use compilation,       only: dp
   use geninfo
-  use wavefunctions,     only: HFPsi, canpsi, denpsi, HFdpsi, candpsi, dendpsi
-  use wavefunctions,     only: sx, sy, sz, nwt
-  use wavefunctions,     only: Derive_X_spwf, Derive_Y_spwf, Derive_Z_spwf
+  use wavefunctions,     only: HFPsi
+  use wavefunctions,     only: Basis_spinor_spwf, Derive_basis_spwf
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: HFBlocks_global
   use wavefunctions,     only: sector_stored, sector_count, sector_image_index
@@ -123,21 +56,17 @@ module linear_momentum
   implicit none
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! Time parity of the gradient family (design 15.8):
-  !  T (\nabla_mu) T^-1 = +(\nabla_mu). Compile-time constant of the
-  !  accessor. Feeds the objects' tau metadata (D-7, 2026-11-20); the
-  !  folded composite inherits it (T(O.T)T^-1 = tau(O) (O.T)).
+  ! Nabla's are time-even
   integer, parameter :: TAU_NABLAFAM = +1
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! Component labels of the generators: 1 = x, 2 = y, 3 = z (the honest trio).
+  ! Component labels of the generators: 1 = x, 2 = y, 3 = z.
   integer, parameter :: AX_X = 1
   integer, parameter :: AX_Y = 2
   integer, parameter :: AX_Z = 3
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! State handed through the block_filler callback (design section 5): the
-  !  sector bounds of the matrix being filled and the object selector.
+  ! Information that has to be handed to fill a block of the block_matrix
   type :: Nabla_params
     integer :: st(0:8)     ! sector bounds of the matrix under construction
     integer :: mu           ! component: AX_X / AX_Y / AX_Z
@@ -153,23 +82,13 @@ module linear_momentum
   public :: Nabla_half_fm
   public :: NablaT_half_fm
   public :: get_nabla_block
-  public :: get_nabla_complete
 
 contains
 
   !----------------------------------------------------------------------------
   subroutine Nabla_spme_matrix(mu, spwf_basis, me)
     !---------------------------------------------------------------------------
-    ! Stored half of the matrix elements of the honest gradient operator
-    !  \nabla_mu, as one block_matrix: Re for x/z (STY_EVEN), Im for y
-    !  (STY_ODD); all three are ANTIHERMITIAN, so init derives the kinds
-    !  -1/-1/+1 - exactly the partner-fill signs of the legacy
-    !  CompNablaMelements. Words: 3 for x/y (z-signature flipping,
-    !  parity-odd), 2 for z (signature conserving, parity-odd); isoscalar.
-    !  The goodqn-masked init reproduces every $PBROKEN branch structure
-    !  of the legacy routine without any marker here. Symmetry-forbidden
-    !  objects are not an error: they store zero matrices through empty
-    !  block lists - guarding user input is the caller's business.
+    ! Build the matrix elements of a \nabla operator between stored spwfs.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu        : component selector, AX_X / AX_Y / AX_Z
@@ -188,17 +107,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine NablaT_spme_matrix(mu, spwf_basis, me)
     !---------------------------------------------------------------------------
-    ! Stored half of the matrix elements of the TR-folded composite
-    !  \nabla_mu.T - the honest matrix elements with the time-reversal
-    !  images of the stored states as kets (design 2d): Re for x, Im for
-    !  y. Word IEOR(word, 1) = 2; there is no folded \nabla_z - the
-    !  honest operator serves both TR scenarios. Class tags follow the
-    !  mirror oracle (module header). PRIVATE since D-7 / design 15.9
-    !  row 2 (2026-11-20): demoted from the public interface behind
-    !  get_nabla_block, surviving as the engine of Nabla_half_fm's
-    !  folded branch (the CompCOMCorrection production lane). Consumers
-    !  request fold content through the accessor; the unit arm owns the
-    !  eager-reference arithmetic.
+    ! Build the matrix elements of \nabla.T
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu        : component selector, AX_X / AX_Y
@@ -223,7 +132,7 @@ contains
     !---------------------------------------------------------------------------
     ! Shared construction core of the two generators: resolve the word
     !  and classes, init from the global HFBlocks and fill through the
-    !  block_filler callback, which loops the legacy per-pair arithmetic.
+    !  block_filler callback.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu        : component selector, AX_X / AX_Y (/ AX_Z if not folded)
@@ -246,15 +155,6 @@ contains
       call stp('Invalid component in the gradient generators.')
     endif
 
-    ! Class selection per the 15.2 table, oracle-arbitered. The honest
-    !  kinds (-1/-1/+1) match the legacy partner fills (CompNablaMelements
-    !  slots (1,1), (2,2), (3,1)). The folded twins are ANTILINEAR
-    !  TR composites: their herm is the antilinear adjoint class - every
-    !  composite of a hermitian linear operator with MOCCa's fermionic T
-    !  is antilinear-hermitian, a theorem needing no component input -
-    !  and kind = herm, symmetric, as the mirror oracle of
-    !  linear_momentum_testing measures. The oracle contradiction of the
-    !  first-drafted tags is the record of design 15.2.
     word = 3
     if (mu .eq. AX_Z) word = 2
     if (folded) word = ieor(word, 1)
@@ -312,11 +212,7 @@ contains
   !----------------------------------------------------------------------------
   subroutine Nabla_fill_block(srow, scol, A, params)
     !---------------------------------------------------------------------------
-    ! block_filler callback of the generators: overwrite one stored block
-    !  with the matrix elements of the selected object, one dv*sum per
-    !  stored pair - the verbatim arithmetic of the legacy
-    !  CompNablaMelements loops, so the per-element oracle comparison of
-    !  linear_momentum_testing can be bit-identical.
+    ! Block_filler callback for the nabla operators.
     !
     ! The block spans the global row range st(srow) : st(srow+1)-1 and the
     !  global column range st(scol) : st(scol+1)-1 of the selected basis.
@@ -352,15 +248,15 @@ contains
 
       do c = 1, n
         gj = sj + c - 1
-        call Nabla_basis_spinor(gj, params%basis, psi_j)
-        call Nabla_basis_derive(gj, params%mu, params%basis, der_j)
+        call Basis_spinor_spwf(gj, params%basis, psi_j)
+        call Derive_basis_spwf(gj, params%mu, params%basis, der_j)
         if (params%folded) der_j = TimeReverse(der_j)
         do r = 1, m
           gi = si + r - 1
           if (gi .eq. gj) then
             psi_i = psi_j
           else
-            call Nabla_basis_spinor(gi, params%basis, psi_i)
+            call Basis_spinor_spwf(gi, params%basis, psi_i)
           endif
           A(r, c) = Nabla_element(params%mu, psi_i, der_j)
         enddo
@@ -374,14 +270,13 @@ contains
   function Nabla_element(mu, psi_i, der_j) result(val)
     !---------------------------------------------------------------------------
     ! One matrix element < i | \nabla_mu | j > for a ket whose \nabla_mu
-    !  derivative der_j is already in hand (and possibly already
-    !  time-reversed: the fold is applied by the caller, exactly where the
-    !  legacy applies its hidden_TR): the verbatim legacy contraction,
+    !  derivative der_j is already in hand (and possibly time-reversed).
+    !
     !       mu = AX_X / AX_Z (Re half):
     !           val = dv * sum_c der_j(:,c) psi_i(:,c)
     !       mu = AX_Y (Im half):
     !           val = dv * ( der_j(:,2) psi_i(:,1) - der_j(:,1) psi_i(:,2)
-    !                       - der_j(:,3) psi_i(:,4) + der_j(:,4) psi_i(:,3) )
+    !                      - der_j(:,3) psi_i(:,4) + der_j(:,4) psi_i(:,3) )
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu     : component selector
@@ -410,94 +305,10 @@ contains
     val = dv * val
   end function Nabla_element
   !----------------------------------------------------------------------------
-  subroutine Nabla_basis_spinor(glob, basis, psi)
-    !---------------------------------------------------------------------------
-    ! The spinor with the global index glob of the selected basis.
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   glob  : global spwf index, 1..nwt
-    !   basis : 1 = 'HF', 2 = 'CAN', 3 = 'DEN'
-    ! Output:
-    !   psi   : the spinor, (mv, 4)
-    !---------------------------------------------------------------------------
-    integer, intent(in)        :: glob, basis
-    real(KIND=dp), intent(out) :: psi(:, :)
-
-    select case (basis)
-    case (1)
-      psi = HFPsi(:, :, glob)
-    case (2)
-      psi = canpsi(:, :, glob)
-    case (3)
-      psi = denpsi(:, :, glob)
-    case default
-      call stp('Nabla_basis_spinor: invalid basis selector.')
-    end select
-  end subroutine Nabla_basis_spinor
-  !----------------------------------------------------------------------------
-  subroutine Nabla_basis_derive(glob, mu, basis, derpsi)
-    !---------------------------------------------------------------------------
-    ! The mu-derivative of the spinor with the global index glob of the
-    !  selected basis: the stored derivatives when the run keeps them,
-    !  otherwise the Derive_X/Y/Z_spwf primitives with the per-component
-    !  reflection signs of the spwf - the serial branch of the legacy
-    !  Transfer_derpsi, whose pointer association of the basis arrays
-    !  is made here.
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   glob  : global spwf index, 1..nwt
-    !   mu    : direction of the derivative, AX_X / AX_Y / AX_Z
-    !   basis : 1 = 'HF', 2 = 'CAN', 3 = 'DEN'
-    ! Output:
-    !   derpsi : the mu-derivative of the spinor, (mv, 4)
-    !---------------------------------------------------------------------------
-    integer, intent(in)        :: glob, mu, basis
-    real(KIND=dp), intent(out) :: derpsi(:, :)
-
-    real(KIND=dp), pointer :: dpsis(:, :, :, :)
-    real(KIND=dp), pointer :: psis(:, :, :)
-
-    nullify (dpsis, psis)
-    select case (basis)
-    case (1)
-      psis  => HFPsi
-      dpsis => HFdpsi
-    case (2)
-      psis  => canpsi
-      dpsis => candpsi
-    case (3)
-      psis  => denpsi
-      dpsis => dendpsi
-    case default
-      call stp('Nabla_basis_derive: invalid basis selector.')
-    end select
-
-    if (store_derivatives) then
-      derpsi = dpsis(:, mu, :, glob)
-    else
-      select case (mu)
-      case (AX_X)
-        call Derive_X_spwf(psis(:, :, glob), sx(:, glob), derpsi)
-      case (AX_Y)
-        call Derive_Y_spwf(psis(:, :, glob), sy(:, glob), derpsi)
-      case (AX_Z)
-        call Derive_Z_spwf(psis(:, :, glob), sz(:, glob), derpsi)
-      case default
-        call stp('Nabla_basis_derive: invalid component selector.')
-      end select
-    endif
-  end subroutine Nabla_basis_derive
-  !----------------------------------------------------------------------------
   function Nabla_half_fm(mu, spwf_basis) result(me)
     !---------------------------------------------------------------------------
-    ! Dense legacy shape of the stored half of the selected object, the
-    !  Qlm_spme_fm precedent: the partner-reconstructing dense expansion of
-    !  the block_matrix built by the generators, real(nwt, nwt).
-    !  Scenario-blind (D-8): the honest \nabla_mu for z in every build and
-    !  for x/y while T is broken (goodqn bit 4 clear); while T is
-    !  conserved the same x/y request serves the TR-folded composite -
-    !  the CompCOMCorrection convention. The scenario stays with the
-    !  object's bits, never a Hephaestos marker at the call site.
+    ! Dense legacy shape of the stored half of the selected nabla.
+    !  To be purged later.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu        : component selector, AX_X / AX_Y / AX_Z
@@ -521,10 +332,8 @@ contains
   !----------------------------------------------------------------------------
   function NablaT_half_fm(mu, spwf_basis) result(me)
     !---------------------------------------------------------------------------
-    ! Dense reference of the TR-folded composite \nabla_mu.T, the unit
-    !  arm's explicit access to the private twin engine. No production
-    !  consumer: production reaches the twin through the scenario-blind
-    !  Nabla_half_fm while T is conserved.
+    !  Dense legacy shape of the stored half of the selected nabla.
+    !  To be purged later.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   mu        : component selector, AX_X / AX_Y
@@ -544,47 +353,13 @@ contains
   !----------------------------------------------------------------------------
   subroutine get_nabla_block(mu, srow, scol, spwf_basis, A)
     !---------------------------------------------------------------------------
-    ! The 15.8 retrieval contract: serve any block (srow, scol) of the
-    !  COMPLETE doubled-basis matrix of \nabla_mu on demand - stored blocks
-    !  from the honest generators, image-involving blocks materialised,
-    !  without any object ever storing them.
-    !
-    ! Sector classification follows the global block counts: a populated
-    !  sector holds stored states; an EMPTY sector whose T-partner
-    !  IEOR(s,1) is populated holds the time-reversal images of those
-    !  partner states, one image in the same order as its stored original
-    !  (the stored-k <-> image-k correspondence). The block is served by
-    !  the cheapest valid mechanism (design 15.8):
-    !    1. both sectors stored: the honest generator's own block - a
-    !       zero rectangle when the word does not pair the two sectors.
-    !       The whole matrix is (re)built per call in this first version:
-    !       straightforwardness first, cache at the call site when a
-    !       consumer needs many blocks of one object.
-    !    2. both sectors image, signature-conserving operator (\nabla_z,
-    !       word 2): A = TAU_NABLAFAM * the stored counterpart block, by
-    !       <Tu|O|Tv> = tau <u|O|v>* and the real single-half storage.
-    !       The sign flip is armed per family: the unit arm's both-ways
-    !       check verifies this relation against a direct honest
-    !       computation before this path may serve.
-    !       For the signature-flipping operators (\nabla_x/\nabla_y,
-    !       word 3) the image-image blocks are STRUCTURALLY ZERO - both
-    !       images carry the same z-signature, which the operator flips -
-    !       so no counterpart exists and none is needed.
-    !    3. one sector stored, one image: the honest per-pair kernels
-    !       with the materialised T-image on the image side - bra-side
-    !       time reversal for image rows, the legacy hidden_TR fold on
-    !       the ket derivative for image columns, exactly the arithmetic
-    !       the folded generators store columnwise.
-    !  A block pairing two sectors that are neither stored nor image is
-    !  structurally empty: A is returned unallocated.
-    !
-    !  Only $TR-marked call sites may request image-involving blocks (the
-    !  caller-gates-scenarios rule): image sectors carry the T-images of
-    !  the stored states exactly while the build conserves time reversal.
+    ! Serve any block (srow, scol) of the COMPLETE doubled-basis matrix of
+    ! \nabla_mu on demand - stored values when all spwfs are actually in memory,
+    ! recalculation when some are not explicitly stored when T is conserved.
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
-    !   mu        : component selector, AX_X / AX_Y / AX_Z
-    !   srow, scol : sector words 0..7, rows / columns of the block
+    !   mu        : Cartesian direction, AX_X / AX_Y / AX_Z
+    !   srow, scol: sector words 0..7, rows / columns of the block
     !   spwf_basis: 'HF' / 'CAN' / 'DEN'
     ! Output:
     !   A         : the block, (n_row, n_col) allocated and filled; zero
@@ -618,13 +393,6 @@ contains
     row_img = (.not. sector_stored(srow))
     col_img = (.not. sector_stored(scol))
 
-    ! The effective pairing word of the honest operator - init's iand
-    !  rule (design 2c): parity grading bits the build has merged act
-    !  diagonally also here, and the served blocks match the generator's
-    !  own masked init. Rz is good in every build, so the doubled basis
-    !  carries definite signature everywhere (stored states and images
-    !  alike). In `$NTR` builds no sector is an image (T is not
-    !  conserved) and only mechanism 1 is reachable.
     word = 3
     if (mu .eq. AX_Z) word = 2
     word = iand(word, iand(goodqn, 7))
@@ -669,7 +437,7 @@ contains
     allocate (A(nrow, ncol))
     do c = 1, ncol
       gj = sector_image_index(scol, c)
-      call Nabla_basis_derive(gj, mu, basis, der)
+      call Derive_basis_spwf(gj, mu, basis, der)
       if (col_img) then
         ! The ket is the T-image: the legacy hidden_TR convention folds
         !  the derivative of the stored original.
@@ -677,7 +445,7 @@ contains
       endif
       do r = 1, nrow
         gi = sector_image_index(srow, r)
-        call Nabla_basis_spinor(gi, basis, bra)
+        call Basis_spinor_spwf(gi, basis, bra)
         if (row_img) then
           ! The bra is the T-image of the stored original.
           bra = TimeReverse(bra)
@@ -720,125 +488,4 @@ contains
     if (allocated(A)) deallocate (A)
   end subroutine Nabla_copy_block
   !----------------------------------------------------------------------------
-  subroutine get_nabla_complete(mu, spwf_basis, me)
-    !---------------------------------------------------------------------------!
-    ! The one-call DEBUG WINDOW of design 15.8 (D-7, 15.9 row 3): the
-    !  complete doubled-basis matrix of the honest gradient operator
-    !  materialised EAGERLY as one block_matrix - stored-x-stored,
-    !  stored-x-image and image-x-image blocks alike, every element
-    !  computed by the honest per-pair kernels on states materialised
-    !  through TimeReverse of their stored originals. The unit arm is
-    !  the exercised caller.
-    !
-    !  The window's basis is the DOUBLE of the stored one where goodqn
-    !  bit 4 is set (the stored basis is the q(Rz) = +i half of a
-    !  T-symmetric set): every empty sector counts its T-partner's
-    !  states (the stored-k <-> image-k correspondence), and the init
-    !  mask carries every good quantum number EXCEPT bit 4 - the
-    !  window's basis IS the whole physical basis, so its plain trace
-    !  and full_trace ARE one and the same, the adjudication the trace
-    !  contract of this row asserts. With bit 4 clear the accessor's own
-    !  degeneration applies: no image sectors exist, the stored basis is
-    !  already the whole physical basis, and the window degenerates to
-    !  the honest generator's object.
-    !
-    !  The window never gates production and stays $TR-gated at the
-    !  call site (the caller-gates-scenarios rule).
-    !---------------------------------------------------------------------------!
-    ! Input:
-    !   mu        : component selector, AX_X / AX_Y / AX_Z
-    !   spwf_basis: 'HF' / 'CAN' / 'DEN' - the basis of the matrix elements
-    ! Output:
-    !   me        : the complete matrix over the doubled (or, bit 4 clear,
-    !               stored) basis, honest kernels throughout
-    !---------------------------------------------------------------------------!
-    integer, intent(in)           :: mu
-    character(len=*), intent(in)  :: spwf_basis
-    type(block_matrix), intent(out) :: me
-
-    type(Nabla_params) :: params
-    integer :: counts(8), s, word, sty_class, ibasis
-
-    if (iand(goodqn, 16) .eq. 0) then
-      call Nabla_build(mu, .false., spwf_basis, me)
-      return
-    endif
-
-    ! Doubling: +i entries copied to their -i partner slots (design
-    !  15.6 - pure XOR, no new type machinery).
-    counts(1:8) = HFBlocks_global(1:8)
-    do s = 1, 8
-      if (counts(s) .eq. 0) counts(s) = HFBlocks_global(ieor(s - 1, 1) + 1)
-    enddo
-
-    word = 3
-    if (mu .eq. AX_Z) word = 2
-    sty_class = STY_EVEN
-    if (mu .eq. AX_Y) sty_class = STY_ODD
-    call me%init(counts, word, ANTIHERMITIAN, sty_class, TAU_NABLAFAM,      &
-    &            goodqn=iand(goodqn, 15))
-
-    if (me%nblocks .eq. 0) return
-    ibasis = Nabla_basis_code(spwf_basis)
-    params%st     = me%st
-    params%mu     = mu
-    params%folded = .false.
-    params%basis  = ibasis
-    call me%fill_blocks(Nabla_complete_fill, params)
-  end subroutine get_nabla_complete
-  !----------------------------------------------------------------------------
-  subroutine Nabla_complete_fill(srow, scol, A, params)
-    !---------------------------------------------------------------------------!
-    ! block_filler callback of the debug window: one honest per-pair
-    !  kernel invocation per doubled-basis pair, stored states taken from
-    !  the selected basis, image states materialised as TimeReverse of
-    !  their stored originals (spinor-pointwise T, commuting with the
-    !  real mesh derivative - the hidden_TR fold and the literal
-    !  derivative of the image are the same field). Index routing is per
-    !  (sector, in-sector rank) through the doubled-basis bookkeeping,
-    !  never through the window's own sector bounds.
-    !---------------------------------------------------------------------------!
-    ! Input:
-    !   srow, scol : sector words 0..7 of the doubled-basis block
-    !   params     : type(Nabla_params): the window's own (doubled)
-    !                bounds + mu + basis
-    ! Output:
-    !   A          : the block storage, overwritten entirely
-    !---------------------------------------------------------------------------!
-    integer, intent(in)   :: srow, scol
-    real(KIND=dp), intent(out) :: A(:, :)
-    class(*), intent(in)  :: params
-
-    integer :: m, n, r, c, gi, gj
-    real(KIND=dp) :: psi_i(mv, 4)
-    real(KIND=dp) :: psi_j(mv, 4)
-    real(KIND=dp) :: der_j(mv, 4)
-
-    select type (params)
-    type is (Nabla_params)
-      m = params%st(srow + 1) - params%st(srow)
-      n = params%st(scol + 1) - params%st(scol)
-      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
-        print *, 'Nabla_complete_fill: params%st inconsistent with the block.'
-        call stp('Sector bounds inconsistent in Nabla_complete_fill.')
-      endif
-
-      do c = 1, n
-        gj = sector_image_index(scol, c)
-        call Nabla_basis_spinor(gj, params%basis, psi_j)
-        call Nabla_basis_derive(gj, params%mu, params%basis, der_j)
-        if (.not. sector_stored(scol)) then
-          psi_j = TimeReverse(psi_j)
-          der_j = TimeReverse(der_j)
-        endif
-        do r = 1, m
-          gi = sector_image_index(srow, r)
-          call Nabla_basis_spinor(gi, params%basis, psi_i)
-          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
-          A(r, c) = Nabla_element(params%mu, psi_i, der_j)
-        enddo
-      enddo
-    end select
-  end subroutine Nabla_complete_fill
-
 end module linear_momentum

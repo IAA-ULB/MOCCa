@@ -22,7 +22,7 @@
 !
 !===============================================================================
 module block_matrix_module
-    !==============================================================================
+  !==============================================================================
   !
   ! This module contains the machinery to efficiently handle the matrix
   !  representation of (generalized) single-particle operators in the

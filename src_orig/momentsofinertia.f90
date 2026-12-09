@@ -226,9 +226,7 @@ contains
 
   pure function j_cutoff_weight(i) result(w)
     !----------------------------------------------------------------------------
-    ! One-body rotational-correction cutoff weight of the state with the
-    !  global index i, evaluated in the HF-diagonal frame - the callback
-    !  the J_canonical_cut service dresses the J matrices with.
+    ! Rotational cutoff function per state
     !----------------------------------------------------------------------------
     integer, intent(in)   :: i
     real(KIND=dp)         :: w
@@ -243,19 +241,14 @@ contains
     !---------------------------------------------------------------------------
     ! Calculate the expectation value of J^2_mu in the many-body state and the
     ! Belyaev moment of inertia in the case of a Hartree-Fock calculation.
-    !
-    ! The single-particle matrix elements are served by the scenario-blind
-    !  angular-momentum generators (design 14.3, D-8): the TR-folded
-    !  composites while T is conserved, the honest operators while broken -
-    !  the packagings this routine's legacy loops built by hand, wrapping
-    !  the same per-pair kernels. Serial semantics follow the generators
-    !  (design 12).
     !---------------------------------------------------------------------------
     integer       :: i,j, b, it, ii, jj, si, N, N2
     real(KIND=dp) :: ME(3), fi, fj, dfde
     real(KIND=dp), allocatable :: jx(:,:), jy(:,:), jz(:,:)
     type(block_matrix) :: Jm_x, Jm_y, Jm_z
 
+    ! Block-matrix representation of the angular momentum operators
+    ! -> converted to dense matrices since this code has not been ported yet
     call Jmu_spme_matrix(AX_X, Jm_x)  ;  jx = Jm_x%dense()
     call Jmu_spme_matrix(AX_Y, Jm_y)  ;  jy = Jm_y%dense()
     call Jmu_spme_matrix(AX_Z, Jm_z)  ;  jz = Jm_z%dense()
@@ -435,12 +428,6 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     !  Im < i | J_y T  | j >
     !  Re < i | J_z    | j > 
     !
-    ! served by the scenario-blind angular-momentum generators (design
-    !  14.3, D-8): BCS runs conserve time reversal, so Jmu_spme_matrix
-    !  hands the TR-folded composites for x/y and the honest J_z - the
-    !  t-kernel trio this routine's legacy loops built by hand. Serial
-    !  semantics follow the generators (design 12).
-    !
     ! In addition, we only calculate the diagonal moments of the Inertia tensor.
     !---------------------------------------------------------------------------
     ! Mental note to self.
@@ -462,6 +449,8 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     real(KIND=dp), allocatable :: jx(:,:), jy(:,:), jz(:,:)
     type(block_matrix) :: Jm_x, Jm_y, Jm_z
 
+    ! Block matrix representation of the angular momentum matrix elements
+    ! -> still reconverted to dense matrices to not upset the rest of this routine
     call Jmu_spme_matrix(AX_X, Jm_x)  ;  jx = Jm_x%dense()
     call Jmu_spme_matrix(AX_Y, Jm_y)  ;  jy = Jm_y%dense()
     call Jmu_spme_matrix(AX_Z, Jm_z)  ;  jz = Jm_z%dense()
@@ -671,8 +660,6 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     real(KIND=dp) :: jx_can_cut(nwt,nwt), jy_can_cut(nwt,nwt), jz_can_cut(nwt,nwt)
     ! Same, but Jx^2, Jy^2 and Jz^2 and only the diagonal elements
     real(KIND=dp) :: jx2_can(nwt), jy2_can(nwt), jz2_can(nwt)
-    ! The generators' block matrices and the per-pair rotation object
-    !  of the canonical-basis transforms (design 6a consumer migration)
     type(block_matrix) :: Jm_x, Jm_y, Jm_z
     type(sym_rotation) :: Rpair
     !---------------------------------------------------------------------------
@@ -690,24 +677,17 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     ! ------------------- START of all things parallel -------------------------
 
     !---------------------------------------------------------------------------
-    ! First, the pair matrix elements jx/jy/jz in the HF basis, served by
-    !  the angular-momentum generators (design 14.4 row 3): the
-    !  scenario-blind Jmu_spme_matrix hands every rank the honest operators
-    !  while T is broken and the TR-folded composites
+    ! First, the pair matrix elements jx/jy/jz in the HF basis:
+    !
+    ! If T is broken, Jmu_spme_matrix results in the ACTUAL matrix elements.
+    ! If T is conserved, that routine constructs the T-folded matrix elements 
+    !  for x- and y-directions:
     !              jx_ij = Re < i | j_x T | j >
     !              jy_ij = Im < i | j_y T | j >
-    !  while T is conserved (jz_ij = Re < i | j_z | j > in every build,
-    !  and the three honest operators while T is broken) - the two
-    !  packagings this routine's legacy $TR/$NTR loops built by hand,
-    !  with the generators wrapping the same per-pair kernel arithmetic.
-    !  Serial semantics follow the generators (design 12): valid exactly
-    !  in the single-node model of this sprint.
-    !  The canonical-basis transforms run through sym_rotation (design
-    !  6a): per signature pair, the per-sector diagonal blocks of
-    !  cantransfo enter the rotation - the pair shape kept deliberately,
-    !  the Bogoliubov machinery of the qp space will need two-blocks-at-
-    !  a-time transformations of the same pairs. The identity blocks
-    !  outside the pair make rotate exact elsewhere.
+    ! Note: 
+    !             jz_ij = Re < i | j_z | j > 
+    !  is always "honest".
+    ! 
     !---------------------------------------------------------------------------
     call Jmu_spme_matrix(AX_X, Jm_x)
     call Jmu_spme_matrix(AX_Y, Jm_y)
@@ -754,33 +734,19 @@ $TR Belyaev(:,1:2) = 2 * Belyaev(:,1:2)
     do B = 1,8,2
       if(HFBlocks_global(B) .eq. 0) cycle
       !-------------------------------------------------------------------------
-      ! The canonical-basis transform of the first legs, through
-      !  sym_rotation (design 6a): per signature pair the per-sector
-      !  diagonal blocks of cantransfo enter the rotation - the pair
-      !  shape kept deliberately, the Bogoliubov machinery of the qp
-      !  space will need two-blocks-at-a-time transformations of the
-      !  same pairs - and the generators' block matrices rotate in
-      !  place; the identity blocks outside the pair make every rotate
-      !  call exact elsewhere.
-      !-------------------------------------------------------------------------
+      ! Canonical-basis transformation -> block_matrix machinery
       call Rpair%init_pair(HFBlocks_global, B - 1, cantransfo)
       call Jm_x%rotate(Rpair)
       call Jm_y%rotate(Rpair)
       call Jm_z%rotate(Rpair)
     enddo
-    ! The rotated operators' partner-reconstructed expansions: the
-    !  canonical-basis matrix elements the J2 contraction consumes.
+    ! Transfer back to dense machinery because this routine has not been ported yet
     jx_can = Jm_x%dense()
     jy_can = Jm_y%dense()
     jz_can = Jm_z%dense()
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! The pairing-cutoff-dressed canonical-basis matrices (the legs
-    !  deferred from the step-22 migration, now producer-side, design
-    !  6a): the HF-diagonal round trip, the cutoff dressing and the
-    !  per-Kramers-pair canonical rotation all live in the
-    !  angular-momentum service; this side owns only the cutoff
-    !  weights through the callback (D-8).
+    ! Obtain the cutoff-weighted matrices
     call J_canonical_cut(jx, jy, jz, jx_can_cut, jy_can_cut, jz_can_cut,     &
     &                    j_cutoff_weight, rotcorr_cut,                        &
     &                    HFtransfo, cantransfo)

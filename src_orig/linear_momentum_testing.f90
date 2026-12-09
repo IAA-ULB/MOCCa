@@ -81,8 +81,9 @@ module linear_momentum_testing
   !     single-chamber kernel), the opposite half chamber-cancelling
   !     (the STy zero over the full box). Green here is the 15.6
   !     verdict.
-  !  9. complete window (15.8, D-7 15.9 row 3): the eager doubled-basis
-  !     materialisation against the lean accessor on every block - the
+  !  9. complete window (15.8, D-7 15.9 row 3): the arm-owned eager
+  !     doubled-basis materialisation (arm_nabla_window) against the
+  !     lean accessor on every block - the
   !     image-image content at full tau coverage, not sampled - plus
   !     the full_trace contract; degeneration asserted block by block
   !     in bit-4-clear builds.
@@ -96,8 +97,10 @@ module linear_momentum_testing
   use wavefunctions,     only: Derive_X_spwf, Derive_Y_spwf, Derive_Z_spwf
   use wavefunctions,     only: TimeReverse
   use wavefunctions,     only: HFBlocks_global
+  use wavefunctions,     only: sector_stored, sector_image_index
   use densities,         only: CompNablaMelements
-  use block_matrix_module, only: block_matrix
+      use block_matrix_module, only: block_matrix
+  use block_matrix_module, only: ANTIHERMITIAN
   use block_matrix_module, only: HERMITIAN, ANTILINEAR
   use block_matrix_module, only: STY_EVEN, STY_ODD
   use block_matrix_module, only: KIND_SYMMETRIC
@@ -105,7 +108,7 @@ module linear_momentum_testing
   use linear_momentum,   only: Nabla_spme_matrix, Nabla_half_fm
   use linear_momentum,   only: NablaT_half_fm
   use linear_momentum,   only: get_nabla_block, TAU_NABLAFAM
-  use linear_momentum,   only: get_nabla_complete
+  use linear_momentum,   only: Nabla_params
 
   implicit none
 
@@ -895,6 +898,97 @@ contains
     endif
   end subroutine fresh_derive
 !===============================================================================
+  subroutine arm_nabla_window(mu, spwf_basis, W)
+    !------------------------------------------------------------------------------
+    ! The arm-owned eager DEBUG WINDOW of design 15.8 (D-7, 15.9 row 3),
+    !  the complete doubled-basis matrix of the honest gradient operator
+    !  built by this module's own arithmetic (fresh_arithmetic on
+    !  materialised T-images via TimeReverse). Doubling: +i entries
+    !  copied to their -i partner slots (design 15.6); the init mask
+    !  carries every good quantum number except bit 4. In bit-4-clear
+    !  builds the window degenerates to the honest generator's object.
+    !  The arm runs in the HF basis only - the basis argument is
+    !  asserted, not served.
+    !------------------------------------------------------------------------------
+    integer, intent(in)           :: mu
+    character(len=*), intent(in)  :: spwf_basis
+    type(block_matrix), intent(out) :: W
+
+    type(Nabla_params) :: params
+    integer :: counts(8), s, word, sty_class
+
+    if (spwf_basis .ne. 'HF') then
+      call stp('arm_nabla_window: the arm serves the HF basis only.')
+    endif
+
+    if (iand(goodqn, 16) .eq. 0) then
+      call Nabla_spme_matrix(mu, spwf_basis, W)
+      return
+    endif
+
+    counts(1:8) = HFBlocks_global(1:8)
+    do s = 1, 8
+      if (counts(s) .eq. 0) counts(s) = HFBlocks_global(ieor(s - 1, 1) + 1)
+    enddo
+
+    word = 3
+    if (mu .eq. AX_Z) word = 2
+    sty_class = STY_EVEN
+    if (mu .eq. AX_Y) sty_class = STY_ODD
+    call W%init(counts, word, ANTIHERMITIAN, sty_class, TAU_NABLAFAM,       &
+    &           goodqn=iand(goodqn, 15))
+
+    if (W%nblocks .eq. 0) return
+    params%st     = W%st
+    params%mu     = mu
+    params%folded = .false.
+    params%basis  = 1
+    call W%fill_blocks(nabla_window_fill, params)
+  end subroutine arm_nabla_window
+!===============================================================================
+  subroutine nabla_window_fill(srow, scol, A, params)
+    !------------------------------------------------------------------------------
+    ! block_filler callback of the arm-owned window: one fresh-arithmetic
+    !  evaluation per doubled-basis pair, index routing per (sector,
+    !  in-sector rank) through the accessor's sector bookkeeping - never
+    !  through the window's own sector bounds.
+    !------------------------------------------------------------------------------
+    integer, intent(in)   :: srow, scol
+    real(KIND=dp), intent(out) :: A(:, :)
+    class(*), intent(in)  :: params
+
+    integer :: m, n, r, c, gi, gj
+    real(KIND=dp) :: psi_i(mv, 4)
+    real(KIND=dp) :: psi_j(mv, 4)
+    real(KIND=dp) :: der_j(mv, 4)
+
+    select type (params)
+    type is (Nabla_params)
+      m = params%st(srow + 1) - params%st(srow)
+      n = params%st(scol + 1) - params%st(scol)
+      if (m .ne. size(A, 1) .or. n .ne. size(A, 2)) then
+        print *, 'nabla_window_fill: params%st inconsistent with the block.'
+        call stp('Sector bounds inconsistent in nabla_window_fill.')
+      endif
+
+      do c = 1, n
+        gj = sector_image_index(scol, c)
+        psi_j = HFPsi(:, :, gj)
+        call fresh_derive(HFPsi(:, :, gj), gj, params%mu, der_j)
+        if (.not. sector_stored(scol)) then
+          psi_j = TimeReverse(psi_j)
+          der_j = TimeReverse(der_j)
+        endif
+        do r = 1, m
+          gi = sector_image_index(srow, r)
+          psi_i = HFPsi(:, :, gi)
+          if (.not. sector_stored(srow)) psi_i = TimeReverse(psi_i)
+          A(r, c) = fresh_arithmetic(params%mu, psi_i, der_j)
+        enddo
+      enddo
+    end select
+  end subroutine nabla_window_fill
+!===============================================================================
   subroutine test_retrieval(ifail)
     !------------------------------------------------------------------------------
     ! The 15.8 retrieval checks, exercised in the builds that have
@@ -1087,7 +1181,7 @@ contains
 
     ifail = 0
     call Nabla_spme_matrix(mu, 'HF', M)
-    call get_nabla_complete(mu, 'HF', W)
+    call arm_nabla_window(mu, 'HF', W)
 
     if (iand(goodqn, 16) .eq. 0) then
       ! Bit 4 clear: the window degenerates to the honest object.

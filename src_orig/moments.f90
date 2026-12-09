@@ -342,8 +342,7 @@ module moments
   real(KIND=dp) :: neck_location = 0.0d0
 
   !-----------------------------------------------------------------------------
-  ! State handed through the block_filler callback of Qlm_spme_matrix (see
-  !  the banner in front of that routine; design-summary section 13).
+  ! State handed through the block_filler callback of Qlm_spme_matrix
   !-----------------------------------------------------------------------------
   type :: Qlm_spme_params
     ! Mesh values of the multipole operator in fm^l with the integration

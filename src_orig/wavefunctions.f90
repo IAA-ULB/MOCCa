@@ -1837,12 +1837,13 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
   end function TimeReverse
 
   function sector_stored(sector) result(stored)
-    !---------------------------------------------------------------------------
-    ! .true. when the sector carries stored spwfs (count > 0) in the
-    !  global block count bookkeeping, .false. for empty sectors - the
-    !  T-image slots in TR-conserving builds. The doubled-basis view of
-    !  the block counts, shared by the generator-module accessors.
-    !---------------------------------------------------------------------------
+  !---------------------------------------------------------------------------
+  ! Is this sector populated with stored spwfs?
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  ! Output : stored - .true.  if the sector holds stored spwfs
+  !                   .false. if the sector only exists as a T image
+  !---------------------------------------------------------------------------
     integer, intent(in) :: sector
     logical :: stored
 
@@ -1850,11 +1851,16 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
   end function sector_stored
 
   function sector_count(sector) result(n)
-    !---------------------------------------------------------------------------
-    ! Number of states of the sector in the doubled-basis view: the stored
-    !  count for stored sectors, the count of the T-partner sector for
-    !  image sectors, zero when the sector and its partner are both empty.
-    !---------------------------------------------------------------------------
+  !---------------------------------------------------------------------------
+  ! Number of states of a sector in the doubled basis. A sector with
+  ! stored spwfs contributes its own states; an image sector contributes
+  ! the states of its time-reversed partner (symmetry word XOR 1), whose
+  ! stored states double as its images. Zero only when the sector and
+  ! its partner are both empty.
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  ! Output : n      - number of states of the sector in the doubled basis
+  !---------------------------------------------------------------------------
     integer, intent(in) :: sector
     integer :: n
 
@@ -1866,12 +1872,18 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
   end function sector_count
 
   function sector_image_index(sector, k) result(glob)
-    !---------------------------------------------------------------------------
-    ! The global spwf index of the k-th state of the sector in the
-    !  doubled-basis view: its own index for stored sectors; the index of
-    !  the k-th state of the T-partner sector for image sectors (the
-    !  stored-k <-> image-k correspondence).
-    !---------------------------------------------------------------------------
+  !---------------------------------------------------------------------------
+  ! Global spwf index of the k-th state of a sector in the doubled
+  ! basis. For a sector with stored spwfs this is its own k-th state;
+  ! for an image sector it is the k-th stored state of the time-reversed
+  ! partner sector (symmetry word XOR 1) - the stored-k <-> image-k
+  ! pairing. The caller time-reverses such a spinor itself where the
+  ! operator requires it.
+  !
+  ! Input  : sector - symmetry word s of the sector, 0 <= s <= 7
+  !          k      - the state within the sector, 1 <= k <= sector_count
+  ! Output : glob   - the global spwf index serving as the k-th state
+  !---------------------------------------------------------------------------
     integer, intent(in) :: sector, k
     integer :: glob
     integer :: partner
@@ -3963,8 +3975,102 @@ subroutine Transfer_derpsi_complete(derpsi, wave, basis &
 
 end subroutine Transfer_derpsi_complete
 
+subroutine Basis_spinor_spwf(glob, basis, psi)
+  !-----------------------------------------------------------------------------
+  ! The spinor of the spwf with global index glob, in the selected basis.
+  !  The serial, global-index fetch that pairs with Derive_basis_spwf
+  !  (which see); the per-pair fills of the block-matrix operator
+  !  modules run on this convention.
+  !
+  !  Input:  glob - global spwf index, 1..nwt
+  !          basis - 1 = HF, 2 = CAN, 3 = DEN
+  !  Output: psi - the spinor, (mv, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob, basis
+  real(KIND=dp), intent(out) :: psi(:, :)
+
+  select case (basis)
+  case (1)
+    psi = HFPsi(:, :, glob)
+  case (2)
+    psi = canpsi(:, :, glob)
+  case (3)
+    psi = denpsi(:, :, glob)
+  case default
+    call stp('Basis_spinor_spwf: basis must be 1 = HF, 2 = CAN or 3 = DEN.')
+  end select
+end subroutine Basis_spinor_spwf
+
+subroutine Derive_basis_spwf(glob, direction, basis, derpsi)
+  !-----------------------------------------------------------------------------
+  ! The derivative of the spwf with global index glob, in the selected
+  ! basis and direction: the stored derivative when the run keeps them,
+  ! otherwise the Derive_X/Y/Z_spwf primitives with the per-state
+  ! reflection signs.
+  !
+  ! Input:  glob   - global spwf index, 1..nwt
+  !         direction - derivative direction, 1 = x, 2 = y, 3 = z
+  !         basis  - 1 = HF, 2 = CAN, 3 = DEN
+  ! Output: derpsi - the derivative, (mv, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob, direction, basis
+  real(KIND=dp), intent(out) :: derpsi(:, :)
+  real(KIND=dp), pointer     :: psis(:, :, :)
+  real(KIND=dp), pointer :: dpsis(:, :, :, :)
+  nullify (psis, dpsis)
+  select case (basis)
+  case (1)
+    psis => HFPsi
+    dpsis => HFdPsi
+  case (2)
+    psis => CANPsi
+    dpsis => CANdPsi
+  case (3)
+    psis => DENpsi
+    dpsis => DENdPsi
+  case default
+    call stp('Derive_basis_spwf: basis must be 1 = HF, 2 = CAN or 3 = DEN.')
+  end select
+  if (store_derivatives) then
+    derpsi = dpsis(:, direction, :, glob)
+  else
+    select case (direction)
+    case (1)
+      call Derive_X_spwf(psis(:, :, glob), sx(:, glob), derpsi)
+    case (2)
+      call Derive_Y_spwf(psis(:, :, glob), sy(:, glob), derpsi)
+    case (3)
+      call Derive_Z_spwf(psis(:, :, glob), sz(:, glob), derpsi)
+    case default
+      call stp('Derive_basis_spwf: direction must be 1, 2 or 3 (x, y, z).')
+    end select
+  endif
+end subroutine Derive_basis_spwf
+
+subroutine Gradient_complete_spwf(glob, derpsi)
+  !-----------------------------------------------------------------------------
+  ! The complete gradient (x, y and z) of the stored HF spinor with
+  !  global index glob: the stored derivatives when the run keeps them,
+  !  otherwise the Derive_X/Y/Z_spwf primitives with the per-state
+  !  reflection signs.
+  !
+  !  Input:  glob - global spwf index, 1..nwt
+  !  Output: derpsi - the complete gradient, (mv, 3, 4)
+  !-----------------------------------------------------------------------------
+  integer, intent(in)        :: glob
+  real(KIND=dp), intent(out) :: derpsi(:, :, :)
+
+  if (store_derivatives) then
+    derpsi = HFdpsi(:, :, :, glob)
+  else
+    call Derive_X_spwf(HFPsi(:, :, glob), sx(:, glob), derpsi(:, 1, :))
+    call Derive_Y_spwf(HFPsi(:, :, glob), sy(:, glob), derpsi(:, 2, :))
+    call Derive_Z_spwf(HFPsi(:, :, glob), sz(:, glob), derpsi(:, 3, :))
+  endif
+end subroutine Gradient_complete_spwf
+
 !-------------------------------------------------------------------------------
-! A natural place for this routine would be in basis_transform.f90, but it is 
+! A natural place for this routine would be in basis_transform.f90, but it is
 ! needed in this module....
 !-------------------------------------------------------------------------------
  

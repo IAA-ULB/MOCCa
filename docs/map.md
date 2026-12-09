@@ -12,7 +12,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 
 | Module | File | Procedures | Uses |
 |---|---|---|---|
-| BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration | pairingcutoffs, vectors, wavefunctions |
+| BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration, BCSQPEnergies, ... +5 more | pairingcutoffs, vectors, wavefunctions |
 | Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +9 more | densities, geninfo, parameterization, timing |
 | GenInfo | `geninfo.f90` | ReadGenInfo, vector_product, inimesh, find_nml_error, stp, transform_memory, ... +4 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
@@ -25,8 +25,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, printsummary, ... +5 more | - |
 | Printing | `printing.f90` | PrintSpwfs, printqps, print_qp_header | convergence, geninfo, pairing, wavefunctions |
 | SCFiteration | `scfiteration.f90` | readscfiteration, printscfiteration, AndersonMixPotentials | densities, evolution, functional |
-| angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jmu_spme_diagonal, Jm_sty_of, Jm_diag_init, Jm_diag_params, ... +32 more | block_matrix_module, compilation, geninfo, wavefunctions |
-| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +19 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jmu_spme_diagonal, Jm_sty_of, Jm_diag_init, Jm_diag_params, ... +29 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +21 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | basis_transform | `basis_transform.f90` | transform_spwfs, transform_mat_real, transform_mat_complex, transform_vec, transform_diag, transform_bogo | geninfo, timing, wavefunctions |
 | block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +6 more | - |
 | compilation | `compilation.f90` |  | - |
@@ -43,8 +43,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | functional | `functional.f90` | readfunctional, printfunctional, printedfcoefs, PrintEnergy, effmass_pot, transfer_coulomb_mesh, ... +9 more | compilation, geninfo |
 | gmres | `fam_gmres.f90` | alloc_gmres, dealloc_gmres, set_left_precond, init_gmres, iterate_gmres, minimize_residual, ... +1 more | geninfo |
 | hartreefock | `hartree-fock.f90` | NaiveFill, FiniteTemperatureHF, FToccupations, gasoccupations, CalcHFgaps | vectors, wavefunctions |
-| linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_basis_spinor, ... +7 more | block_matrix_module, compilation, geninfo, wavefunctions |
-| linear_momentum_testing | `linear_momentum_testing.f90` | run_linear_momentum_tests, axis_label, tr_conserving_basis, test_object, check_structure, check_values, ... +18 more | block_matrix_module, compilation, densities, geninfo, linear_momentum, wavefunctions |
+| linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_half_fm, ... +3 more | block_matrix_module, compilation, geninfo, wavefunctions |
+| linear_momentum_testing | `linear_momentum_testing.f90` | run_linear_momentum_tests, axis_label, tr_conserving_basis, test_object, check_structure, check_values, ... +20 more | block_matrix_module, compilation, densities, geninfo, linear_momentum, wavefunctions |
 | moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +37 more | Densities, block_matrix_module, geninfo, sphericalharmonics, wavefunctions |
 | moments_testing | `moments_testing.f90` | run_moments_tests, test_Qlm_dense, test_Qlm_trace, test_Qlm_fullbox, fullbox_chambers, fullbox_me, ... +1 more | compilation, geninfo |
 | momentsofinertia | `momentsofinertia.f90` | setBelyaevProcedure, calcrigid, calcJ2andBelyaev_HF, calcJ2andBelyaev_BCS, calcJ2andBelyaev_HFB, calcJ20, ... +3 more | BCS, angular_momentum, block_matrix_module, densities, geninfo, pairing, parameterization |
@@ -58,9 +58,10 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
 | timing | `timing.f90` | add_timer, clear_timers, allocate_timers, start_timer, stop_timer, calc_total_time, ... +4 more | compilation, geninfo |
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
+| unit_testing | `unit_testing.f90` | run_unit_tests | - |
 | vectors | `vectors.f90` | construct_charge_density, memory_for_densities | geninfo |
 | version | `version.f90` | print_header | - |
-| wavefunctions | `wavefunctions.f90` | ReadWFdata, allocate_memory_derivatives, deallocate_derivatives, loadbalance, print_loadbalancing_information, iniwavefunctions, ... +31 more | derivatives, nil8, timing |
+| wavefunctions | `wavefunctions.f90` | ReadWFdata, allocate_memory_derivatives, deallocate_derivatives, loadbalance, print_loadbalancing_information, iniwavefunctions, ... +34 more | derivatives, nil8, timing |
 
 <!-- END GENERATED by scripts/gen_map -->
 
@@ -101,3 +102,12 @@ hand-maintained contracts and gotchas. Regenerate the index with
   the rank's share (D-10 in DECISIONS.md). MPI consumers must map
   through rank_map/spwf_inverse + the transfer routines, or skip the
   block-served work (the property updates do).
+- Do not reintroduce F2008 submodules over modules that consume
+  `geninfo`/`wavefunctions` state: gfortran fails compiling the
+  SUBMODULE when the ancestor's namespace carries procedures whose
+  dummy-array bounds reference `mv` ("Variable 'mv' cannot appear in
+  the expression" at the `submodule` statement) - it fired here when
+  two routines were added to `wavefunctions`. `BCS_quantities` was
+  folded back into `BCS` for exactly this reason (prec-criterion,
+  61719ac8); this branch folded the same way. Keep new wavefunctions
+  helpers as plain module procedures.
