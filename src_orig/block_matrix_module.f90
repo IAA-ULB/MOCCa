@@ -22,7 +22,7 @@
 !
 !===============================================================================
 module block_matrix_module
-  !==============================================================================
+    !==============================================================================
   !
   ! This module contains the machinery to efficiently handle the matrix
   !  representation of (generalized) single-particle operators in the
@@ -38,7 +38,7 @@ module block_matrix_module
   !    - hermitianness   : hermitian or antihermitian
   !    - y-time-simplex  : even or odd
   !    - time-reversal   : even or odd
-  !    - linearity       : linear operator or antilinear TR composite
+  !    - linearity       : linear or antilinear
   !
   ! Single-particle quantum numbers
   ! --------------------------------
@@ -73,7 +73,7 @@ module block_matrix_module
   !  B = 3, s = 2;  n, P=+1, Rz = +i   B = 7: p, P=-1, +i  => s = 6
   !  B = 4, s = 3;  n, P=+1, Rz = -i   B = 8: p, P=-1, -i  => s = 7
   !
-  !  Many-body quantum numbers, broken symmetries, hermitianness
+  !  Many-body quantum numbers, broken symmetries
   !  ------------------------------------------------------------
   !
   !  The many-body state can carry two additional symmetries:
@@ -91,37 +91,57 @@ module block_matrix_module
   !  change is the division of spwfs into blocks: the calculation loses
   !  a quantum number and the associated bit in the operator should have
   !  no more effect. This is why an operator carries also the set
-  !   goodqns = "good quantum numbers."
+  !  goodqns = "good quantum numbers."
   !
-  ! Finally, operators can be either hermitian or antihermitian
+  !  Finally, the case of conserved time-reversal symmetry: in such
+  !  a setting, the code stores only half of all single-particle states.
+  !  This means that the "complete" matrix representation of an operator
+  !  cannot be computed naively. The block_matrix type carries an extra
+  !  flag:
+  !      TR_composite = .true. / .false.
+  !
+  !  If true, the matrix in memory corresponds to the composite
+  !      O.T
+  !  i.e. the operator with an extra time-reversal operation. This
+  !  is necessary for the evaluations of observables when time-reversal
+  !  is conserved.
+  !
+  ! Hermitianness and (anti)linearity
+  ! -----------------------------------
+  !  Operators can be either hermitian or antihermitian
   !
   !      O^\dagger = \pm O
   !
-  ! The (anti)Hermitian and S^T_y classification can be combined
-  !  to determine that the matrix can be built with purely
-  !  real or purely imaginary elements and with definite symmetry.
+  !  and either linear
+  !
+  !      O a | \psi \rangle  = a   O | \psi \rangle
+  !
+  !  or antilinear
+  !
+  !      O a | \psi \rangle  = a^* O | \psi \rangle
+  !
+  !  for arbitrary complex numbers a.
+  !
+  ! The (anti)Hermitian, (anti)linearity and S^T_y classification
+  !  can be combined to determine whether the operators matrix representation
+  !  can be built with purely real or purely imaginary elements and
+  !  with definite (anti)symmetry.
+  !
+  ! For linear operators:
   !
   !   hermitian, STY-even     -> real and symmetric     -> kind = +1
   !   hermitian, STY-odd      -> imag and antisymmetric -> kind = -1
   !   antihermitian, STY-odd  -> real and symmetric     -> kind = +1
   !   antihermitian, STY-even -> imag and antisymmetric -> kind = -1
   !
-  ! ANTILINEAR operators - the TR composites <a|O T|b> - carry their
-  !  adjoint class in the antilinear sense, (O.T)^dagger = -(T**2) (O.T).
-  !  With MOCCa's fermionic time reversal (T**2 = -1) every composite of
-  !  a hermitian linear operator is antilinear-hermitian, a theorem that
-  !  needs no component or family input; its stored real numbers are
-  !  symmetric. The rule branches on the linearity: kind = herm*sty for
-  !  LINEAR objects, kind = herm for ANTILINEAR ones. The sty
-  !  classification only routes the stored half (real or imaginary part),
-  !  carried over from the honest operator. Every kind sign remains a
-  !  test assertion of the kernel-transpose / mirror oracles, never a
-  !  re-derivation.
+  ! For antilinear operators:
   !
-  ! This classification is computed and stored in the integer "KIND"
-  ! of each block_matrix object.
+  !   hermitian               -> symmetric
+  !   anihermitian            -> antisymmetric
+  !   STY-even                -> real
+  !   STY-odd                 -> imaginary
   !
-  ! Caveats - things that took me a while to internalize
+  ! ! Caveats - things that took me a while to internalize
   ! -----------------------------------------------------
   ! - the product of two (anti)hermitian matrices need not be
   !    either hermitian or antihermitian, it will generally be
@@ -155,8 +175,7 @@ module block_matrix_module
   ! Time-reversal character
   integer, parameter :: TAU_EVEN =  1
   integer, parameter :: TAU_ODD  = -1
-  ! Linearity: LINEAR operators act linearly on the spwfs, ANTILINEAR
-  !  ones (the TR composites) antilinearly; the kind rule differs.
+  ! (Anti-)Linearity
   integer, parameter :: LINEAR     =  1
   integer, parameter :: ANTILINEAR = -1
 
@@ -232,14 +251,14 @@ module block_matrix_module
   end type sym_rotation
 
   abstract interface
-      subroutine block_filler(srow, scol, A, params)
+    subroutine block_filler(srow, scol, A, params)
       !---------------------------------------------------------------------------
       ! Overwrite one whole block of a block matrix.
       !
       ! This routine is the abstract interface for operator-specific routines
       !  that implement the matrix element calculation. Such routines should
       !  depend on
-      !   (a) the sector words (= quantum numbers) srow/scol of the block.
+      !   (a) the quantum numbers srow/scol of the block.
       !   (b) any other parameters that can be passed in through a type "params"
       !
       ! Note that A is an intent(out) dummy: the routine must overwrite the
@@ -285,7 +304,7 @@ contains
     !                   antilinear sense
     !   sty           : STY_EVEN or STY_ODD       , i.e. +1/-1
     !   tau           : TAU_EVEN or TAU_ODD       , i.e. +1/-1
-    !   TR_composite   : optional, default .false. - .true. marks the object
+    !   TR_composite  : optional, default .false. - .true. marks the object
     !                   as the TR composite <a|O T|b> of design 2d;
     !                   identity metadata, no fill logic reads it
     !   goodqn        : optional good-quantum-number mask of the basis
@@ -300,15 +319,15 @@ contains
     !                   elements are NOT a statement about the operator:
     !                   dense, print_dense and rotate refuse such objects.
     !---------------------------------------------------------------------------
-    class(block_matrix), intent(inout) :: this
+    class(block_matrix), intent(inout):: this
     integer, intent(in)               :: HFBlocks(8)
     integer, intent(in)               :: symmetry
     integer, intent(in)               :: herm
     integer, intent(in)               :: sty
     integer, intent(in)               :: tau
     logical, intent(in), optional     :: TR_composite
-    integer, intent(in), optional      :: goodqn
-    integer, intent(in), optional      :: lin
+    integer, intent(in), optional     :: goodqn
+    integer, intent(in), optional     :: lin
     logical, intent(in), optional     :: diagonal_only
 
     integer :: s, sp, b, qn, word, kind, lin_
@@ -352,8 +371,7 @@ contains
       stop 1
     endif
     ! Nested ifs, not `present() .and. arg`: ifx does not short-circuit
-    ! .and. and would load an ABSENT optional argument (gfortran
-    ! short-circuits and hides this). See docs/map.md gotchas.
+    ! .and. and would load an ABSENT optional argument (segfault).
     if (lin_ .eq. ANTILINEAR) then
       if (.not. present(TR_composite)) then
         print *, 'init_block_matrix: an ANTILINEAR object must be the',          &
@@ -826,7 +844,7 @@ contains
   end function diag_block_matrix
 
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! BASIS ROTATIONS (design section 6a)
+  ! BASIS ROTATIONS
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   subroutine rotate_block_matrix(this, R)
     !---------------------------------------------------------------------------
