@@ -102,6 +102,11 @@ module spectrum_lobpcg_module
   ! X-block orthonormality defect above which the hy = hx_store shortcut is
   ! refused and h is recomputed on the X block.
   real(dp), parameter :: x_orth_defect_tol = 1.0e-10_dp
+  ! Orthonormality defect above which the Cholesky orthonormalization
+  ! falls back on the two-pass CGS routine: the factorization is trusted
+  ! only an order of magnitude below the defect the caller tolerates in
+  ! the X block.
+  real(dp), parameter :: orthonormalize_cholesky_defect_tol = 1.0e-11_dp
 
   ! Distinct seed per random_state call: the same column index must draw a
   ! different vector in every iteration and warm-restart round.
@@ -625,19 +630,108 @@ contains
   ! Block orthonormalization of m mesh-spinor columns in the dv-weighted
   ! mesh metric, against the nc deflation constraint columns yc (taken as
   ! given: already orthonormal among themselves) and against each other:
-  ! y_i^T dv y_j = delta_ij. Blocked classical Gram-Schmidt with a second
-  ! pass (CGS2): the O(m^2) projections run as DGEMMs over blocks of
-  ! orthonormalize_blockwidth columns; only the within-block
-  ! orthonormalization stays column-by-column, so the scalar work is
-  ! linear in m. The second classical pass restores the orthogonality a
-  ! single classical pass loses near dependence.
-  ! A column whose post-projection norm falls below orthonormalize_drop_tol
-  ! carries no direction of its own (round-off remainder of an hX parallel
-  ! to its own X in a warm start); it is replaced by a fresh random spinor
-  ! and reprojected. replaced(k) flags each such repair, so the caller
-  ! knows the basis columns are not the ones h acted on.
+  ! y_i^T dv y_j = delta_ij.
+  ! Primary path: Cholesky of the Gram matrix. One DGEMM assembles
+  ! G = Y^T D Y, DPOTRF factors G = L L^T, and a triangular solve maps
+  ! Y -> Y L^{-T}; the L diagonal is exactly the modified-Gram-Schmidt
+  ! residual norm, so a column with a tiny L_ii is dependent and repaired
+  ! by a fresh random spinor (replaced(k) flags each such repair, so the
+  ! caller knows the basis columns are not the ones h acted on). The
+  ! resulting defect max|(Y L^{-T})^T D (Y L^{-T}) - I| is verified
+  ! against orthonormalize_cholesky_defect_tol.
+  ! Fallback path: blocked classical Gram-Schmidt with a second pass
+  ! (CGS2, orthonormalize_block_cgs2) whenever the factorization fails
+  ! or the defect exceeds the tolerance - the robust route for
+  ! near-degenerate bases, at twice the projection work.
   !-----------------------------------------------------------------------------
   subroutine orthonormalize_block(mv, m, nc, dv, yc, y, replaced)
+    integer, intent(in)     :: mv, m, nc
+    real(dp), intent(in)    :: dv
+    real(dp), intent(in)    :: yc(mv,4,nc)
+    real(dp), intent(inout) :: y(mv,4,m)
+    logical, intent(out)    :: replaced(m)
+
+    real(dp), allocatable   :: gram(:,:), coef(:,:), ldiag(:)
+    real(dp)                :: defect, hn, proj
+    integer                 :: info, i, j
+    logical                 :: broken
+    external :: DPOTRF
+
+    allocate(gram(m,m), coef(max(m,nc),m), ldiag(m))
+
+    ! Project the deflation constraints out of every column.
+    if(nc > 0) then
+       call DGEMM('t','n', nc, m, 4*mv, dv, yc, 4*mv, y, 4*mv,             &
+            &      0.0_dp, coef, max(m,nc))
+       call DGEMM('n','n', 4*mv, m, nc, -1.0_dp, yc, 4*mv, coef,           &
+            &      max(m,nc), 1.0_dp, y, 4*mv)
+    endif
+
+    ! G = Y^T D Y, in-place factorization G = L L^T (lower triangular).
+    call DGEMM('t','n', m, m, 4*mv, dv, y, 4*mv, y, 4*mv,                  &
+         &      0.0_dp, gram, m)
+    call DPOTRF('l', m, gram, m, info)
+    broken = info /= 0
+
+    if(.not. broken) then
+       call DTRSM('r','l','t','n', 4*mv, m, 1.0_dp, gram, m, y, 4*mv)
+       ! Keep the L diagonal: it carries the MGS residual norms the
+       ! dependent-column repair tests against.
+       do i=1,m
+          ldiag(i) = gram(i,i)
+       enddo
+       ! Defect of the factorized basis; round-off leaves O(eps) behind.
+       call block_overlap(mv, m, dv, y, gram)
+       do i=1,m
+          gram(i,i) = gram(i,i) - 1.0_dp
+       enddo
+       defect = maxval(abs(gram))
+       broken = defect > orthonormalize_cholesky_defect_tol
+    endif
+
+    if(broken) then
+       ! Near-degenerate basis: fall back to the second classical pass.
+       call orthonormalize_block_cgs2(mv, m, nc, dv, yc, y, replaced)
+       return
+    endif
+
+    ! A small L_ii is a dependent column: replace it by a fresh random
+    ! spinor, projected against the constraints and the orthonormalized
+    ! columns before it. L_ii = sqrt(ldiag(i)) holds the MGS residual
+    ! norm of column i.
+    replaced(1:m) = .false.
+    do i=1,m
+       if(sqrt(ldiag(i)) >= orthonormalize_drop_tol) cycle
+       y(:,:,i) = random_state(mv, i)
+       do j=1,nc
+          proj = dv*sum(yc(:,:,j)*y(:,:,i))
+          y(:,:,i) = y(:,:,i) - proj*yc(:,:,j)
+       enddo
+       do j=1,i-1
+          proj = dv*sum(y(:,:,j)*y(:,:,i))
+          y(:,:,i) = y(:,:,i) - proj*y(:,:,j)
+       enddo
+       hn = sqrt(dv*sum(y(:,:,i)**2))
+       if(hn < orthonormalize_drop_tol)                                    &
+            &   call stp('orthonormalize_block: degenerate basis '//       &
+            &                'column cannot be repaired.',                 &
+            &                'orthonormalize_block')
+       y(:,:,i) = y(:,:,i) / hn
+       replaced(i) = .true.
+    enddo
+
+    deallocate(gram, coef, ldiag)
+
+  end subroutine orthonormalize_block
+
+  !-----------------------------------------------------------------------------
+  ! The blocked classical Gram-Schmidt fallback: two full projection
+  ! passes over blocks of orthonormalize_blockwidth columns, the
+  ! within-block orthonormalization column-by-column. Linear scalar work
+  ! in m; robust to near-degenerate bases at twice the projection cost
+  ! of the Cholesky path.
+  !-----------------------------------------------------------------------------
+  subroutine orthonormalize_block_cgs2(mv, m, nc, dv, yc, y, replaced)
     integer, intent(in)     :: mv, m, nc
     real(dp), intent(in)    :: dv
     real(dp), intent(in)    :: yc(mv,4,nc)
@@ -721,7 +815,7 @@ contains
 
     deallocate(yb, coef)
 
-  end subroutine orthonormalize_block
+  end subroutine orthonormalize_block_cgs2
 
   !-----------------------------------------------------------------------------
   ! Column-by-column MGS orthonormalization of s mesh-spinor columns,
