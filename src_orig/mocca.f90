@@ -307,9 +307,12 @@ contains
       use densities,     only: sx_rho, sy_rho, sz_rho
       use functional,    only: calcPotentials, potentials, potentials_out,      &
            &                   precondition_potentials, save_potential_history, &
-           &                   CalcEnergy, PairStabFactor, update_E_history
+           &                   CalcEnergy, PairStabFactor, update_E_history,    &
+           &                   PVectorInproduct, operator(+), operator(*)
       use evolution,     only: Evolve_subspace, Calc_Sphamil, subspace_rotation,&
-           &                   apply_subspace_rotation, d2H, feasibleproject
+           &                   apply_subspace_rotation, d2H, feasibleproject,   &
+           &                   chebyshev_adaptive, chebyshev_outer_res
+      use vectors,       only: PotentialVector
       use IO,            only: OutputFileName, MPI_RANK, checkpointiter, N_inertia
       use IO_wf,         only: write_MOCCa_wf
 #if(USE_HDF5>0)
@@ -337,6 +340,7 @@ contains
 
      logical :: ConvergenceAchieved, calc_expensive, print_all_spwf_properties
      logical :: potentials_frozen
+     type(PotentialVector) :: F_previous, F_change
      ! Logical to see if any moments with feasible set projection are necessary
      logical :: projectpresent
 
@@ -454,6 +458,7 @@ contains
             ! if mixingscheme = 0.
             call save_potential_history(potentials, potentials_out)
 
+            F_previous = potentials
             select case (mixingscheme)
             case (0)
                ! No mixing
@@ -465,6 +470,14 @@ contains
                &                                      mixstepsize, iter)
                potentials = potentials_out
             end select
+
+            ! Norm of the potential update of this iteration: the outer
+            ! residual on which the adaptive degree of the CHEBYSHEV
+            ! strategy keys.
+            if (chebyshev_adaptive) then
+               F_change = potentials + (-1.0_dp)*F_previous
+               chebyshev_outer_res = sqrt(PVectorInproduct(F_change, F_change))
+            end if
 
          elseif (iter == freezeiter) then
             ! Recalculate the Coulomb potential at the last iteration for

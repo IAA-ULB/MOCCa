@@ -144,7 +144,30 @@ module evolution
     real*8, allocatable :: preconZ(:,:,:,:)
     !---------------------------------------------------------------------------
     ! Degree of the Chebyshev filter polynomial of the CHEBYSHEV strategy.
+    ! With chebyshev_adaptive, the degree of each filter pass is chosen by a
+    ! controller following the Freitag-Spence inner-outer tolerance principle
+    ! (as in the ChASE library's adaptive degree): the outer residual is the
+    ! norm of the potential update of the previous SCF step,
+    ! chebyshev_outer_res, written by the SCF driver; the inner residual is
+    ! the occupation-weighted spwf residual d2h. The controller selects the
+    ! degree that should contract d2h below (chebyshev_theta *
+    ! chebyshev_outer_res)**2, with the per-degree contraction factor
+    ! chebyshev_rho1 estimated online from the observed d2h reduction of the
+    ! previous pass. Small potential updates then lower the degree (cheap
+    ! maintenance of a settled subspace, the regime in which Anderson mixing
+    ! helps), while a vanishing potential update pushes the degree up to
+    ! chebyshev_degree, the ceiling; chebyshev_degree_min is the floor.
     integer :: chebyshev_degree = 8
+    logical :: chebyshev_adaptive   = .false.
+    integer :: chebyshev_degree_min = 3
+    real(KIND=dp) :: chebyshev_theta = 1.0e-2_dp
+    ! Controller state: outer residual of the last potential update, post-
+    ! filter residual of the previous pass, its online per-degree
+    ! contraction estimate and the degree of the last filter pass.
+    real(KIND=dp) :: chebyshev_outer_res = 0.0_dp
+    real(KIND=dp) :: chebyshev_d2h_post  = 0.0_dp
+    real(KIND=dp) :: chebyshev_rho1      = 0.5_dp
+    integer       :: chebyshev_degree_used = 0
     !---------------------------------------------------------------------------
     ! Warm-start vectors of the per-block emax power iteration feeding the
     ! CHEBYSHEV strategy, and their seeding bookkeeping.
@@ -199,7 +222,8 @@ contains
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
         &                    max_inner_iter, locking_treshold,                &
         &                    lobpcg_lock_fraction, stagnation_iter,           &
-        &                    chebyshev_degree
+        &                    chebyshev_degree, chebyshev_adaptive,            &
+        &                    chebyshev_degree_min, chebyshev_theta
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -238,6 +262,9 @@ contains
         call MPI_BCAST(maxiter   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(max_inner_iter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(chebyshev_degree, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(chebyshev_adaptive, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(chebyshev_degree_min, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(chebyshev_theta, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(printiter , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(freezeiter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(d2H_freeze, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
@@ -270,6 +297,14 @@ contains
         endif
         if(adjustl(Strategy) .eq. 'CHEBYSHEV' .and. chebyshev_degree < 1)    &
         &     call stp('CHEBYSHEV: the filter degree must be at least 1.')
+        if(adjustl(Strategy) .eq. 'CHEBYSHEV' .and. chebyshev_adaptive) then
+          if(chebyshev_degree_min < 1 .or.                                        &
+          &   chebyshev_degree_min > chebyshev_degree)                            &
+          &  call stp('CHEBYSHEV: 1 <= chebyshev_degree_min <= chebyshev_'//     &
+          &            'degree required.')
+          if(chebyshev_theta <= 0.0_dp)                                           &
+          &  call stp('CHEBYSHEV: chebyshev_theta must be positive.')
+        endif
 #endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         ! d) assign the correct orthonormalisation routine
@@ -348,7 +383,16 @@ contains
 
         if(locking_treshold > 0) print 44, locking_treshold
        45 format(' Chebyshev filter degree     : ', i5)
-        if(adjustl(Strategy) .eq. 'CHEBYSHEV') print 45, chebyshev_degree
+       46 format('   adaptive degree: YES (min = ', i3, ', theta = ', es9.2, ')')
+       47 format('   adaptive degree:  NO')
+        if(adjustl(Strategy) .eq. 'CHEBYSHEV') then
+          print 45, chebyshev_degree
+          if(chebyshev_adaptive) then
+            print 46, chebyshev_degree_min, chebyshev_theta
+          else
+            print 47
+          endif
+        endif
 
     end subroutine PrintEvolution
 
@@ -1399,6 +1443,12 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       ! that beat the frontier states and scramble the occupations.
       ! The three-term recurrence costs one application of h per degree.
       !
+      ! With chebyshev_adaptive, the degree of each pass is set by the
+      ! controller described at the module's chebyshev_adaptive declaration:
+      ! it targets the Freitag-Spence inner residual (theta * ||Delta F||)^2
+      ! and estimates its per-degree contraction online, so the degree rises
+      ! to chebyshev_degree as the potential updates die out and drops to
+      ! chebyshev_degree_min while the field still moves.
       ! Spectral bounds per symmetry block: emax from a power iteration in
       ! the block's sector (chebyshev_emax_block, warm-started across
       ! iterations), e_cut from the largest spenergy of the block's
@@ -1425,8 +1475,9 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       type(PotentialVector), intent(in) :: F
       integer, intent(in)        :: iteration
-      integer                    :: si, B, N, iso, wg, j, i1
+      integer                    :: si, B, N, iso, wg, j, i1, mdeg
       real(KIND=dp)              :: scale, shift, e_cut, emax_b, eps
+      real(KIND=dp)              :: target, d2h_pre, nrm, rho_obs
       real(KIND=dp), allocatable :: hpsi(:,:,:), u0(:,:,:), u1(:,:,:), u2(:,:,:)
 
 #if(USE_MPI > 0)
@@ -1436,8 +1487,29 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       call start_timer(T_evolution)
 
       d2h          = 0.0d0
+      d2h_pre      = 0.0d0
       dispersions  = 0.0d0
       gradientnorm = 0.0d0
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Adaptive degree (Freitag-Spence inner-outer tolerances): pick the
+      ! degree that should contract the last observed residual d2h below
+      ! (theta * ||Delta F||)^2, where ||Delta F|| is the norm of the
+      ! potential update of the previous SCF step. The per-degree
+      ! contraction is the online estimate chebyshev_rho1. First call,
+      ! frozen potentials or a degenerate estimator fall back to the full
+      ! degree.
+      mdeg = chebyshev_degree
+      if(chebyshev_adaptive .and. chebyshev_outer_res > 0.0_dp             &
+     &   .and. chebyshev_d2h_post > 0.0_dp                                 &
+     &   .and. chebyshev_rho1 > 0.0_dp .and. chebyshev_rho1 < 1.0_dp) then
+        target = (chebyshev_theta*chebyshev_outer_res)**2
+        if(target > 0.0_dp) then
+          mdeg = ceiling(log(target/chebyshev_d2h_post)/log(chebyshev_rho1))
+          mdeg = min(max(mdeg, chebyshev_degree_min), chebyshev_degree)
+        endif
+      endif
+      chebyshev_degree_used = mdeg
 
       si = 0
       do B=1,8
@@ -1471,7 +1543,26 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         ! the fly: the intermediate vectors are not stored spwfs.
         call apply_sphamil_hpsi(N,u0,hpsi,.not.store_derivatives)
         u1 = scale*hpsi + shift*u0
-        do j=2,chebyshev_degree
+
+        ! Residuals of the INCOMING spwfs, from the application of h the
+        ! recurrence needs anyway: the input of the contraction estimate.
+        if(chebyshev_adaptive) then
+          do j=1,N
+            wg  = spwf_map(i1+j-1)
+            nrm = sum(u0(:,:,j)**2)*dv
+            eps = sum(hpsi(:,:,j)*u0(:,:,j))*dv/nrm
+            select case(pairingtype)
+            case(0,1)
+              d2h_pre = d2h_pre + rho_can(wg)                             &
+              &        * sum((hpsi(:,:,j) - eps*u0(:,:,j))**2)*dv/nrm
+            case(2)
+              d2h_pre = d2h_pre + rho_pairing(wg,wg)                      &
+              &        * sum((hpsi(:,:,j) - eps*u0(:,:,j))**2)*dv/nrm
+            end select
+          enddo
+        endif
+
+        do j=2,mdeg
           call apply_sphamil_hpsi(N,u1,hpsi,.true.)
           u2 = 2.0_dp*(scale*hpsi + shift*u1) - u0
           u0 = u1
@@ -1509,6 +1600,24 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       enddo
 
       d2h = d2h/(neutrons+protons)
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Online contraction estimate: the observed d2h reduction of this
+      ! pass, per filter degree, folded into chebyshev_rho1 as a geometric
+      ! moving average. Only contracting passes update the estimate - a
+      ! pass that failed to contract says nothing about the filter's
+      ! asymptotic action and would poison it.
+      if(chebyshev_adaptive) then
+        if(d2h_pre > 0.0_dp .and. d2h > 0.0_dp) then
+          rho_obs = (d2h/d2h_pre)**(1.0_dp/real(mdeg,dp))
+          if(rho_obs < 1.0_dp) then
+            rho_obs = max(rho_obs, 1.0e-6_dp)
+            chebyshev_rho1 = min(exp(0.5_dp*(log(chebyshev_rho1)         &
+            &                                       + log(rho_obs))), 0.999_dp)
+          endif
+        endif
+        chebyshev_d2h_post = d2h
+      endif
 
       call orthonormalize
 

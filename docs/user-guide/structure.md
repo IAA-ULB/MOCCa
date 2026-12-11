@@ -127,6 +127,7 @@ See [&evolution](namelists/evolution.md) for a complete list of options.
 - `maxiter` — maximum number of mean-field iterations
 - `printiter` — interval for verbose output (collective corrections are only recalculated at these intervals)
 - `Strategy` — evolution strategy: `HEAVYBALL` (default), `IMTIME` (imaginary time), `HBSANE` ("sane" heavy-ball) or `CHEBYSHEV` (Chebyshev-filtered subspace iteration; filter degree set by `chebyshev_degree`)
+  - For `CHEBYSHEV`, `chebyshev_adaptive` (default `.false.`) enables an adaptive filter degree following the Freitag–Spence inner–outer tolerance principle: each pass targets a subspace residual `(chebyshev_theta * ||ΔF||)²`, with `||ΔF||` the norm of the previous potential update and the per-degree contraction estimated online. The degree then stays near `chebyshev_degree_min` while the potentials still move (cheap subspace maintenance — the regime where Anderson mixing, `mixingscheme=1`, benefits) and rises to `chebyshev_degree` as the potential updates die out, where the filter must reach its own fixed point.
 
 ---
 
