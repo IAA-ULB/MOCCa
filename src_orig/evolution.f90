@@ -32,6 +32,7 @@ module evolution
 !     IMTIME => Gradient Descent/Imaginary Time
 !     HEAVYB => Heavy-ball dynamics
 !     CHEBYSHEV => Chebyshev-filtered subspace iteration
+!     CADM => Direct minimization of the energy (nonlinear CG)
 !
 ! Note that setting these keywords has many consequences, from convergence speed
 ! to memory requirements, the way a calculation scales to multiple MPI ranks 
@@ -91,6 +92,8 @@ module evolution
     !   HEAVYBALL => Heavy-ball dynamics
     !   HBSANE    => "Sane" heavy-ball dynamics
     !   CHEBYSHEV => Chebyshev-filtered subspace iteration
+    !   CADM      => Direct minimization of the frozen-potential energy
+    !                (conjugate gradient on the spwf subspace)
 #if(USE_MPI > 0)
     character(len=20) :: Strategy = 'HBSANE'
 #else
@@ -163,6 +166,17 @@ module evolution
     ! Outer residual: norm of the last potential update.
     real(KIND=dp) :: chebyshev_outer_res = 0.0_dp
     !---------------------------------------------------------------------------
+    ! CADM: direct minimization of the frozen-potential energy over the spwf
+    ! subspace by nonlinear conjugate gradient. cadm_backtracks bounds the
+    ! line-search halvings of the trial step. cadm_happs counts the
+    ! frozen-potential applications of h (one batch over the full spwf set
+    ! per measurement). cadm_dlast/cadm_glast hold the previous step and
+    ! gradient for the CG recurrence.
+    integer :: cadm_backtracks = 5
+    real(KIND=dp), allocatable :: cadm_dlast(:,:,:), cadm_glast(:,:,:)
+    logical :: cadm_have_last = .false.
+    integer :: cadm_happs = 0
+    !---------------------------------------------------------------------------
     ! Warm-start vectors of the per-block emax power iteration feeding the
     ! CHEBYSHEV strategy, and their seeding bookkeeping.
     real(KIND=dp), allocatable :: cheb_emax_warm(:,:,:)
@@ -217,7 +231,8 @@ contains
         &                    max_inner_iter, locking_treshold,                &
         &                    lobpcg_lock_fraction, stagnation_iter,           &
         &                    chebyshev_degree, chebyshev_adaptive,            &
-        &                    chebyshev_degree_min, chebyshev_theta
+        &                    chebyshev_degree_min, chebyshev_theta,           &
+        &                    cadm_backtracks
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -286,9 +301,13 @@ contains
             Evolve_subspace => Evolve_momentum_sane
         elseif(adjustl(Strategy) .eq. 'CHEBYSHEV') then
             Evolve_subspace => Evolve_chebyshev
+        elseif(adjustl(Strategy) .eq. 'CADM') then
+            Evolve_subspace => Evolve_cadm
         else
             call stp('STRATEGY NOT RECOGNIZED.')
         endif
+        if(adjustl(Strategy) .eq. 'CADM' .and. cadm_backtracks < 0)          &
+        &     call stp('CADM: cadm_backtracks must be non-negative.')
         if(adjustl(Strategy) .eq. 'CHEBYSHEV' .and. chebyshev_degree < 1)    &
         &     call stp('CHEBYSHEV: the filter degree must be at least 1.')
         if(adjustl(Strategy) .eq. 'CHEBYSHEV' .and. chebyshev_adaptive) then
@@ -386,6 +405,11 @@ contains
           else
             print 47
           endif
+        endif
+
+       48 format(' CADM max line-search backtracks: ', i5)
+        if(adjustl(Strategy) .eq. 'CADM') then
+          print 48, cadm_backtracks
         endif
 
     end subroutine PrintEvolution
@@ -1663,6 +1687,322 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
     end subroutine Evolve_chebyshev
 
+    subroutine Evolve_cadm(F, iteration)
+      !-------------------------------------------------------------------------
+      ! Direct minimization of the energy over the spwf subspace (CADM):
+      ! per SCF iteration, max_inner_iter steps of nonlinear conjugate
+      ! gradient (Hestenes-Stiefel) on the occupied subspace at the FROZEN
+      ! potential, each accepted through a backtracking search on the
+      ! frozen-potential energy.
+      !
+      ! At frozen potentials the spwfs enter the energy only through the
+      ! trace of h over the represented subspace,
+      !   E_F = sum_wg <psi_wg | h(F) | psi_wg>,
+      ! a function on the Grassmann manifold of the occupied subspace. Its
+      ! Riemannian gradient is the horizontal residual
+      !   grad = (1 - |psi><psi|) h |psi>,
+      ! built from the same application of h that produces the
+      ! spenergies/dispersions side effects - so one inner step costs one
+      ! application of h over the full spwf set, trial included. The CG
+      ! direction combines the gradient with the previous step transported
+      ! by the horizontal projection (the gauge the orthonormalization
+      ! re-introduces every step is projected out, not accumulated); a
+      ! nonpositive <y,s> or a lost descent property restarts the
+      ! recurrence at the steepest-descent direction (the IMTIME step). A
+      ! rejected trial halves the step length; a fully failed search ends
+      ! the inner loop with the last accepted state. E_F has an exact
+      ! minimum at frozen potentials, which gives the strategy the fixed
+      ! point at frozen potentials that the heavy ball lacks.
+      !
+      ! As side-effects, the code calculates, from the last ACCEPTED spwfs:
+      !   (a) spenergies: the Rayleigh quotients <psi|h|psi>
+      !   (b) dispersions: the residual norms ||h psi - eps psi||^2
+      !   (c) d2h: the occupation-weighted sum of the residuals
+      !   (d) gradientnorm: the root of the occupation-weighted residual sum
+      ! cadm_happs accumulates the frozen-potential applications of h: one
+      ! batch over the full spwf set per measurement.
+      !
+      ! Other notes:
+      !   1. Serial only, like Evolve_graddesc/Evolve_momentum.
+      !   2. The locking machinery is not used: all spwfs evolve every
+      !      inner step.
+      !-------------------------------------------------------------------------
+
+      use wavefunctions
+
+      type(PotentialVector), intent(in) :: F
+      integer, intent(in)        :: iteration
+      integer                    :: si, B, N, iso, i1, inner, attempt, nsteps
+      logical                    :: accepted
+      real(KIND=dp)              :: Ecur, Etry, lambda, lambda0, d2h0, gnorm0
+      real(KIND=dp), allocatable :: hpsi(:,:,:), G(:,:), grad(:,:,:)
+      real(KIND=dp), allocatable :: gradn(:,:,:), dir(:,:,:), Sold(:,:,:)
+      real(KIND=dp), allocatable :: spen0(:), disp0(:)
+
+#if(USE_MPI > 0)
+      call stp('Subroutine Evolve_cadm is not ready for MPI calculations.')
+#endif
+
+      call start_timer(T_evolution)
+
+      allocate(hpsi(mv,4,nwt_local), G(nwt,nwt), grad(mv,4,nwt_local))
+      allocate(gradn(mv,4,nwt_local), dir(mv,4,nwt_local), Sold(mv,4,nwt_local))
+      allocate(spen0(nwt), disp0(nwt))
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Measurement of the incoming state: the first gradient comes with it.
+      ! The CG recurrence restarts at every SCF iteration: the potential has
+      ! changed, so the previous curvature information belongs to another
+      ! Hamiltonian.
+      cadm_have_last = .false.
+      call cadm_measure(.not.store_derivatives, hpsi, G, Ecur)
+      call cadm_grad(hpsi, G, grad)
+      Sold = HFpsi
+      spen0 = spenergies ; disp0 = dispersions
+      d2h0 = d2h ; gnorm0 = gradientnorm
+      nsteps = 0
+
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! The inner loop: CG steps on the frozen-potential problem.
+      do inner=1,max_inner_iter
+        call cadm_direction(grad, dir)
+        ! One lambda unit moves the state as far as one IMTIME step: the
+        ! horizontal direction's norm measures the gradient plus the
+        ! within-subspace recombination the IMTIME step never makes.
+        lambda0 = dt/hbar*sqrt(sum(dispersions)/(sum(grad**2)*dv))
+        if(lambda0 <= 0.0_dp) exit
+        accepted = .false.
+        lambda = lambda0
+        do attempt=0,cadm_backtracks
+          HFpsi = Sold + lambda*dir
+          call Orthonormalize
+          call cadm_measure(.true., hpsi, G, Etry)
+          if(Etry < Ecur) then
+            accepted = .true.
+            exit
+          endif
+          HFpsi  = Sold
+          lambda = 0.5_dp*lambda
+        enddo
+        if(.not. accepted) then
+          ! The direction is worthless at any step length: restore the
+          ! last accepted state and its measurement, and stop the inner
+          ! loop.
+          spenergies = spen0 ; dispersions = disp0
+          d2h = d2h0 ; gradientnorm = gnorm0
+          exit
+        endif
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! Curvature pair of the accepted step, in ambient coordinates:
+        ! projected on the next step's subspace at use.
+        call cadm_grad(hpsi, G, gradn)
+        if(.not. allocated(cadm_dlast)) then
+          allocate(cadm_dlast(mv,4,nwt_local), cadm_glast(mv,4,nwt_local))
+        endif
+        cadm_dlast = lambda*dir
+        cadm_glast = grad
+        cadm_have_last = .true.
+        grad = gradn
+        Ecur = Etry
+        Sold = HFpsi
+        spen0 = spenergies ; disp0 = dispersions
+        d2h0 = d2h ; gnorm0 = gradientnorm
+        nsteps = nsteps + 1
+      enddo
+
+      print '(a,i5,a,i3,a,f6.3,a,es11.4,a,i8)', ' CADM it', iteration,        &
+      &     ' steps', nsteps, '  lambda', lambda, '  E_F', Ecur,              &
+      &     '  happs', cadm_happs
+
+      deallocate(hpsi,G,grad,gradn,dir,Sold,spen0,disp0)
+
+      call stop_timer(T_evolution)
+
+    contains
+
+    subroutine cadm_measure(onthefly, hout, Gout, merit)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Frozen-potential measurement of the current HFpsi: one application
+      ! of h over the full spwf set. Fills spenergies, dispersions, d2h and
+      ! gradientnorm from the diagonal residuals, and the trace
+      ! psi^dag h psi; optionally returns h|psi> and the Gram matrix
+      ! psi^dag h psi (block-diagonal by symmetry).
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      logical, intent(in)          :: onthefly
+      real(KIND=dp), intent(out), allocatable, optional :: hout(:,:,:)
+      real(KIND=dp), intent(out), allocatable, optional :: Gout(:,:)
+      real(KIND=dp), intent(out)   :: merit
+
+      integer       :: B, N, j, k, wg
+      real(KIND=dp) :: occ, eps, wsum
+      real(KIND=dp), allocatable :: hb(:,:,:)
+
+      d2h          = 0.0_dp
+      dispersions  = 0.0_dp
+      gradientnorm = 0.0_dp
+      merit        = 0.0_dp
+      wsum         = 0.0_dp
+      if(present(hout)) then
+        if(.not. allocated(hout)) allocate(hout(mv,4,nwt_local))
+        hout = 0.0_dp
+      endif
+      if(present(Gout)) then
+        if(.not. allocated(Gout)) allocate(Gout(nwt,nwt))
+        Gout = 0.0_dp
+      endif
+      cadm_happs = cadm_happs + 1
+
+      si = 0
+      do B=1,8
+        N = HFBlocks(B) ; if(N.eq.0) cycle
+        iso = -1        ; if(B.gt.4) iso = +1
+        i1 = si + 1
+        allocate(hb(mv,4,N))
+        call apply_sphamil_hpsi(N, HFpsi(:,:,i1:si+N), hb, onthefly)
+        do j=1,N
+          wg  = spwf_map(i1+j-1)
+          eps = sum(HFpsi(:,:,si+j)*hb(:,:,j))*dv
+          if(present(hout)) hout(:,:,si+j) = hb(:,:,j)
+          if(present(Gout)) then
+            do k=1,N
+              Gout(si+k,si+j) = sum(HFpsi(:,:,si+k)*hb(:,:,j))*dv
+            enddo
+          endif
+          hb(:,:,j) = hb(:,:,j) - eps*HFpsi(:,:,si+j)
+          dispersions(wg) = sum(hb(:,:,j)**2)*dv
+          select case(pairingtype)
+          case(0,1)
+            occ = rho_can(wg)
+          case(2)
+            occ = rho_pairing(wg,wg)
+          end select
+          d2h   = d2h + occ*dispersions(wg)
+          wsum  = wsum + occ*dispersions(wg)
+          merit = merit + eps
+          spenergies(wg) = eps
+        enddo
+        deallocate(hb)
+        si = si + N
+      enddo
+      d2h = d2h/(neutrons+protons)
+      gradientnorm = sqrt(wsum)/(neutrons+protons)
+
+    end subroutine cadm_measure
+
+    subroutine cadm_grad(hin, Gin, gg)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Riemannian gradient of the frozen-potential energy at the current
+      ! HFpsi: the horizontal projection of h|psi>,
+      !   grad_j = h psi_j - sum_k psi_k <psi_k|h|psi_j>,
+      ! from the measurement's h|psi> and Gram matrix.
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      real(KIND=dp), intent(in)  :: hin(mv,4,nwt_local), Gin(nwt,nwt)
+      real(KIND=dp), intent(out) :: gg(mv,4,nwt_local)
+
+      integer :: B, N, j, k
+
+      si = 0
+      do B=1,8
+        N = HFBlocks(B) ; if(N.eq.0) cycle
+        do j=1,N
+          gg(:,:,si+j) = hin(:,:,si+j)
+          do k=1,N
+            gg(:,:,si+j) = gg(:,:,si+j) - Gin(si+k,si+j)*HFpsi(:,:,si+k)
+          enddo
+        enddo
+        si = si + N
+      enddo
+    end subroutine cadm_grad
+
+    subroutine cadm_direction(gg, dd)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! CG step direction: the Hestenes-Stiefel combination of the gradient
+      ! and the previous step, both transported to the current subspace by
+      ! the horizontal projection. A nonpositive <y,s> or a lost descent
+      ! property restarts the recurrence at the steepest-descent direction
+      ! (the IMTIME step).
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      real(KIND=dp), intent(in)  :: gg(mv,4,nwt_local)
+      real(KIND=dp), intent(out) :: dd(mv,4,nwt_local)
+
+      integer       :: j
+      real(KIND=dp) :: beta, sy, yy
+      real(KIND=dp), allocatable :: yt(:,:,:), st(:,:,:), dtr(:,:,:)
+
+      if(.not. cadm_have_last) then
+        dd = -dt/hbar*gg
+        return
+      endif
+      allocate(yt(mv,4,nwt_local), st(mv,4,nwt_local), dtr(mv,4,nwt_local))
+      call cadm_project(cadm_glast, yt)
+      yt = gg - yt
+      call cadm_project(cadm_dlast, st)
+      sy = sum(st*yt)*dv
+      yy = sum(yt*yt)*dv
+      beta = 0.0_dp
+      if(sy > 0.0_dp .and. yy > 0.0_dp) beta = sum(gg*yt)*dv/sy
+      call cadm_project(cadm_dlast, dtr)
+      dd = -gg + beta*dtr
+      if(sum(gg*dd)*dv >= 0.0_dp) then
+        ! Barzilai-Borwein fallback: the scalar step adapts to the observed
+        ! curvature where the CG combination lost its descent property.
+        if(sy > 0.0_dp .and. yy > 0.0_dp) then
+          dd = -sy/yy*gg
+        else
+          dd = -dt/hbar*gg
+        endif
+      endif
+      deallocate(yt,st,dtr)
+    end subroutine cadm_direction
+
+    subroutine cadm_project(x, px)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Horizontal projection x -> (1 - |psi><psi|) x against the current
+      ! spwf set: removes the gauge components the orthonormalization
+      ! introduced into the stored pairs and directions.
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      real(KIND=dp), intent(in)  :: x(mv,4,nwt_local)
+      real(KIND=dp), intent(out) :: px(mv,4,nwt_local)
+
+      integer       :: i, j
+      real(KIND=dp) :: c(nwt)
+
+      do j=1,nwt
+        do i=1,nwt
+          c(i) = sum(HFpsi(:,:,i)*x(:,:,j))*dv
+        enddo
+        px(:,:,j) = x(:,:,j)
+        do i=1,nwt
+          px(:,:,j) = px(:,:,j) - c(i)*HFpsi(:,:,i)
+        enddo
+      enddo
+    end subroutine cadm_project
+
+    subroutine apply_sphamil_hpsi(N, x, hx, onthefly)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Action of the single-particle hamiltonian on N mesh spinors of the
+      ! block currently being minimized (F, the block's signs and isospin
+      ! come from the host). onthefly recalculates the derivatives instead
+      ! of using the stored ones - mandatory for the trial states, whose
+      ! vectors are not stored spwfs.
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      integer, intent(in)        :: N
+      real(KIND=dp), intent(in)  :: x(mv,4,N)
+      real(KIND=dp), intent(out) :: hx(mv,4,N)
+      logical, intent(in)        :: onthefly
+
+      if(store_derivatives .and. .not. onthefly) then
+        call apply_sphamil_block(N,x,hx,sx(:,i1),sy(:,i1),sz(:,i1),iso,        &
+        &                          HFdpsi(:,:,:,i1:si+N),                      &
+        &                          HFddpsi(:,:,:,i1:si+N),.false.,F)
+      else
+        call apply_sphamil_block_no_derivative_storage                         &
+        &                         (N,x,hx,sx(:,i1),sy(:,i1),sz(:,i1),iso,      &
+        &                          HFdpsi(:,:,:,1),HFddpsi(:,:,:,1),F)
+      endif
+    end subroutine apply_sphamil_hpsi
+
+    end subroutine Evolve_cadm
     subroutine chebyshev_emax_block(F, b, iso, i1, iteration, emax)
       !-----------------------------------------------------------------------
       ! Upper spectral bound of h restricted to symmetry block b, by power
