@@ -140,6 +140,47 @@ end function multiply_potentialvector
 $PVECTORINPRODUCT
     
  end function PVectorInproduct
+
+  module function ScalePVector(F, W) result(G)
+    !---------------------------------------------------------------------------
+    ! Rescale every component of a potential vector with its own factor:
+    ! the whitening of the potential mixing, which puts the different
+    ! field components (units, mesh sizes) on a common footing in the
+    ! inproducts used by the SCF update.
+    !
+    ! Input:
+    !   F : the potential vector to transform
+    !   W : per-component scale factors
+    ! Output:
+    !   G : the transformed potential vector
+    !---------------------------------------------------------------------------
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp), intent(in)         :: W(:)
+    type(PotentialVector)             :: G
+
+    G = F
+$PVECTORSCALES
+
+ end function ScalePVector
+
+  module function PVectorComponentRMS(F) result(rms)
+    !---------------------------------------------------------------------------
+    ! Root-mean-square of every component of a potential vector: the
+    ! scales from which the whitening factors of the potential mixing
+    ! are built.
+    !
+    ! Input:
+    !   F : the potential vector
+    ! Output:
+    !   rms : per-component root-mean-square values
+    !---------------------------------------------------------------------------
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp) :: rms(32)
+
+    rms = 0.0d0
+$PVECTORCOMPONENTRMS
+
+ end function PVectorComponentRMS
 #endif
 
 

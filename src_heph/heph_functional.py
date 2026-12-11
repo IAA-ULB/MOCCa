@@ -836,6 +836,8 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
     multiply        = ''
     
     inproduct       = ''
+    fieldscales     = ''
+    fieldrms        = ''
     
     pairtotal_neutron = ''
     pairtotal_proton  = ''
@@ -925,7 +927,7 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
     # Generate the fields of the single-particle hamiltonian
     (fielddec,fieldini,fieldcalc,fieldcalc_perturbed, fieldprecon,fieldwrite, \
     fieldwrite_hdf5,fieldread, fieldread_hdf5,fieldadd,fieldmultiply,          \
-    fieldinproduct,fieldINMk2, fieldINMk4) \
+    fieldinproduct,fieldINMk2, fieldINMk4, fieldinproductw, fieldrms) \
                                  =  GenerateFields(so, oldso,ph_pp_decoupl, fam_active)
     pot_declaration = pot_declaration + fielddec + '\n'
     writing     = writing     + fieldwrite 
@@ -937,6 +939,7 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
     add         = add         + fieldadd
     multiply    = multiply    + fieldmultiply
     inproduct   = inproduct   + fieldinproduct
+    fieldscales = fieldscales + fieldinproductw
     #---------------------------------------------------------------------------
     # Generate the expressions for the actions of the Skyrme fields
     SkyrmeAction = ''
@@ -990,6 +993,8 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
     add               = LineFormat(add)
     multiply          = LineFormat(multiply)
     inproduct         = LineFormat(inproduct)
+    fieldscales       = LineFormat(fieldscales)
+    fieldrms          = LineFormat(fieldrms)
     fieldINMk2        = LineFormat(fieldINMk2)
     fieldINMk4        = LineFormat(fieldINMk4)
     
@@ -1162,6 +1167,8 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
       dic['FAM'] = '0'
       
     dic['PVECTORINPRODUCT'] = inproduct
+    dic['PVECTORSCALES'] = fieldscales
+    dic['PVECTORCOMPONENTRMS'] = fieldrms
     # The only:-list of the (functional-dependent) EDF coupling names for
     # module functional's use of the parameterization: see coupling_union().
     dic['COUPLINGS']   = coupling_onlylist()

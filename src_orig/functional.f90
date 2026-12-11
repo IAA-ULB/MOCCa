@@ -362,6 +362,15 @@ $DECLARATION
     type(PotentialVector), intent(in) :: F1,F2
     real(KIND=dp) :: x
   end function PVectorInproduct
+    module function ScalePVector(F, W) result(G)
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp), intent(in)         :: W(:)
+    type(PotentialVector)             :: G
+  end function ScalePVector
+    module function PVectorComponentRMS(F) result(rms)
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp) :: rms(32)
+  end function PVectorComponentRMS
     
     ! ---- functional_io
     module subroutine WritePotentials(chan, F)

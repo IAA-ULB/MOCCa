@@ -328,6 +328,7 @@ contains
       use convergence,   only: Converged
       use scfiteration,  only: scfscheme, mixingscheme, mixstepsize, freezeiter, &
       &                        maxiter, AndersonMixPotentials,               &
+      &                        BroydenMixPotentials,                         &
       &                        Potential_iterates, Potential_updates
 
       use timing,        only: start_timer, stop_timer
@@ -468,6 +469,12 @@ contains
                potentials_out = AndersonMixPotentials(Potential_iterates, &
                &                                      Potential_updates,  &
                &                                      mixstepsize, iter)
+               potentials = potentials_out
+            case (2)
+               ! Mixing with Broyden acceleration
+               potentials_out = BroydenMixPotentials(Potential_iterates, &
+               &                                     Potential_updates,  &
+               &                                     mixstepsize, iter)
                potentials = potentials_out
             end select
 

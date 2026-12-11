@@ -142,6 +142,9 @@ See [&scfiteration](namelists/scfiteration.md) for a complete list of options.
 - `scfscheme` — type of SCF evolution (0: potential preconditioning, 1: density mixing)
 - `denmix` — density mixing parameter (default: 0.75)
 - `preconfactor` — potential preconditioning strength
+- `mixingscheme` — potential update scheme: 0 = none, 1 = Anderson (default), 2 = Broyden (Johnson-style rank-one inverse-secant accumulation over the last `memory` steps)
+- `whitening` — rescale each potential component with its own root-mean-square before the mixing inproducts (default `.false.`); the scales are set at the first mixing step (with a relative floor `whitfloor`, default 0.3) and frozen. Note: on the O16/SLy4 test case the unweighted metric performs better.
+- `memory` — number of steps kept for the mixing history
 
 ---
 
