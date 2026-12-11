@@ -159,7 +159,7 @@ module evolution
     ! chebyshev_degree, the ceiling; chebyshev_degree_min is the floor.
     integer :: chebyshev_degree = 8
     logical :: chebyshev_adaptive   = .false.
-    integer :: chebyshev_degree_min = 3
+    integer :: chebyshev_degree_min = 2
     real(KIND=dp) :: chebyshev_theta = 1.0e-2_dp
     ! Controller state: outer residual of the last potential update, post-
     ! filter residual of the previous pass, its online per-degree
