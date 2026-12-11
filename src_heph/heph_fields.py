@@ -125,6 +125,9 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
     fieldmultiply = ""
 
     fieldinproduct = ""
+    fieldinproductw = ""
+    fieldrms = ""
+    ifield = 0
     fieldclean = ""
     # ---------------------------------------------------------------------------
     for den in src_heph.heph_functional.Densities_needed:
@@ -598,7 +601,11 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
             dic
         )
 
+        ifield = ifield + 1
+        dic["IFIELD"] = str(ifield)
         fieldinproduct = fieldinproduct + ts.field_inproduct.substitute(dic)
+        fieldinproductw = fieldinproductw + ts.field_scale.substitute(dic)
+        fieldrms = fieldrms + ts.field_rms.substitute(dic)
 
         # ------------------------------------------------------------------------
         #
@@ -1221,6 +1228,8 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
         fieldinproduct,
         fieldINMk2,
         fieldINMk4,
+        fieldinproductw,
+        fieldrms,
     )
 
 

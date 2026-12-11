@@ -128,6 +128,13 @@ T( 1*tab +  'F%${FIELD}(:$IND,:) = F_in%${FIELD}(:$IND,:) + update \n')
 #-------------------------------------------------------------------------------
 # Template for inproduct
 field_inproduct = T(1*tab + 'x = x + sum(F1%$FIELD * F2%$FIELD)\n')
+
+#-------------------------------------------------------------------------------
+# Templates for the per-component operations used by the whitening of the
+# potential mixing: the component index $IFIELD numbers the fields
+# consistently across both generated routines.
+field_rms = T(1*tab + 'rms($IFIELD) = sqrt(sum(F%$FIELD**2)/max(size(F%$FIELD),1))\n')
+field_scale = T(1*tab + 'G%$FIELD = W($IFIELD) * F%$FIELD\n')
 #-------------------------------------------------------------------------------
 # Template for cleaning fields after a run
 clean   = T(   tab+'if(allocated($FIELD)) deallocate($FIELD)')
