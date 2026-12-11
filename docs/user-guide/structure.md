@@ -126,7 +126,7 @@ See [&evolution](namelists/evolution.md) for a complete list of options.
 **Basic parameters:**
 - `maxiter` — maximum number of mean-field iterations
 - `printiter` — interval for verbose output (collective corrections are only recalculated at these intervals)
-- `Strategy` — evolution strategy: `HEAVYBALL` (default) or `IMTIME` (imaginary time)
+- `Strategy` — evolution strategy: `HEAVYBALL` (default), `IMTIME` (imaginary time), `HBSANE` ("sane" heavy-ball) or `CHEBYSHEV` (Chebyshev-filtered subspace iteration; filter degree set by `chebyshev_degree`)
 
 ---
 

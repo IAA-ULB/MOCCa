@@ -31,6 +31,7 @@ module evolution
 ! This can currently take the following values:
 !     IMTIME => Gradient Descent/Imaginary Time
 !     HEAVYB => Heavy-ball dynamics
+!     CHEBYSHEV => Chebyshev-filtered subspace iteration
 !
 ! Note that setting these keywords has many consequences, from convergence speed
 ! to memory requirements, the way a calculation scales to multiple MPI ranks 
@@ -89,6 +90,7 @@ module evolution
     !   IMTIME    => Gradient Descent/Imaginary Time
     !   HEAVYBALL => Heavy-ball dynamics
     !   HBSANE    => "Sane" heavy-ball dynamics
+    !   CHEBYSHEV => Chebyshev-filtered subspace iteration
 #if(USE_MPI > 0)
     character(len=20) :: Strategy = 'HBSANE'
 #else
@@ -141,6 +143,14 @@ module evolution
     real*8, allocatable :: preconY(:,:,:,:)
     real*8, allocatable :: preconZ(:,:,:,:)
     !---------------------------------------------------------------------------
+    ! Degree of the Chebyshev filter polynomial of the CHEBYSHEV strategy.
+    integer :: chebyshev_degree = 8
+    !---------------------------------------------------------------------------
+    ! Warm-start vectors of the per-block emax power iteration feeding the
+    ! CHEBYSHEV strategy, and their seeding bookkeeping.
+    real(KIND=dp), allocatable :: cheb_emax_warm(:,:,:)
+    logical                    :: cheb_emax_seeded(8) = .false.
+    !---------------------------------------------------------------------------
     ! Parameter controlling the locking behaviour
     !  if locking_treshold < 0 -> no locking
     !  else, lock spwf if dispersion d2h < locking_treshold
@@ -188,7 +198,8 @@ contains
         &                    stepsize_safety, freezeiter,                      &
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
         &                    max_inner_iter, locking_treshold,                &
-        &                    lobpcg_lock_fraction, stagnation_iter
+        &                    lobpcg_lock_fraction, stagnation_iter,           &
+        &                    chebyshev_degree
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -226,6 +237,7 @@ contains
 
         call MPI_BCAST(maxiter   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(max_inner_iter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(chebyshev_degree, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(printiter , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(freezeiter, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(d2H_freeze, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
@@ -251,9 +263,13 @@ contains
             Evolve_subspace => Evolve_momentum
         elseif(adjustl(Strategy) .eq. 'HBSANE') then
             Evolve_subspace => Evolve_momentum_sane
+        elseif(adjustl(Strategy) .eq. 'CHEBYSHEV') then
+            Evolve_subspace => Evolve_chebyshev
         else
             call stp('STRATEGY NOT RECOGNIZED.')
         endif
+        if(adjustl(Strategy) .eq. 'CHEBYSHEV' .and. chebyshev_degree < 1)    &
+        &     call stp('CHEBYSHEV: the filter degree must be at least 1.')
 #endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         ! d) assign the correct orthonormalisation routine
@@ -331,6 +347,8 @@ contains
         endif
 
         if(locking_treshold > 0) print 44, locking_treshold
+       45 format(' Chebyshev filter degree     : ', i5)
+        if(adjustl(Strategy) .eq. 'CHEBYSHEV') print 45, chebyshev_degree
 
     end subroutine PrintEvolution
 
@@ -1359,6 +1377,260 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       call stop_timer(T_evolution)
     end subroutine Evolve_momentum_sane 
+
+    subroutine Evolve_chebyshev(F, iteration)
+      !-------------------------------------------------------------------------
+      ! Evolution of the single-particle wavefunctions in memory through
+      ! Chebyshev-filtered subspace iteration (Zhou & Saad).
+      !
+      ! Each SCF iteration applies p(h) of degree chebyshev_degree to every
+      ! spwf, with p = T_m mapped exactly as in the CheFSI scheme (Zhou,
+      ! Chelikowsky & Saad): the damped interval [e_cut, emax] starts ABOVE
+      ! THE WHOLE REPRESENTED SPECTRUM (e_cut = largest spenergy of the
+      ! block's isospin, the analog of CheFSI's blow = largest Ritz value)
+      ! and ends at the spectral maximum emax. Every spwf thus maps to
+      ! t < -1, where |T_m| grows geometrically with depth, while the box
+      ! states inside [e_cut, emax] are damped, |T_m| <= 1: the represented
+      ! subspace always beats the box states and converges to the lowest
+      ! eigenstates of the current h. The damped interval must NOT start
+      ! below the represented spectrum (e.g. at the HOMO): the states
+      ! between the HOMO and the cutoff would fall inside the damped
+      ! interval, where the equioscillation points of T_m act as attractors
+      ! that beat the frontier states and scramble the occupations.
+      ! The three-term recurrence costs one application of h per degree.
+      !
+      ! Spectral bounds per symmetry block: emax from a power iteration in
+      ! the block's sector (chebyshev_emax_block, warm-started across
+      ! iterations), e_cut from the largest spenergy of the block's
+      ! isospin plus a margin. A missed spectral maximum would leave
+      ! states outside the damped interval; the power iteration's
+      ! stability criterion and margin guard against that.
+      !
+      ! As side-effects, the code calculates, from the FILTERED spwfs:
+      !   (a) spenergies: the Rayleigh quotients <psi|h|psi>
+      !   (b) dispersions: the residual norms ||h psi - eps psi||^2
+      !   (c) d2h: the occupation-weighted sum of the residuals
+      !
+      ! Other notes:
+      !   1. Serial only, like Evolve_graddesc/Evolve_momentum.
+      !   2. The locking machinery is not used: all spwfs evolve every
+      !      iteration, as in Evolve_momentum_sane.
+      !   3. Works with or without the subspace rotation; the rotation
+      !      (Rayleigh-Ritz step) is the recommended companion: it reorders
+      !      the filtered spwfs into the block's Ritz eigenvectors, which
+      !      keeps the spenergy ordering meaningful for the pairing solve.
+      !-------------------------------------------------------------------------
+
+      use wavefunctions
+
+      type(PotentialVector), intent(in) :: F
+      integer, intent(in)        :: iteration
+      integer                    :: si, B, N, iso, wg, j, i1
+      real(KIND=dp)              :: scale, shift, e_cut, emax_b, eps
+      real(KIND=dp), allocatable :: hpsi(:,:,:), u0(:,:,:), u1(:,:,:), u2(:,:,:)
+
+#if(USE_MPI > 0)
+      call stp('Subroutine Evolve_chebyshev is not ready for MPI calculations.')
+#endif
+
+      call start_timer(T_evolution)
+
+      d2h          = 0.0d0
+      dispersions  = 0.0d0
+      gradientnorm = 0.0d0
+
+      si = 0
+      do B=1,8
+        N = HFBlocks(B) ; if(N.eq.0) cycle
+        iso = -1        ; if(B.gt.4) iso = +1
+        i1 = si + 1
+
+        allocate(u0(mv,4,N), u1(mv,4,N), u2(mv,4,N), hpsi(mv,4,N))
+
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! Spectral bounds of h restricted to this block's sector.
+        call chebyshev_emax_block(F, B, iso, i1, iteration, emax_b)
+        e_cut = -huge(1.0_dp)
+        do wg=1,nwt
+          if((wg <= nwn .and. iso < 0) .or. (wg > nwn .and. iso > 0)) then
+            e_cut = max(e_cut, spenergies(wg))
+          endif
+        enddo
+        if(e_cut == -huge(1.0_dp))                                             &
+        &   call stp('Evolve_chebyshev: no spwfs found for this isospin; '//  &
+        &            'the filter cutoff is undefined.', 'Evolve_chebyshev')
+        e_cut = min(e_cut + 1.0_dp, emax_b - 1.0_dp)
+        scale = 2.0_dp/(emax_b - e_cut)
+        shift = -(emax_b + e_cut)/(emax_b - e_cut)
+
+        u0 = HFpsi(:,:,i1:si+N)
+
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! The Chebyshev recurrence u1 = T1 u0, u2 = 2 T1 u1 - u0, with
+        ! T1 = scale*h + shift. All applications beyond the first are on
+        ! the fly: the intermediate vectors are not stored spwfs.
+        call apply_sphamil_hpsi(N,u0,hpsi,.not.store_derivatives)
+        u1 = scale*hpsi + shift*u0
+        do j=2,chebyshev_degree
+          call apply_sphamil_hpsi(N,u1,hpsi,.true.)
+          u2 = 2.0_dp*(scale*hpsi + shift*u1) - u0
+          u0 = u1
+          u1 = u2
+        enddo
+
+        ! The recurrence scales each spwf by its amplification |T_m|,
+        ! which differs by orders of magnitude between deep and frontier
+        ! states: renormalize before the side effects.
+        do j=1,N
+          u1(:,:,j) = u1(:,:,j)/sqrt(sum(u1(:,:,j)**2)*dv)
+        enddo
+        HFpsi(:,:,i1:si+N) = u1
+
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! Rayleigh quotients / residuals of the FILTERED spwfs: the
+        ! occupations of the next iteration follow from these, and the
+        ! stale pre-filter values would feed the pairing solve states
+        ! the filter has just reshuffled.
+        call apply_sphamil_hpsi(N,u1,hpsi,.true.)
+        do j=1,N
+          wg = spwf_map(i1+j-1)
+          eps = sum(hpsi(:,:,j)*u1(:,:,j))*dv
+          spenergies(wg)  = eps
+          dispersions(wg) = sum((hpsi(:,:,j) - eps*u1(:,:,j))**2)*dv
+          select case(pairingtype)
+          case(0,1)
+            d2h = d2h + rho_can(wg)*dispersions(wg)
+          case(2)
+            d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+          end select
+        enddo
+        deallocate(u0,u1,u2,hpsi)
+        si = si + N
+      enddo
+
+      d2h = d2h/(neutrons+protons)
+
+      call orthonormalize
+
+      call stop_timer(T_evolution)
+
+    contains
+
+    subroutine apply_sphamil_hpsi(N, x, hx, onthefly)
+      !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Action of the single-particle hamiltonian on N mesh spinors of the
+      ! block currently being filtered (F, the block's signs and isospin
+      ! come from the host). onthefly recalculates the derivatives instead
+      ! of using the stored ones - mandatory for the recurrence steps,
+      ! whose vectors are not stored spwfs.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      integer, intent(in)        :: N
+      real(KIND=dp), intent(in)  :: x(mv,4,N)
+      real(KIND=dp), intent(out) :: hx(mv,4,N)
+      logical, intent(in)        :: onthefly
+
+      if(store_derivatives .and. .not. onthefly) then
+        call apply_sphamil_block(N,x,hx,sx(:,i1),sy(:,i1),sz(:,i1),iso,        &
+        &                          HFdpsi(:,:,:,i1:si+N),                      &
+        &                          HFddpsi(:,:,:,i1:si+N),.false.,F)
+      else
+        call apply_sphamil_block_no_derivative_storage                         &
+        &                         (N,x,hx,sx(:,i1),sy(:,i1),sz(:,i1),iso,      &
+        &                          HFdpsi(:,:,:,1),HFddpsi(:,:,:,1),F)
+      endif
+    end subroutine apply_sphamil_hpsi
+
+    end subroutine Evolve_chebyshev
+
+    subroutine chebyshev_emax_block(F, b, iso, i1, iteration, emax)
+      !-----------------------------------------------------------------------
+      ! Upper spectral bound of h restricted to symmetry block b, by power
+      ! iteration in the block's sector: the estimator of
+      ! spectrum_count_blocks, warm-started across SCF iterations (the
+      ! field changes slowly, so after the first call a handful of steps
+      ! re-stabilizes the bound). The start vector is drawn from the
+      ! deterministic xorshift64 stream - namespace 2^22+b, disjoint from
+      ! the spectrum count's 2^20+s and 2^21+b - so the trajectory is
+      ! reproducible under every compiler.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Input:
+      !   F         - the mean-field potentials
+      !   b, iso    - symmetry block and isospin
+      !   i1        - global index of the block's first spwf (reflection signs)
+      !   iteration - SCF iteration count (seeds the stream when 1)
+      ! Output:
+      !   emax      - the spectral maximum plus a safety margin
+      !-----------------------------------------------------------------------
+      use spectrum_count_module, only : deterministic_start, i64
+
+      type(PotentialVector), intent(in) :: F
+      integer, intent(in)          :: b, iso, i1, iteration
+      real(KIND=dp), intent(out)   :: emax
+
+      integer, parameter  :: npower_max  = 2000 ! Step ceiling
+      integer, parameter  :: npower_cold = 50   ! Steps before stability counts (cold)
+      integer, parameter  :: npower_warm = 5    ! ... warm start
+      integer, parameter  :: nstable     = 5    ! Consecutive stable steps required
+      real(KIND=dp), parameter :: emax_tol    = 1.0e-5_dp ! relative RQ stability
+      real(KIND=dp), parameter :: emax_margin = 5.0_dp    ! Above the power iteration
+      real(KIND=dp), parameter :: emax_safety = 0.005_dp  ! Fractional, on top of the margin
+
+      real(dp)            :: v(mv,4), hv(mv,4)
+      real(dp), allocatable, save :: dpr(:,:,:), ddpr(:,:,:)
+$N3   real(dp), allocatable, save :: dddpr(:,:,:)
+      integer             :: it, nstab, npower_min
+      real(dp)            :: rq, rq_old
+      logical             :: converged
+
+      if(.not.allocated(dpr)) then
+        allocate(dpr(mv,3,4), ddpr(mv,6,4))
+$N3     allocate(dddpr(mv,10,4))
+      endif
+      if(.not.allocated(cheb_emax_warm)) then
+        allocate(cheb_emax_warm(mv,4,8))
+        cheb_emax_seeded = .false.
+      endif
+
+      if(.not. cheb_emax_seeded(b) .or. iteration <= 1) then
+        call deterministic_start(ishft(1_i64,22) + b, mv, v)
+        cheb_emax_seeded(b) = .true.
+        npower_min = npower_cold
+      else
+        v = cheb_emax_warm(:,:,b)
+        npower_min = npower_warm
+      endif
+      v = v/sqrt(sum(v*v)*dv)
+
+      nstab      = 0
+      rq_old     = huge(1.0_dp)
+      rq         = 0.0_dp
+      converged  = .false.
+      do it=1,npower_max
+        hv = apply_sphamil(v, dpr, ddpr,                                    &
+$N3    &                            dddpr,                                  &
+        &                  sx(:,i1), sy(:,i1), sz(:,i1), iso, .true., F)
+        rq = sum(v*hv)*dv
+        if(it > npower_min .and. abs(rq - rq_old) < emax_tol*abs(rq)) then
+          nstab = nstab + 1
+          if(nstab >= nstable) then
+            converged = .true.
+            exit
+          endif
+        else
+          nstab = 0
+        endif
+        rq_old = rq
+        v = hv/sqrt(sum(hv*hv)*dv)
+      enddo
+      if(.not. converged)                                                   &
+      &   call stp('chebyshev_emax_block: the emax power iteration did '//  &
+      &            'not stabilize within the step ceiling; the spectral '// &
+      &            'bound would be unreliable.', 'chebyshev_emax_block')
+
+      cheb_emax_warm(:,:,b) = v
+      emax = rq + max(emax_margin, emax_safety*abs(rq))
+
+    end subroutine chebyshev_emax_block
 
     subroutine update_sphamil_constraints(sph)
         !-----------------------------------------------------------------------
@@ -2957,5 +3229,7 @@ $N3       &                                         dddmax,                    &
       if(allocated(precony)) deallocate(precony)
       if(allocated(preconz)) deallocate(preconz)
       if(allocated(momentum_updates)) deallocate(momentum_updates)
+      if(allocated(cheb_emax_warm)) deallocate(cheb_emax_warm)
+      cheb_emax_seeded = .false.
     end subroutine clean_evolution
 end module evolution
