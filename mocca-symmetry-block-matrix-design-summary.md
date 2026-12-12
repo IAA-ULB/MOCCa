@@ -2328,3 +2328,216 @@ Why the order:
 - D-1 and D-5 are untouched by these rows: the labelling overload stays
   a separate naming decision; D-5 is adjudicated when a contract needs
   the mirror mechanism, not before.
+
+## 16. Pair and hole operators: the two-form class (agreed in discussion 2026-12-12, not implemented)
+
+The sprint's families so far represent one-body operators: maps on the
+single-particle space, sesquilinear matrix elements, section 2a. The next
+representation targets are the two-index pair objects of a Bogoliubov
+calculation - the pairing tensors and fields, and their linear-response
+(FAM) descendants - and the supermatrix that holds one of each. Agreed
+with Wouter: they form ONE new class inside the existing type, extending
+it exactly the way `lin` extended it for the antilinear composites (D-1,
+section 2a amendment) - not a new storage type.
+
+### 16.1 Selection rules: the word of a pair object
+
+The pair tensor kappa_ij = <Phi| c_j c_i |Phi> of a signature-conserving
+HFB state obeys
+
+    kappa_ij = (q_i q_j)^* kappa_ij ,
+
+so nonvanishing elements require q_i q_j = +1. The Rz charges are +/- i,
+hence the pair couples OPPOSITE z-signatures (corrected by Wouter,
+2026-12-12; the one-form intuition "the pair is sector diagonal" is
+wrong for two-forms: q0**2 = -1 for q0 = +/- i). The contrast with the
+one-body density - which pairs same-signature states, word 0, sector
+diagonal - is the consistency check.
+
+With parity and isospin the pair carries the PRODUCT of the
+constituents' characters: same parity (bit 1 clear in
+parity-conserving states), same isospin for the isoscalar pairing of
+all current scenarios (bit 2 clear). The pairing word is therefore
+
+    word(kappa, Delta) = 1
+
+in every build of the tree, and the XOR machinery of section 2 applies
+verbatim: at most 8 blocks, one per XOR pair {s, IEOR(s,1)} - the
+signature pairs ConstructHFBHamil walks with its do B=1,8,2 loop. No
+new selection-rule logic anywhere. For the general pair objects below
+the word is NOT pinned: it is INHERITED from the source object (16.3).
+
+### 16.2 Structure: exchange, fold, and what the kernel theorem fixes
+
+Three structural facts hold for every member of the class,
+independent of classification:
+
+- Exchange antisymmetry: kappa_ij = -kappa_ji identically - a two-form,
+  not a map. Over the stored basis this is exactly the existing kind
+  machinery with kind = -1 across the XOR pairs; word-1 objects have no
+  diagonal blocks, so diag and full_trace return structural zeros
+  through the ordinary block list - no new contract.
+- The honest object in a TR-conserving build is structurally zero (the
+  -i sectors are empty; the odd-m multipole precedent), and the content
+  lives in the fold kappa_iTj - pairs of a stored state with the
+  T-image of a stored state, exactly the opposite signatures the
+  word-1 rule demands. The fold is the section 2d/15.8 composite
+  machinery verbatim; measured in the code: Delta_iTj = Delta_jTi, the
+  symmetric fold of calcHFBgaps - word IEOR(1,1) = 0, kind +1 over the
+  stored half.
+- The kernel theorem (agreed 2026-12-12): the pairing kernel gbar of
+  the tree's functionals is a spin-singlet isoscalar rotational scalar
+  - T-, P- and Ry-even - hence STY_EVEN, and its matrix elements over
+  STy-invariant pair states are real. The reality of kappa and Delta
+  follows by the HFB chain (real h, real kernel -> real Delta -> real
+  H -> real U, V -> real kappa), closed by the solver's real arithmetic
+  - NOT by the section-2a argument, which degenerates to an identity
+  for two-forms (bra and operator both transform; the sigma factors
+  cancel). Hypotheses to record: singlet-isoscalar channel only; a
+  triplet, isovector or tensor-coupled channel would derive its own
+  character from its kernel when ever added.
+
+Class table of the pp family, first member (ground-state kappa/Delta):
+
+| entry | value | status |
+|---|---|---|
+| word | 1 honest / 0 folded | derived (16.1) |
+| sty | STY_EVEN | kernel theorem (16.2) |
+| herm | no input | the adjoint of a pair form is the opposite Nambu block: (Sum Delta_ij c+_i c+_j)^dagger = -Sum Delta*_ij c_i c_j - no adjoint class within the object |
+| kind | -1 honest / +1 folded | derived from honest-vs-folded, never free |
+| tau | to be settled | T-odd two-forms indicated (the fold's real symmetric Delta_iTj and the T-even pairing energy are consistent with tau(Delta) = -1); derivation-and-oracle cycle, standing rule |
+| diag | refused | in-block diagonal vanishes by exchange for every word |
+| diagonal_only | refused | would store only a zero diagonal |
+
+### 16.3 The general members: inherited classification
+
+The ground-state kappa/Delta are the degenerate first members. QFAM
+introduces two more, whose classification is INHERITED, not fixed:
+
+- the pair images F20/F02 of an arbitrary perturbation (get_qpme_op's
+  qp-space blocks, the 6a deferred legs): word, sty, tau inherited from
+  the perturbation's own family table - the 2qp states |mn> carry
+  IEOR(s_m, s_n) = word(F);
+- the response pair objects (delta kappa, delta Delta): inherited the
+  same way, the response chain being built entirely from STY_EVEN
+  objects and therefore preserving the perturbation's characteristic
+  (the section-2a consumer audit's reasoning).
+
+The init signature therefore generalizes (16.4): word, sty, tau free
+inputs; the pinned word = 1 was only the ground-state pairing.
+
+Word-0 pair objects are IN SCOPE, not a corner: the FAM particle-number
+and zcom perturbations (word 0 - the spurious-mode lane) induce
+response forms with DIAGONAL blocks carrying in-block exchange
+antisymmetry (kappa_ij = -kappa_ji within the sector, zero in-block
+diagonal). init already stores such blocks; the fill contract gains
+the in-block antisymmetry assertion (unit arm, debug window); diag is
+refused for the species regardless of word.
+
+The fold's (sty, tau) table: the fold relation
+kappa_iTj = tau * conj(kappa_jTi) and the species' sty determine the
+folded storage; one formula derived once for the class, pinned by the
+family oracle per source family (the standing discipline; ground-state
+evidence: the real symmetric fold). Not finalized analytically here -
+the sign structure is settled at implementation, by the oracle.
+
+Scope boundaries: Rz is conserved in every build of the tree, so
+ground-state pair objects are word-1 only; a signature-BROKEN
+many-body state (x-cranking) would add word-0 content to kappa - the
+same boundary the one-body densities face, out of scope. The FAM
+amplitudes themselves (X, Y, f_qpme) live in the qp basis and stay
+dense; the pair objects served by the type are the sp-basis
+representations. Their Bogoliubov images wait for the pair-mixing
+successor of init_pair (6a amendment).
+
+### 16.4 Type extension: the TWOFORM species
+
+One classification component, the lin precedent (D-1):
+
+    integer, parameter :: MAP     =  1  ! ordinary operator (default)
+    integer, parameter :: TWOFORM = -1  ! pair two-form: pp/hh objects
+
+- init: optional `form`, default MAP. For MAP the existing guards
+  stand (herm mandatory). For TWOFORM: herm is refused (must be
+  absent), kind is derived (honest -1 / folded +1), word/sty/tau free;
+  diagonal_only combined with TWOFORM is refused.
+- diag: refuses TWOFORM objects (16.2 table).
+- Runtime operations unbranched: block storage, the XOR pairing,
+  fill_blocks, dense, rotate (C^T A C per block, unchanged for
+  two-forms - both indices are covariant and the rotations are real),
+  contract and full_trace all apply verbatim.
+- Kind constants unchanged: KIND_SYMMETRIC/ANTISYMMETRIC gain a second
+  producer, no new constants.
+
+A separate type was considered and rejected: it would duplicate block
+storage, the XOR pairing, rotate, contract and dense - essentially the
+whole module - and the supermatrix (16.5) would juggle two types where
+one suffices.
+
+### 16.5 The supermatrix
+
+Bogoliubov calculations want the Nambu supermatrix over (particles,
+holes) - ConstructHFBHamil's arrangement,
+
+    H = [[ h, Delta ], [ -Delta*, -h* ]]  (+ the caller's lambda shift),
+
+per signature pair. Agreed shape (user aim): a thin composition type
+holding one block_matrix of EACH class - one ph (h), one pp (Delta),
+one hh - with shared n/goodqn guards, a dense() in the
+ConstructHFBHamil layout, a Nambu matvec apply for the GMRES consumers,
+and one-call rotate of all constituents.
+
+Two structural facts the composition rests on:
+
+- the Nambu matrix has only TWO independent constituents: the hh block
+  is the hole mirror of ph (the hole of sector s lives at IEOR(s,1),
+  entries -h* - trivial on the real stored halves) and H(2,1) = -Delta*;
+  the section-15.8 mechanism-1 mirrors with the bit-0 complement and
+  the fold's T-phase sign;
+- the Bogoliubov images (calc_Q20's U^T O V* - V^T O^T U*, the qp
+  conversions) are NOT rotations (6a) and stay consumer-side chains.
+
+D-11 records the composition decision (three stored constituents vs
+two plus mirrors); D-12 the lambda placement.
+
+### 16.6 Complex entries in the FAM context (D-13)
+
+FAM objects are complex at fixed omega: no half-model, no reality
+constraint at fixed frequency (STy, containing T, maps omega to
+-omega; the constraint links omega and -omega, not the halves). The
+module's real storage stays; the sanctioned model is section 12's
+(re, im) PAIR, extended from bit-3-clear builds to complex objects
+generally: a FAM object is TWO block matrices - the real and the
+imaginary half, each a classifiable real matrix sharing the symmetry
+word, with per-half classes derived by rules the FAM phase must derive
+and pin (omega parity: for T-even perturbations in T-conserving states
+Re X is omega-even and Im X omega-odd; the per-half herm/sty follow
+from the parent's table and the omega parity).
+
+The alternative - $-marker-gated complex storage, the vectors.f90
+COULOMB_COMPLEX precedent - was examined and is NOT recommended here.
+The disanalogy: the Coulomb quantities are unclassified mesh fields
+whose real/complex fork is pure typing - no contracts ride on them. In
+block_matrix_module the fork would bisect the module's central
+theorems: the kind relation A(s',s) = kind * A(s,s')^T carries no
+conjugation, so complex Hermitian storage would need a FAM-specific
+conjugating fork in every partner-reading routine (dense, contract,
+the consistency checks), and the half-model semantics of sty/kind/tau
+would fork with it - marker gates on theorem-bearing contracts,
+exactly what the module's marker-free convention exists to prevent.
+Memory is equal (complex(8) is two real halves); flops equal (four
+dgemm vs one zgemm per contraction).
+
+Whether the FAM layer wraps the pair in a thin complex-holder type
+(one object per complex quantity, pairwise rotate/contract served by
+the real machinery) is decided when the first FAM consumer migrates -
+not built speculatively.
+
+### 16.7 Sequencing (rows, one commit each; gates per the operational workflow)
+
+| # | Contents | Gates |
+|---|---|---|
+| 1 | TWOFORM species: init branch (derived kind, herm refusal), diag refusal, word-0 diagonal-block fill contract + in-block antisymmetry assertion; unit net + refusal scenarios extended | block unit net; 4-config frozen mf compile; golden minimal |
+| 2 | The pairing family: class table with tau settled (oracle), honest/folded kappa/Delta producers beside calcHFBgaps' conventions | family oracle; A/B vs parked binaries (HF + $TR HFB) |
+| 3 | The supermatrix: composition per D-11, lambda per D-12, dense() in the ConstructHFBHamil layout; first consumer gate ConstructHFBHamil fed from the block objects | A/B bit-identical H assembly, HF and $TR HFB |
+| 4 | FAM pair images F20/F02 (inherited classification) behind the existing transform_sp_to_qp lanes; qp phase deferred (6a) | fam unit tests; A/B vs parked fam anchor |

@@ -282,6 +282,48 @@ Resolution (2026-11-20): all four candidates approved and removed;
 the keep/reject verdicts above stand. a-c in commit 2ccb5f4c,
 d in the follow-up commit of the same date.
 
+### D-11 Supermatrix composition: two stored constituents or three? - OPEN (design 16.5)
+
+The Nambu supermatrix has two independent block_matrix constituents - ph (h) and pp
+(Delta); the hh block (-h*) and the lower (-Delta*) are the 15.8 mechanism-1 mirrors
+(bit-0 sector complement, conjugation trivial on the real stored halves, the fold's
+T-phase sign). Should the supermatrix type store two constituents and serve the hole
+side by mirror contracts, or materialise all three (ph, pp, hh) as stored block
+matrices - "one of each type of the ordinary matrices", the stated aim - at the price
+of duplicated storage?
+
+- A. Two stored + mirror contracts: the D-7 pattern; a debug-window materialisation
+  of the hole side for inspection.
+- B. Three stored: init takes all three, guards assert mirror consistency within
+  tolerance.
+
+Constraint whichever way: the mirrors' sign bookkeeping (bit-0 complement, T-phase)
+is settled by the pairing family's oracle (design 16.2), never re-derived; dense()
+must be bit-identical to ConstructHFBHamil's assembly in both shapes.
+
+### D-12 Lambda placement in the supermatrix - OPEN (design 16.5)
+
+ConstructHFBHamil folds the chemical potentials into h before assembly; the qp
+energies carry them. Should the supermatrix take lambda shifts (per isospin) as init
+inputs and own the subtraction, or stay operator-pure with the shift at the caller?
+Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
+the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
+
+### D-13 Complex entries: (re, im) pair model vs $-marker-gated complex storage - OPEN (design 16.6)
+
+FAM objects are complex at fixed omega; the module's storage is real (the 2a
+half-model). Keep the module real and represent complex FAM objects as the section-12
+(re, im) pair - two classified block matrices sharing the symmetry word - or switch
+the storage to complex in FAM builds, the vectors.f90 COULOMB_COMPLEX marker
+precedent?
+Recommendation: the pair model. The Coulomb precedent forks pure typing on
+unclassified fields; here the fork would bisect theorem-bearing contracts (the kind
+relation carries no conjugation; sty/kind/tau semantics would fork per build),
+against the module's standing marker-free convention. Memory and flops are equal.
+The per-half classification rules (omega parity, per-half herm/sty) are derived in
+the FAM phase with the oracle discipline.
+Constraint: no markers inside block_matrix_module (SPRINT.md conventions).
+
 ## Open - technical adjudications (deciding test named; no user input needed)
 
 ### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — RESOLVED (2026-12-09, user statement)
