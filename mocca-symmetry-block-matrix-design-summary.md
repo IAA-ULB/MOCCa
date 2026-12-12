@@ -2467,29 +2467,42 @@ transfer is mechanical. The herm slot follows the 16.4 table (refused
 or omitted per member); the derived kind follows 16.6. The module
 guards the inputs as today and never learns where they came from.
 
-### 16.4 Type extension: the PAIR species
+### 16.4 Type extension: the pair species, named by channel
 
-One classification component, the lin precedent (D-1). The name is
-deliberate: the ph operators are MAPS - one index a creation, the
-other an annihilation operator - so the adjoint of a ph operator is
-again a ph operator, whence the herm class within the object. The
-pair objects carry BOTH indices of the same kind - both creation
-(c+c+, pair creation) or both annihilation (cc, pair annihilation) -
-over the doubled particle-hole basis of the HFB problem: the adjoint
-of a pair object is the OPPOSITE block of the HFB supermatrix (its
-hole-side partner), and the index exchange becomes an exact in-object
-relation. Strictly, kappa is an antisymmetric two-index form and the
-folded Delta a symmetric one - the invariant is the same-kind index
-structure, not the antisymmetry, hence the species name PAIR;
-"two-form" stays in prose only where kappa is meant.
+One classification component, the lin precedent (D-1), named by the
+user directive of 2026-12-12 (D-15) so the call site carries the
+channel context:
 
-    integer, parameter :: MAP  =  1  ! ordinary operator (default)
-    integer, parameter :: PAIR = -1  ! pair objects: pp/hh channels
+    integer, parameter :: PARTICLE_HOLE     =  1  ! mixed indices: one
+                                                  !  creation, one annihilation
+    integer, parameter :: PARTICLE_PARTICLE = -1  ! both creation
+                                                  !  (pair creation)
+    integer, parameter :: HOLE_HOLE         = -1  ! both annihilation;
+                                                  !  same species as
+                                                  !  PARTICLE_PARTICLE
 
-- init: optional `form`, default MAP. For PAIR: herm is refused (must be
-  absent), kind is derived (honest -1 / folded +1), word/sty/tau free;
-  diagonal_only combined with PAIR is refused.
-- diag: refuses PAIR objects (16.2 table).
+The structural content is unchanged: the ph operators have mixed
+indices - one index a creation, the other an annihilation operator -
+so the adjoint of a ph operator is again a ph operator, whence the
+herm class within the object. The pair objects carry BOTH indices of
+the same kind - both creation or both annihilation - over the doubled
+particle-hole basis of the HFB problem: the adjoint maps
+PARTICLE_PARTICLE to HOLE_HOLE (the opposite block of the HFB
+supermatrix, its hole-side partner), and the index exchange becomes
+an exact in-object relation. Strictly, kappa is an antisymmetric
+two-index form and the folded Delta a symmetric one - the invariant
+is the same-kind index structure, not the antisymmetry; the two
+names document the leg kind, they do not create different objects.
+Caveat recorded with D-15: the supermatrix's m22 slot (-h*) is
+index-wise a PARTICLE_HOLE object (hole creation and hole
+annihilation - mixed legs in the hole space); its hole-hole identity
+is the slot's, not the species'.
+
+- init: optional `channel`, default PARTICLE_HOLE. For the pair
+  names (both = one species): herm is refused (must be absent), kind
+  is derived (honest -1 / folded +1), word/sty/tau free;
+  diagonal_only combined with them is refused.
+- diag: refuses pair objects (16.2 table).
 - Runtime operations unbranched: block storage, the XOR pairing,
   fill_blocks, dense, rotate (C^T A C per block, unchanged for
   pair objects - both indices are covariant and the rotations are
@@ -2507,7 +2520,7 @@ exist at all. Three cases at the call site:
 | member | herm | reason |
 |---|---|---|
 | static classified (h, F, the multipoles, the 2d composites) | required, as today | definite adjoint class, the 2a machinery |
-| static pair objects (kappa, Delta) | refused | no adjoint class within the matrix (16.2); the kind is derived from honest-vs-folded |
+| static pair objects (Delta, F20: PARTICLE_PARTICLE; kappa, F02: HOLE_HOLE) | refused | no adjoint class within the matrix (16.2); the kind is derived from honest-vs-folded |
 | response members at omega != 0 (delta rho, X, Y) | omitted | no definite adjoint class at fixed omega: the adjoint is the member at -omega, the cross-omega relation delta rho(-omega) = delta rho(omega)^dagger being a contract between two members, not a class of one |
 
 So in the mf executable every construction site passes herm (all objects
@@ -2617,14 +2630,17 @@ channels carry four independently classified members. The type
 therefore holds four slots,
 
     type :: hfb_matrix
-      type(block_matrix) :: m11  ! ph -> ph: MAP species (h, or the
+      type(block_matrix) :: m11  ! ph -> ph: PARTICLE_HOLE (h, or the
                                  !  ph-ph response block)
-      type(block_matrix) :: m12  ! pp -> ph: PAIR species (Delta, or the
-                                 !  pairing response coupling)
-      type(block_matrix) :: m21  ! ph -> pp: PAIR species (-Delta*, or
-                                 !  its response analogue)
-      type(block_matrix) :: m22  ! pp -> pp: MAP species (-h*, or the
-                                 !  pp-pp response block)
+      type(block_matrix) :: m12  ! pp -> ph: PARTICLE_PARTICLE (Delta, or
+                                 !  the pairing response coupling)
+      type(block_matrix) :: m21  ! ph -> pp: HOLE_HOLE (-Delta*, or its
+                                 !  response analogue)
+      type(block_matrix) :: m22  ! pp -> pp: PARTICLE_HOLE (-h*, or the
+                                 !  pp-pp response block) - mixed legs
+                                 !  in the hole space; the hole-hole
+                                 !  identity is the slot's, not the
+                                 !  species'
       integer :: n, goodqn
       logical :: static_mode     ! .true. = m21/m22 are the D-11 mirrors
                                  !  of m12/m11, derived on demand
@@ -2740,7 +2756,7 @@ typing not contracts.
 
 | # | Contents | Gates |
 |---|---|---|
-| 1 | PAIR species: init branch (derived kind, herm refusal), diag refusal, word-0 diagonal-block fill contract + in-block antisymmetry assertion; unit net + refusal scenarios extended | block unit net; 4-config frozen mf compile; golden minimal |
+| 1 | The pair species (PARTICLE_PARTICLE / HOLE_HOLE names): init branch (derived kind, herm refusal), diag refusal, word-0 diagonal-block fill contract + in-block antisymmetry assertion; unit net + refusal scenarios extended | block unit net; 4-config frozen mf compile; golden minimal |
 | 2 | The pairing family: class table with tau settled (oracle), honest/folded kappa/Delta producers beside calcHFBgaps' conventions | family oracle; A/B vs parked binaries (HF + $TR HFB) |
 | 3 | The supermatrix: composition per D-11, lambda per D-12, dense() in the ConstructHFBHamil layout; first consumer gate ConstructHFBHamil fed from the block objects | A/B bit-identical H assembly, HF and $TR HFB |
 | 4 | FAM pair images F20/F02 (inherited classification) behind the existing transform_sp_to_qp lanes; qp phase deferred (6a) | fam unit tests; A/B vs parked fam anchor |
@@ -2776,13 +2792,14 @@ table and the 16.6 (S, A) pair concrete:
     call drho_antisym%fill_blocks(fill_drho_antisym, QRPA_params)
 
     !-------------------------------------------------------------------
-    ! The pp-channel response delta kappa: the PAIR species - herm
-    ! refused outright (no adjoint class within the matrix, 16.2); the
-    ! kind is derived from honest-vs-folded, so no kind input here
-    ! either (16.4).
+    ! The pairing-tensor response delta kappa: both indices annihilation,
+    ! so it constructs as HOLE_HOLE; the pairing-field response delta
+    ! Delta would construct PARTICLE_PARTICLE - same species, same object
+    ! shape. herm refused outright (16.2); the kind is derived from
+    ! honest-vs-folded (16.4).
     !-------------------------------------------------------------------
     call dkappa%init(HFBlocks_global, F%symmetry, F%sty, F%tau,           &
-    &                goodqn=goodqn, form=PAIR)
+    &                goodqn=goodqn, channel=HOLE_HOLE)
 
 What the example makes visible: the provenance is the drive object's
 stored components - nobody hardcodes or derives anything at this call

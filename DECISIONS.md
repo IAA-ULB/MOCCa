@@ -362,7 +362,24 @@ real U/V blocks (the sym_rotation precedent), transforms as carrier
 members with the similarity transform composed at the caller, the
 conjugations as sign flips on the Im quarters (the D-13 quarters
 idiom), the $TR reduced shape on the shared sector-image bookkeeping.
-Remaining open: eager vs lazy block extraction.
+Resolved 2026-12-12 (Wouter): EAGER extraction - the extracted U/V
+blocks (Sigma 2T^2 <= 2n^2 reals) are smaller than the dense 4n^2
+array they replace, the structure checks are paid once instead of
+never (the dense consumers check nothing today), and the carrier
+owns its numbers against the per-SCF rebuilds of bogo. Recorded in
+the design 16.5 sketch.
+
+### D-15 The species naming: PARTICLE_HOLE / PARTICLE_PARTICLE / HOLE_HOLE - DECIDED (2026-12-12, user directive)
+
+MAP -> PARTICLE_HOLE; the pair species carries two names,
+PARTICLE_PARTICLE (both indices creation) and HOLE_HOLE (both
+indices annihilation), same value, one object: the names document
+the leg kind at the call site, nothing more. The adjoint maps
+PARTICLE_PARTICLE to HOLE_HOLE across the supermatrix blocks.
+Caveat: the m22 slot (-h*) is index-wise a PARTICLE_HOLE object
+(mixed legs in the hole space) - its hole-hole identity is the
+slot's, not the species'; it constructs as PARTICLE_HOLE. The init
+keyword is `channel`.
 
 ### D-13 Complex entries: the (S, A) pair model and the marker fork - DECIDED (2026-12-12, option B)
 
