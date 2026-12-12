@@ -357,6 +357,12 @@ transforms are members of the carrier versus free procedures.
 Constraint: the amplitude transformation is NOT a rotation (6a) - it
 mixes the X and Y members with conjugations; the design must not
 force it into sym_rotation.
+Agreed 2026-12-12 (the carrier sketch, design 16.5): per-superblock
+real U/V blocks (the sym_rotation precedent), transforms as carrier
+members with the similarity transform composed at the caller, the
+conjugations as sign flips on the Im quarters (the D-13 quarters
+idiom), the $TR reduced shape on the shared sector-image bookkeeping.
+Remaining open: eager vs lazy block extraction.
 
 ### D-13 Complex entries: the (S, A) pair model and the marker fork - DECIDED (2026-12-12, option B)
 

@@ -2656,10 +2656,42 @@ the qp-space application of the supermatrix composes them:
 
     x_qp -> (inverse) -> apply(H_sp) -> (ordinary) -> x_qp
 
-its carrier's block layout, real/complex split and per-superblock
-factorization are open - recorded as D-14, with the existing dense
-bogo array (2nwt x 2nwt, the (u, v) columns) as the reference
-convention.
+AMENDED 2026-12-12 (the carrier sketch, the four shape points agreed;
+eager-vs-lazy extraction the remaining open item, D-14):
+
+    type :: bogo_block
+      real(8), allocatable :: U(:, :), V(:, :)  ! (T, T) per superblock
+    end type
+
+    type :: bogo_transformation
+      integer :: n, st(0:8)        ! sector bounds, shared with the
+                                   !  supermatrix's constituents
+      type(bogo_block) :: blk(4)   ! the (isospin, signature-pair)
+                                   !  superblocks B = 1, 3, 5, 7
+    contains
+      procedure :: init_from_dense ! extract + the structure checks
+      procedure :: to_qp           ! ordinary: amplitude quarters sp -> qp
+      procedure :: to_sp           ! inverted: qp -> sp
+    end type
+
+- Real throughout (bogo is real(8); the amplitude transforms' conjugations
+  become sign flips on the Im quarters - real block products plus sign
+  patterns, no complex arithmetic anywhere, the D-13 quarters idiom). The
+  exact sign patterns follow the transform_sp_to_qp reference convention,
+  oracle-checked, never stated from memory here.
+- init_from_dense: the sym_rotation precedent - per superblock, the U and
+  V blocks extracted from the dense 2nwt x 2nwt array, off-superblock
+  vanishing and the Bogoliubov identities (U Ut + V Vt = I per block)
+  checked loud, once.
+- to_qp / to_sp are carrier members (they need the U, V internals); the
+  supermatrix similarity transform is composed at the caller - apply
+  sandwiched between the inverse and the ordinary transform - not a member.
+- The $TR reduced shape (Kramers degeneracy, the reduced bogo columns)
+  rides goodqn bit 4 via the shared sector-image bookkeeping of
+  wavefunctions.f90, like the mirrors.
+
+Reference convention: the dense bogo array (2nwt x 2nwt, the (u, v)
+columns).
 
 ### 16.6 Complex entries in the FAM context (D-13)
 
