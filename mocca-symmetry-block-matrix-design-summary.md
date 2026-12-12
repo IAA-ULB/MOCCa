@@ -2450,6 +2450,23 @@ dense; the pair objects served by the type are the sp-basis
 representations. Their Bogoliubov images wait for the pair-mixing
 successor of init_pair (6a amendment).
 
+Provenance of the classification (agreed 2026-12-12): the classes are
+init INPUTS in every case - the type derives nothing at runtime (the
+section-1 contract: zero quantum-number logic at runtime) - and what
+the FAM generalization changes is their PROVENANCE, not their
+mechanism. The mf families carry the values in hardcoded family tables
+(the D-7 pattern: design-time derivation, oracle-pinned constants in
+the generator modules). The FAM members carry the values read off the
+source object's stored components at the call site; the derivation
+behind that flow is ONE inheritance theorem - the response chain is a
+resolvent built from STY_EVEN, word-0 objects (h, Delta, real in the
+STy basis, hence real U, V), and therefore preserves word, sty and tau
+of the source - derived once, pinned by one oracle check (the
+response's blocks visible against the source's word), after which the
+transfer is mechanical. The herm slot follows the 16.4 table (refused
+or omitted per member); the derived kind follows 16.6. The module
+guards the inputs as today and never learns where they came from.
+
 ### 16.4 Type extension: the TWOFORM species
 
 One classification component, the lin precedent (D-1):
