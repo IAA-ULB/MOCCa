@@ -2403,7 +2403,7 @@ Class table of the pp family, first member (ground-state kappa/Delta):
 |---|---|---|
 | word | 1 honest / 0 folded | derived (16.1) |
 | sty | STY_EVEN | kernel theorem (16.2) |
-| herm | no input | the adjoint of a pair form is the opposite Nambu block: (Sum Delta_ij c+_i c+_j)^dagger = -Sum Delta*_ij c_i c_j - no adjoint class within the object |
+| herm | no input | the adjoint of a pair object is the opposite block of the HFB supermatrix: (Sum Delta_ij c+_i c+_j)^dagger = -Sum Delta*_ij c_i c_j - no adjoint class within the object |
 | kind | -1 honest / +1 folded | derived from honest-vs-folded, never free |
 | tau | to be settled | T-odd pair objects indicated (the fold's real symmetric Delta_iTj and the T-even pairing energy are consistent with tau(Delta) = -1); derivation-and-oracle cycle, standing rule |
 | diag | refused | in-block diagonal vanishes by exchange for every word |
@@ -2470,14 +2470,17 @@ guards the inputs as today and never learns where they came from.
 ### 16.4 Type extension: the PAIR species
 
 One classification component, the lin precedent (D-1). The name is
-deliberate: the ph operators are MAPS - one creation and one
-annihilation leg, mixed Nambu variance, the adjoint again a ph
-operator, whence the herm class within the object. The pair objects
-have BOTH legs on the same Nambu side (c+c+ / cc): the adjoint lands
-on the opposite Nambu block and the index exchange becomes an exact
-in-object relation. Strictly, kappa is a two-form (antisymmetric) and
-the folded Delta a symmetric bilinear form - the invariant is the
-same-leg structure, not the antisymmetry, hence the species name PAIR;
+deliberate: the ph operators are MAPS - one index a creation, the
+other an annihilation operator - so the adjoint of a ph operator is
+again a ph operator, whence the herm class within the object. The
+pair objects carry BOTH indices of the same kind - both creation
+(c+c+, pair creation) or both annihilation (cc, pair annihilation) -
+over the doubled particle-hole basis of the HFB problem: the adjoint
+of a pair object is the OPPOSITE block of the HFB supermatrix (its
+hole-side partner), and the index exchange becomes an exact in-object
+relation. Strictly, kappa is an antisymmetric two-index form and the
+folded Delta a symmetric one - the invariant is the same-kind index
+structure, not the antisymmetry, hence the species name PAIR;
 "two-form" stays in prose only where kappa is meant.
 
     integer, parameter :: MAP  =  1  ! ordinary operator (default)
@@ -2521,7 +2524,7 @@ one suffices.
 
 ### 16.5 The supermatrix
 
-Bogoliubov calculations want the Nambu supermatrix over (particles,
+Bogoliubov calculations want the HFB supermatrix over (particles,
 holes) - ConstructHFBHamil's arrangement,
 
     H = [[ h, Delta ], [ -Delta*, -h* ]]  (+ the caller's lambda shift),
@@ -2529,12 +2532,12 @@ holes) - ConstructHFBHamil's arrangement,
 per signature pair. Agreed shape (user aim): a thin composition type
 holding one block_matrix of EACH class - one ph (h), one pp (Delta),
 one hh - with shared n/goodqn guards, a dense() in the
-ConstructHFBHamil layout, a Nambu matvec apply for the GMRES consumers,
+ConstructHFBHamil layout, a supermatrix matvec apply for the GMRES consumers,
 and one-call rotate of all constituents.
 
 Two structural facts the composition rests on:
 
-- the Nambu matrix has only TWO independent constituents: the hh block
+- the HFB supermatrix has only TWO independent constituents: the hh block
   is the hole mirror of ph (the hole of sector s lives at IEOR(s,1),
   entries -h* - trivial on the real stored halves) and H(2,1) = -Delta*;
   the section-15.8 mechanism-1 mirrors with the bit-0 complement and

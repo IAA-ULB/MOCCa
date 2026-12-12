@@ -284,7 +284,7 @@ d in the follow-up commit of the same date.
 
 ### D-11 Supermatrix composition: two stored constituents or three? - OPEN (design 16.5)
 
-The Nambu supermatrix has two independent block_matrix constituents - ph (h) and pp
+The HFB supermatrix has two independent block_matrix constituents - ph (h) and pp
 (Delta); the hh block (-h*) and the lower (-Delta*) are the 15.8 mechanism-1 mirrors
 (bit-0 sector complement, conjugation trivial on the real stored halves, the fold's
 T-phase sign). Should the supermatrix type store two constituents and serve the hole
