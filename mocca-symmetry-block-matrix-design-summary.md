@@ -2484,7 +2484,8 @@ exist at all. Three cases at the call site:
 So in the mf executable every construction site passes herm (all objects
 there are static and classified); in the fam executable the two species
 coexist under the one signature - the static inputs pass it, the response
-members omit it. A caller reading the source sees which species it
+members omit it. The response members are stored as their (symmetric,
+antisymmetric) parts, 16.6. A caller reading the source sees which species it
 constructs from whether the argument is there.
 
 A separate type was considered and rejected: it would duplicate block
@@ -2520,41 +2521,31 @@ two plus mirrors); D-12 the lambda placement.
 
 ### 16.6 Complex entries in the FAM context (D-13)
 
-CORRECTED 2026-12-12 (Wouter, against the first draft of this section):
-the FAM response members are GENERAL COMPLEX at fixed omega - the
-draft's "(re, im) pair of classifiable real halves" model is wrong for
-them and retracted. The reality constraint links omega and -omega
-(delta rho(-omega) = delta rho(omega)^dagger for T-conserving states
-and T-even fields); it classifies NEITHER frequency half. What
-decomposes is the index transposition: a symmetric and an antisymmetric
-part, BOTH complex (the user's delta rho work) - no classifiable real
-half anywhere. The section-12 (re, im) half model and the 2a kind = herm
-* sty economy are STATIC-SIDE properties: they hold for the static
-members (kappa, Delta, the 2d composites) and do not transfer to the
-omega != 0 ones. The classification the FAM members inherit is the word
-(16.3) plus the source's fold bookkeeping; sty/tau ride the object as
-metadata, not as storage selectors, and herm has no input at all (the
-16.4 table).
+CORRECTED 2026-12-12, twice, by Wouter's delta-rho work: the halves that
+classify the response members are the SYMMETRIC and ANTISYMMETRIC parts,
+not (re, im). The symmetric part is omega-even and the antisymmetric part
+omega-odd (delta rho(omega)^T = delta rho(-omega)^* makes the transposed
+conjugate the member at -omega), so the pair is the classifiable
+decomposition:
 
-Storage consequence: in FAM builds the pair objects need COMPLEX
-entries - the vectors.f90 COULOMB_COMPLEX precedent (real/complex
-declarations forked on the fam_active build flag), not a pair of real
-halves. The fork stays typing, not contracts: the word, the XOR
-pairing, the derived-kind table and every runtime operation are
-untouched; only the declaration forks, and for the complex members the
-kind/sty/tau components ride as metadata, their storage-selecting role
-dormant. The first draft's objection (the kind relation carries no
-conjugation, so complex Hermitian storage forks the partner machinery)
-dissolves with the retracted model: the FAM members are general complex
-and store BOTH blocks of every XOR pair - no partner reconstruction, no
-conjugation, no contract fork. Memory doubles against the static
-half-storage, as it must; contractions are complex elementwise sums.
+    every member of the type is stored as its (symmetric, antisymmetric)
+    pair, each part classifiable with kind = +/-1 and the CONJ-FREE
+    partner relation A(s',s) = kind * A(s,s')^T - the one-block-per-XOR-
+    pair economy and every partner-reading routine transfer verbatim to
+    complex storage, and no third kind value exists.
 
-Whether the complex storage lands as the marker fork inside the module
-or as a FAM-layer complex holder type is the D-13 decision; the marker
-fork is now the recommendation (the vectors.f90 precedent exists
-precisely for build-gated typing, and a separate holder type would
-duplicate the module's machinery for no contract gain).
+For the static members the pair degenerates to the section-12 (re, im)
+halves with the 2a reality classes (a hermitian operator: Re symmetric,
+Im antisymmetric) - the omega = 0 case of the same statement. For the
+response members both parts are present and complex: no reality class on
+either part, but the full classification - word, partner relations,
+omega parity - rides along, and herm stays refused/omitted per the 16.4
+table (the parts' kind relations are transpose statements, not adjoint
+classes).
+
+The complex fork (D-13) changes exactly one thing: the DECLARATION -
+complex(8) in FAM builds per the vectors.f90 COULOMB_COMPLEX precedent,
+typing not contracts.
 
 ### 16.7 Sequencing (rows, one commit each; gates per the operational workflow)
 

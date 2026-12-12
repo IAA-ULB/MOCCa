@@ -309,19 +309,18 @@ inputs and own the subtraction, or stay operator-pure with the shift at the call
 Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
 the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
 
-### D-13 Complex entries: (re, im) pair model vs $-marker-gated complex storage - OPEN (design 16.6)
+### D-13 Complex entries: the (S, A) pair model and the marker fork - OPEN (design 16.6)
 
-FAM objects are general complex at fixed omega - the reality constraint
-links omega and -omega and classifies neither frequency half. Keep the
-module real and let only the static members carry the (re, im) half
-model (a static-side economy), or fork the storage to complex in FAM
-builds, the vectors.f90 COULOMB_COMPLEX marker precedent?
-Recommendation: the marker fork. The response members are general
-complex with no classifiable halves, so a pair of real block matrices
-carries no information over one complex array; the fork stays typing
-(the word, XOR pairing, derived-kind table and runtime operations
-untouched), and the module's marker-free convention is amended for it
-explicitly rather than worked around.
+The FAM response members are complex at fixed omega; their classifiable
+halves are the SYMMETRIC and ANTISYMMETRIC parts - both complex, of
+opposite omega parity - not (re, im): the section-12 half model is the
+omega = 0 case of the same (S, A) statement (design 16.6, corrected twice
+in review). The one-block-per-XOR-pair economy and the conj-free partner
+machinery therefore apply to the FAM members too; no third kind value
+exists. Remaining decision: fork the storage DECLARATION to complex(8) in
+FAM builds (the vectors.f90 COULOMB_COMPLEX marker precedent -
+recommended, typing not contracts) or keep real declarations and hold
+each part as its (Re, Im) real block matrices at the FAM layer.
 
 ## Open - technical adjudications (deciding test named; no user input needed)
 
