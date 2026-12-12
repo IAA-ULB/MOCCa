@@ -300,6 +300,10 @@ of duplicated storage?
 Constraint whichever way: the mirrors' sign bookkeeping (bit-0 complement, T-phase)
 is settled by the pairing family's oracle (design 16.2), never re-derived; dense()
 must be bit-identical to ConstructHFBHamil's assembly in both shapes.
+Amended 2026-12-12: this decision governs the STATIC mode only
+(design 16.5, second amendment) - the FAM supermatrix carries four
+independent constituents (static_mode = .false.) regardless of the
+choice here.
 
 ### D-12 Lambda placement in the supermatrix - OPEN (design 16.5)
 
@@ -308,6 +312,21 @@ energies carry them. Should the supermatrix take lambda shifts (per isospin) as 
 inputs and own the subtraction, or stay operator-pure with the shift at the caller?
 Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
 the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
+
+### D-14 The Bogoliubov-transformation carrier - OPEN (design 16.5, third amendment)
+
+The FAM solvers need the ordinary Bogoliubov transformation (sp
+amplitudes to qp amplitudes) and its inverse applied to (X, Y)
+amplitude pairs, and the similarity transform of the supermatrix
+itself - the pair-mixing successor of init_pair (design 6a), promoted
+from deferred to designed. Open questions for the carrier type:
+its block layout (per superblock vs the dense 2nwt x 2nwt bogo array
+as reference), the real/complex split (D-13's declaration fork
+applies to it too), the per-superblock factorization, and which
+transforms are members of the carrier versus free procedures.
+Constraint: the amplitude transformation is NOT a rotation (6a) - it
+mixes the X and Y members with conjugations; the design must not
+force it into sym_rotation.
 
 ### D-13 Complex entries: the (S, A) pair model and the marker fork - OPEN (design 16.6)
 

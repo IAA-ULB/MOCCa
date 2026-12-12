@@ -2608,6 +2608,59 @@ derivable, not fillable), and the sector words would fork module-wide
 injection touched) for zero consumer gain. The composition type costs
 five bookkeeping lines and changes nothing in block_matrix_module.
 
+AMENDED 2026-12-12 (second amendment, Wouter: the FAM supermatrix):
+the static two-constituent shape above is the SPECIAL CASE. In the
+FAM the supermatrix acting on the amplitude pair (X, Y) has FOUR
+blocks that are independent objects - the (2,2) block is not the
+conjugate of the (1,2) pair block, nor (2,1) of (1,1): the response
+channels carry four independently classified members. The type
+therefore holds four slots,
+
+    type :: hfb_matrix
+      type(block_matrix) :: m11  ! ph -> ph: MAP species (h, or the
+                                 !  ph-ph response block)
+      type(block_matrix) :: m12  ! pp -> ph: PAIR species (Delta, or the
+                                 !  pairing response coupling)
+      type(block_matrix) :: m21  ! ph -> pp: PAIR species (-Delta*, or
+                                 !  its response analogue)
+      type(block_matrix) :: m22  ! pp -> pp: MAP species (-h*, or the
+                                 !  pp-pp response block)
+      integer :: n, goodqn
+      logical :: static_mode     ! .true. = m21/m22 are the D-11 mirrors
+                                 !  of m12/m11, derived on demand
+    contains
+      procedure :: init_static   ! two constituents, mirrors derived (D-11)
+      procedure :: init_general  ! four independent constituents (FAM)
+      procedure :: dense, apply, rotate
+    end type
+
+The mirror relations become an init MODE, not a structural assumption:
+the static HFB supermatrix is static_mode = .true. (two stored + the
+15.8 mirror contracts, exactly the D-11 shape), the FAM supermatrix
+the general case with four independently classified members (their
+classification inherited per 16.3; the species per slot is fixed by
+the slot's index structure). The runtime operations are mode-blind -
+they see four block_matrix objects either way.
+
+AMENDED 2026-12-12 (third point, Wouter: the Bogoliubov
+transformations): the FAM solvers need the amplitude-basis changes
+applied around the supermatrix - the ordinary Bogoliubov
+transformation (sp amplitudes to qp amplitudes) and its inverse on
+(X, Y) pairs, and the similarity transform of the supermatrix itself.
+These are NOT rotations (6a): the amplitude transformation mixes the
+X and Y members with conjugations (the (U, V) structure of the
+doubled basis), so it needs its own carrier - the pair-mixing
+successor of init_pair, promoted from deferred to designed. The
+carrier owns the transforms (both directions, on amplitude pairs);
+the qp-space application of the supermatrix composes them:
+
+    x_qp -> (inverse) -> apply(H_sp) -> (ordinary) -> x_qp
+
+its carrier's block layout, real/complex split and per-superblock
+factorization are open - recorded as D-14, with the existing dense
+bogo array (2nwt x 2nwt, the (u, v) columns) as the reference
+convention.
+
 ### 16.6 Complex entries in the FAM context (D-13)
 
 CORRECTED 2026-12-12, twice, by Wouter's delta-rho work: the halves that
@@ -2659,6 +2712,7 @@ typing not contracts.
 | 2 | The pairing family: class table with tau settled (oracle), honest/folded kappa/Delta producers beside calcHFBgaps' conventions | family oracle; A/B vs parked binaries (HF + $TR HFB) |
 | 3 | The supermatrix: composition per D-11, lambda per D-12, dense() in the ConstructHFBHamil layout; first consumer gate ConstructHFBHamil fed from the block objects | A/B bit-identical H assembly, HF and $TR HFB |
 | 4 | FAM pair images F20/F02 (inherited classification) behind the existing transform_sp_to_qp lanes; qp phase deferred (6a) | fam unit tests; A/B vs parked fam anchor |
+| 5 | The Bogoliubov-transformation carrier (D-14): amplitude transforms both directions on (X, Y) pairs, the supermatrix similarity transform; the pair-mixing successor of init_pair | family oracle vs the dense bogo chains (transform_sp_to_qp, calc_Q20); fam unit tests |
 
 ### 16.8 Initialization example (agreed 2026-12-12; illustrative, not yet compilable)
 
