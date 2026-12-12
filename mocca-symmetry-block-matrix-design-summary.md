@@ -2534,6 +2534,21 @@ decomposition:
     pair economy and every partner-reading routine transfer verbatim to
     complex storage, and no third kind value exists.
 
+    The omega parities are a CONSEQUENCE of this, not a classification
+    datum - nothing encodes them: the reflection
+
+        delta(-omega) = delta(omega)^dagger
+
+    holds identically (the density operator is hermitian in time, in
+    every build, no tau input), and with the transpose structures it
+    makes the REAL half of the symmetric part omega-even and the real
+    half of the antisymmetric part omega-odd (delta_S(-omega) =
+    delta_S(omega)*, delta_A(-omega) = -delta_A(omega)*). The -omega
+    members are never stored; they are the adjoints of the stored ones,
+    reconstructed by the same partner machinery. The source's tau
+    enters only the fold bookkeeping of 16.3, never the omega
+    structure.
+
 For the static members the pair degenerates to the section-12 (re, im)
 halves with the 2a reality classes (a hermitian operator: Re symmetric,
 Im antisymmetric) - the omega = 0 case of the same statement. For the
