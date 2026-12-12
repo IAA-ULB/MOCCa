@@ -282,6 +282,65 @@ Resolution (2026-11-20): all four candidates approved and removed;
 the keep/reject verdicts above stand. a-c in commit 2ccb5f4c,
 d in the follow-up commit of the same date.
 
+### D-11 Supermatrix composition: two stored constituents or three? - OPEN (design 16.5)
+
+The HFB supermatrix has two independent block_matrix constituents - ph (h) and pp
+(Delta); the hh block (-h*) and the lower (-Delta*) are the 15.8 mechanism-1 mirrors
+(bit-0 sector complement, conjugation trivial on the real stored halves, the fold's
+T-phase sign). Should the supermatrix type store two constituents and serve the hole
+side by mirror contracts, or materialise all three (ph, pp, hh) as stored block
+matrices - "one of each type of the ordinary matrices", the stated aim - at the price
+of duplicated storage?
+
+- A. Two stored + mirror contracts: the D-7 pattern; a debug-window materialisation
+  of the hole side for inspection.
+- B. Three stored: init takes all three, guards assert mirror consistency within
+  tolerance.
+
+Constraint whichever way: the mirrors' sign bookkeeping (bit-0 complement, T-phase)
+is settled by the pairing family's oracle (design 16.2), never re-derived; dense()
+must be bit-identical to ConstructHFBHamil's assembly in both shapes.
+Amended 2026-12-12: this decision governs the STATIC mode only
+(design 16.5, second amendment) - the FAM supermatrix carries four
+independent constituents (static_mode = .false.) regardless of the
+choice here.
+
+### D-12 Lambda placement in the supermatrix - OPEN (design 16.5)
+
+ConstructHFBHamil folds the chemical potentials into h before assembly; the qp
+energies carry them. Should the supermatrix take lambda shifts (per isospin) as init
+inputs and own the subtraction, or stay operator-pure with the shift at the caller?
+Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
+the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
+
+### D-14 The Bogoliubov-transformation carrier - OPEN (design 16.5, third amendment)
+
+The FAM solvers need the ordinary Bogoliubov transformation (sp
+amplitudes to qp amplitudes) and its inverse applied to (X, Y)
+amplitude pairs, and the similarity transform of the supermatrix
+itself - the pair-mixing successor of init_pair (design 6a), promoted
+from deferred to designed. Open questions for the carrier type:
+its block layout (per superblock vs the dense 2nwt x 2nwt bogo array
+as reference), the real/complex split (D-13's declaration fork
+applies to it too), the per-superblock factorization, and which
+transforms are members of the carrier versus free procedures.
+Constraint: the amplitude transformation is NOT a rotation (6a) - it
+mixes the X and Y members with conjugations; the design must not
+force it into sym_rotation.
+
+### D-13 Complex entries: the (S, A) pair model and the marker fork - OPEN (design 16.6)
+
+The FAM response members are complex at fixed omega; their classifiable
+halves are the SYMMETRIC and ANTISYMMETRIC parts - both complex, of
+opposite omega parity - not (re, im): the section-12 half model is the
+omega = 0 case of the same (S, A) statement (design 16.6, corrected twice
+in review). The one-block-per-XOR-pair economy and the conj-free partner
+machinery therefore apply to the FAM members too; no third kind value
+exists. Remaining decision: fork the storage DECLARATION to complex(8) in
+FAM builds (the vectors.f90 COULOMB_COMPLEX marker precedent -
+recommended, typing not contracts) or keep real declarations and hold
+each part as its (Re, Im) real block matrices at the FAM layer.
+
 ## Open - technical adjudications (deciding test named; no user input needed)
 
 ### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — RESOLVED (2026-12-09, user statement)
