@@ -323,7 +323,19 @@ hole-side blocks are sign copies of the stored constituents. Option B
 would store negated duplicates and guard their equality - zero
 information; option A's mirror contracts are one-line negations.
 
-### D-12 Lambda placement in the supermatrix - OPEN (design 16.5)
+### D-12 Lambda placement in the supermatrix - DECIDED (2026-12-12, caller-side)
+
+Resolution (2026-12-12, Wouter): caller-side, specifically as the m11 INPUT -
+the caller hands the shifted h_shift = h - lambda(it) per isospin; the type
+never sees a lambda. The shifted input makes the shift land on BOTH Nambu
+diagonals of the assembled supermatrix through the mirror relation (the (2,2)
+block being exactly -h_shift*), so the two-diagonal bookkeeping of
+obtain_eqp's post-assembly correction (HFB.f90:1078-1079: A(i,i) -= lambda;
+A(i+N,i+N) += lambda) retires into the mirror contract. ConstructHFBHamil's
+operator-pure signature is preserved; the mirrors stay one-line sign copies;
+uniform with the FAM omega shifts (also caller-side). Gate follow-up for
+sequencing row 3: the dense() A/B must exercise a SHIFTED h so the
+lambda-through-the-mirror path is covered by the bit-identical comparison.
 
 ConstructHFBHamil folds the chemical potentials into h before assembly; the qp
 energies carry them. Should the supermatrix take lambda shifts (per isospin) as init
