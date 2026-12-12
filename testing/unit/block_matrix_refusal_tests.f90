@@ -59,6 +59,7 @@ program block_matrix_refusal_tests
   integer :: scenario, ios
   character(len=32) :: arg
   integer :: hf(8), pp(8), i
+  real(8) :: dv
   real(8), allocatable :: C(:, :), Ublk(:, :), D(:, :)
   complex(8) :: tr
   type(sym_rotation) :: R
@@ -172,8 +173,27 @@ program block_matrix_refusal_tests
     call M%init(hf, 0, HERMITIAN, STY_EVEN, TAU_EVEN, diagonal_only=.true.)
     call R%init(hf)
     call M%rotate(R)
+  case (15)
+    print *, 'expect refusal: init PARTICLE_HOLE without herm'
+    call M%init(hf, 0, sty=STY_EVEN, tau=TAU_EVEN)
+  case (16)
+    print *, 'expect refusal: init a pair channel with herm present'
+    call M%init(hf, 1, HERMITIAN, STY_EVEN, TAU_EVEN,                       &
+    &           channel=PARTICLE_PARTICLE)
+  case (17)
+    print *, 'expect refusal: diag on a pair object'
+    call M%init(hf, 1, sty=STY_EVEN, tau=TAU_EVEN, channel=PARTICLE_PARTICLE)
+    dv = M%diag(1)
+  case (18)
+    print *, 'expect refusal: init a pair channel with diagonal_only'
+    call M%init(hf, 0, sty=STY_EVEN, tau=TAU_EVEN, channel=HOLE_HOLE,       &
+    &           diagonal_only=.true.)
+  case (19)
+    print *, 'expect refusal: init a pair channel with lin=ANTILINEAR'
+    call M%init(hf, 1, sty=STY_EVEN, tau=TAU_EVEN, TR_composite=.true.,     &
+    &           lin=ANTILINEAR, channel=PARTICLE_PARTICLE)
   case default
-    print *, 'usage: block_matrix_refusal_tests <scenario 1..14>'
+    print *, 'usage: block_matrix_refusal_tests <scenario 1..19>'
     stop 2
   end select
 

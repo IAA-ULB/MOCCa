@@ -2501,7 +2501,8 @@ is the slot's, not the species'.
 - init: optional `channel`, default PARTICLE_HOLE. For the pair
   names (both = one species): herm is refused (must be absent), kind
   is derived (honest -1 / folded +1), word/sty/tau free;
-  diagonal_only combined with them is refused.
+  diagonal_only and ANTILINEAR combined with them are refused (the
+  antilinear species has no pair meaning).
 - diag: refuses pair objects (16.2 table).
 - Runtime operations unbranched: block storage, the XOR pairing,
   fill_blocks, dense, rotate (C^T A C per block, unchanged for

@@ -97,6 +97,31 @@ antilinear objects: their entries form a **bilinear** (not sesquilinear)
 form, which the real sector-diagonal rotations transform exactly as
 $U^T A\, U$ — the same block arithmetic as for a linear map.
 
+## The pair channels
+
+The type gained a `channel` classification (design summary section 16,
+decision D-15) describing the **index structure** of the object:
+
+- `PARTICLE_HOLE` (the default): one index a creation, one an
+  annihilation operator. The adjoint is again a particle-hole object,
+  so `herm` is a required input and the kind rule is the one above.
+- `PARTICLE_PARTICLE` and `HOLE_HOLE`: both indices creation (pair
+  creation) or both annihilation (pair annihilation). Two names, one
+  species; the choice documents the leg kind at the call site. The
+  adjoint of such an object is the **opposite block of the HFB
+  supermatrix** ($(c_i^\dagger c_j^\dagger)^\dagger = -c_i c_j$), so
+  `herm` is **refused**; the kind is *derived* - honest objects store
+  an antisymmetric form ($k = -1$, the exchange antisymmetry),
+  TR-folded composites a symmetric one ($k = +1$, the Kramers fold).
+  The in-block diagonal of a pair object vanishes by exchange for
+  every word, so `diag` refuses pair objects, as does `diagonal_only`.
+
+The selection rules are unchanged: a pair object of word $w$ couples
+sector $s$ to $\mathrm{IEOR}(s, w)$, one block per XOR pair. The
+pairing field and tensor of a signature-conserving state have word 1
+(pairing couples *opposite* z-signatures, $q_i q_j = q_0^2 = -1$);
+response pair objects inherit the word of their perturbation.
+
 ## The type-bound surface
 
 | Procedure | Meaning |

@@ -39,6 +39,9 @@ module block_matrix_module
   !    - y-time-simplex  : even or odd
   !    - time-reversal   : even or odd
   !    - linearity       : linear or antilinear
+  !    - channel         : particle-hole (one index a creation, one an
+  !                        annihilation operator) or pair - both indices
+  !                        of one kind: particle-particle / hole-hole
   !
   ! Single-particle quantum numbers
   ! --------------------------------
@@ -141,6 +144,14 @@ module block_matrix_module
   !   STY-even                -> real
   !   STY-odd                 -> imaginary
   !
+  ! For the pair species (design section 16) the kind is DERIVED, not an
+  !  input: honest objects (TR_composite = .false.) store an antisymmetric
+  !  two-index form (kind = -1, the exchange antisymmetry), folded
+  !  composites (TR_composite = .true.) a symmetric one (kind = +1, the
+  !  Kramers fold). There is no herm input: the adjoint of a pair object
+  !  is the opposite block of the HFB supermatrix. diag refuses pair
+  !  objects - the in-block diagonal vanishes by exchange.
+  !
   ! ! Caveats - things that took me a while to internalize
   ! -----------------------------------------------------
   ! - the product of two (anti)hermitian matrices need not be
@@ -178,6 +189,12 @@ module block_matrix_module
   ! (Anti-)Linearity
   integer, parameter :: LINEAR     =  1
   integer, parameter :: ANTILINEAR = -1
+  ! Channel: the index structure of the object (design 16.4, D-15). The
+  !  two pair names are one species: the choice documents the leg kind
+  !  at the call site.
+  integer, parameter :: PARTICLE_HOLE     =  1
+  integer, parameter :: PARTICLE_PARTICLE = -1
+  integer, parameter :: HOLE_HOLE         = -1
 
   !------------------------------------------------------------------------------
   ! Type for a single symmetry block in a block_matrix
@@ -203,6 +220,7 @@ module block_matrix_module
     integer :: sty               ! characteristic under the y-time-simplex
     integer :: tau               ! time parity of the operator
     integer :: lin               ! LINEAR or ANTILINEAR: selects the kind rule
+    integer :: channel           ! PARTICLE_HOLE or the pair species
     logical :: TR_composite           ! .true. = the TR composite <a|O T|b>
     logical :: diagonal_only          ! .true. = only the diagonal elements of
                                       ! the sector-diagonal blocks are filled
@@ -286,12 +304,13 @@ module block_matrix_module
   public :: STY_EVEN, STY_ODD
   public :: TAU_EVEN, TAU_ODD
   public :: LINEAR, ANTILINEAR
+  public :: PARTICLE_HOLE, PARTICLE_PARTICLE, HOLE_HOLE
   public :: block_filler
 
 contains
 
   subroutine init_block_matrix(this, HFBlocks, symmetry, herm, sty, tau,          &
-  &                           TR_composite, goodqn, lin, diagonal_only)
+  &                           TR_composite, goodqn, lin, diagonal_only, channel)
     !---------------------------------------------------------------------------
     ! Construct a block_matrix based on the classification of the operator.
     !
@@ -300,9 +319,10 @@ contains
     !   HFBlocks(1:8) : GLOBAL spwf counts per MOCCa block (header table);
     !                   the rank-local twin must not be passed.
     !   symmetry      : operator symmetry word, 0..7
-    !   herm          : HERMITIAN or ANTIHERMITIAN, i.e. +1/-1; the adjoint
-    !                   class in the LINEAR or (for ANTILINEAR objects) the
-    !                   antilinear sense
+    !   herm          : required for PARTICLE_HOLE, refused for the pair
+    !                   channels - HERMITIAN or ANTIHERMITIAN, i.e. +1/-1;
+    !                   the adjoint class in the LINEAR or (for ANTILINEAR
+    !                   objects) the antilinear sense
     !   sty           : STY_EVEN or STY_ODD       , i.e. +1/-1
     !   tau           : TAU_EVEN or TAU_ODD       , i.e. +1/-1
     !   TR_composite  : optional, default .false. - .true. marks the object
@@ -319,19 +339,27 @@ contains
     !                   define the in-block diagonal; the off-diagonal
     !                   elements are NOT a statement about the operator:
     !                   dense, print_dense and rotate refuse such objects.
+    !   channel       : optional, default PARTICLE_HOLE - the index
+    !                   structure of the object: PARTICLE_HOLE, or the pair
+    !                   species PARTICLE_PARTICLE / HOLE_HOLE (two names,
+    !                   one object; design 16.4/D-15). A pair object's kind
+    !                   is derived - honest -1, folded +1 - and its
+    !                   in-block diagonal vanishes by exchange: diag
+    !                   refuses pair objects.
     !---------------------------------------------------------------------------
     class(block_matrix), intent(inout):: this
     integer, intent(in)               :: HFBlocks(8)
     integer, intent(in)               :: symmetry
-    integer, intent(in)               :: herm
+    integer, intent(in), optional     :: herm
     integer, intent(in)               :: sty
     integer, intent(in)               :: tau
     logical, intent(in), optional     :: TR_composite
     integer, intent(in), optional     :: goodqn
     integer, intent(in), optional     :: lin
     logical, intent(in), optional     :: diagonal_only
+    integer, intent(in), optional     :: channel
 
-    integer :: s, sp, b, qn, word, kind, lin_
+    integer :: s, sp, b, qn, word, kind, lin_, chan_
     integer :: counts(0:7)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -340,10 +368,42 @@ contains
       print *, 'init_block_matrix: symmetry word must be in 0..7, got', symmetry
       stop 1
     endif
-    if (herm .ne. HERMITIAN .and. herm .ne. ANTIHERMITIAN) then
-      print *, 'init_block_matrix: herm must be HERMITIAN or ANTIHERMITIAN,',     &
-      &         ' got', herm
+    chan_ = PARTICLE_HOLE ! Default: an ordinary particle-hole object
+    if (present(channel)) chan_ = channel
+    if (chan_ .ne. PARTICLE_HOLE .and. chan_ .ne. PARTICLE_PARTICLE) then
+      print *, 'init_block_matrix: channel must be PARTICLE_HOLE,',             &
+      &         ' PARTICLE_PARTICLE or HOLE_HOLE, got', chan_
       stop 1
+    endif
+    if (chan_ .eq. PARTICLE_HOLE) then
+      if (.not. present(herm)) then
+        print *, 'init_block_matrix: a PARTICLE_HOLE object requires herm'
+        stop 1
+      endif
+      if (herm .ne. HERMITIAN .and. herm .ne. ANTIHERMITIAN) then
+        print *, 'init_block_matrix: herm must be HERMITIAN or',               &
+        &         ' ANTIHERMITIAN, got', herm
+        stop 1
+      endif
+    else
+      if (present(herm)) then
+        print *, 'init_block_matrix: a pair object takes no herm input -',     &
+        &         ' its adjoint is the opposite block of the HFB supermatrix'
+        stop 1
+      endif
+      if (present(diagonal_only)) then
+        if (diagonal_only) then
+          print *, 'init_block_matrix: diagonal_only combined with a pair',    &
+          &         ' channel would store only a vanishing diagonal'
+          stop 1
+        endif
+      endif
+      if (present(lin)) then
+        if (lin .ne. LINEAR) then
+          print *, 'init_block_matrix: the pair channels take no lin input'
+          stop 1
+        endif
+      endif
     endif
     if (sty .ne. STY_EVEN .and. sty .ne. STY_ODD) then
       print *, 'init_block_matrix: sty must be STY_EVEN or STY_ODD, got', sty
@@ -395,22 +455,28 @@ contains
     this%n = sum(counts)
 
     ! kind determines whether a matrix representation is symmetric or
-    !  antisymmetric: kind = herm*sty for a LINEAR operator (design 2a),
-    !  kind = herm for an ANTILINEAR one (the antilinear adjoint class,
-    !  header table).
+    !  antisymmetric. For a PARTICLE_HOLE object: kind = herm*sty for a
+    !  LINEAR operator (design 2a), kind = herm for an ANTILINEAR one
+    !  (the antilinear adjoint class, header table). For a pair object
+    !  the kind is DERIVED (design 16.2): honest -1, the exchange
+    !  antisymmetry; folded +1, the Kramers symmetry of the fold.
     this%sty  = sty
     this%lin  = lin_
-    if (lin_ .eq. ANTILINEAR) then
-      kind = herm
-    else
-      kind = herm*sty
-    endif
-    this%kind = kind
-
-    ! identity metadata: tau, and honest operator or TR composite
     this%tau    = tau
+    this%channel = chan_
     this%TR_composite = .false.
     if (present(TR_composite)) this%TR_composite = TR_composite
+    if (chan_ .eq. PARTICLE_HOLE) then
+      if (lin_ .eq. ANTILINEAR) then
+        kind = herm
+      else
+        kind = herm*sty
+      endif
+    else
+      kind = KIND_ANTISYMMETRIC
+      if (this%TR_composite) kind = KIND_SYMMETRIC
+    endif
+    this%kind = kind
     this%diagonal_only = .false.
     if (present(diagonal_only)) this%diagonal_only = diagonal_only
 
@@ -868,6 +934,8 @@ contains
     ! Output:
     !   v    : the stored number of the diagonal element (the real or
     !          imaginary part per the object's sty, as stored)
+    ! Refusal: a pair object is refused - its in-block diagonal
+    !  vanishes by exchange (design 16.2).
     !---------------------------------------------------------------------------
     class(block_matrix), intent(in) :: this
     integer, intent(in)             :: i
@@ -875,6 +943,11 @@ contains
 
     integer :: s, b, k
 
+    if (this%channel .ne. PARTICLE_HOLE) then
+      print *, 'diag: refusal - a pair object''s in-block diagonal',           &
+      &        ' vanishes by exchange'
+      stop 1
+    endif
     if (i < 1 .or. i > this%n) then
       print *, 'diag: index must be in 1..', this%n, ', got', i
       stop 1

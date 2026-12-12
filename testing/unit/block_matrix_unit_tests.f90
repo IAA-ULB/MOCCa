@@ -43,10 +43,11 @@ program block_matrix_unit_tests
   ! The tests are self-contained: no other MOCCa module is used. Compile
   !  together with src_orig/block_matrix_module.f90 and run.
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! The suite consists of eleven routines, one per paragraph above (test_
+  ! The suite consists of twelve routines, one per paragraph above (test_
   ! construction, test_reinit, test_sector_of, test_fill_blocks,
   ! test_goodqn, test_sty, test_dense_expansion, test_rotation,
-  ! test_full_trace, test_antilinear, test_diagonal_only), plus the
+  ! test_full_trace, test_antilinear, test_init_pair,
+  ! test_pair_channel, test_diagonal_only), plus the
   ! check helper that registers every individual condition and the probed
   ! callbacks the fill and rotation tests use. The judgments of each test
   ! are documented in its own banner.
@@ -106,6 +107,7 @@ program block_matrix_unit_tests
   call test_full_trace()
   call test_antilinear()
   call test_init_pair()
+  call test_pair_channel()
   call test_diagonal_only()
 
   print '(''block_matrix unit tests: '', i0, '' checks, '', i0, '' failures'')', &
@@ -1351,6 +1353,105 @@ contains
     &          'init_pair: agrees with init_from_dense on the pair')
   end subroutine test_init_pair
 
+  !----------------------------------------------------------------------------
+  subroutine test_pair_channel()
+    !---------------------------------------------------------------------------
+    ! The pair channels (design 16): the derived kind - honest -1, the
+    !  exchange antisymmetry; TR-folded +1, the Kramers fold -, the two
+    !  names constructing one species, the partner reconstruction of
+    !  dense() across the XOR pairs, the word-0 fill contract (the
+    !  in-block diagonal vanishes by exchange), the structural zero of
+    !  the honest full_trace and the rotation arithmetic - the channel
+    !  changes the classification, none of the runtime operations.
+    !
+    ! The pair init takes no herm dummy, so sty/tau are keyword
+    !  arguments. The fills reuse fill_block_partner: a globally
+    !  (anti)symmetric matrix per cur_knd satisfies the pair object's
+    !  semantic exactly - A(s', s) = kind A(s, s')^T over stored blocks
+    !  and unstored partners alike - so the partner checks judge the
+    !  whole represented matrix.
+    !---------------------------------------------------------------------------
+    type(block_matrix) :: M, Mr
+    type(sym_rotation) :: R
+    real(8), allocatable :: D(:, :), Dr(:, :), C(:, :)
+    real(8) :: t, maxdiff
+    integer :: p, word, k, b, s, sp, nexp
+    character(len=160) :: label
+
+    do p = 1, NPAT
+      do word = 0, 7
+        do k = 0, 1
+          cur_counts(0:7) = patterns(p, 1:8)
+          write (label, '(a,i0,a,i0,a,i0)') 'pair pattern ', p,                &
+          &     ' word ', word, ' folded ', k
+          cur_label = trim(label)
+
+          if (k .eq. 0) then
+            call M%init(patterns(p, :), word, sty=STY_EVEN, tau=TAU_EVEN,      &
+            &           channel=PARTICLE_PARTICLE)
+          else
+            call M%init(patterns(p, :), word, sty=STY_EVEN, tau=TAU_EVEN,      &
+            &           TR_composite=.true., channel=HOLE_HOLE)
+          endif
+          cur_knd = M%kind
+          cur_st(0:8) = M%st(0:8)
+
+          call check(M%kind .eq. merge(KIND_SYMMETRIC, KIND_ANTISYMMETRIC,     &
+          &            k .eq. 1), trim(label)//': derived kind')
+          if (k .eq. 0) then
+            call check(M%channel .eq. PARTICLE_PARTICLE,                       &
+            &          trim(label)//': channel stored')
+          else
+            call check(M%channel .eq. HOLE_HOLE,                               &
+            &          trim(label)//': second name, same species')
+          endif
+
+          ! the block list: one block per surviving XOR pair, the map
+          !  species' rule verbatim; word 0 keeps the diagonal blocks
+          nexp = 0
+          do s = 0, 7
+            sp = ieor(s, word)
+            if (cur_counts(s) .eq. 0) cycle
+            if (cur_counts(sp) .eq. 0) cycle
+            if (s .gt. sp) cycle
+            nexp = nexp + 1
+          enddo
+          call check(M%nblocks .eq. nexp, trim(label)//': block list')
+
+          if (M%n .gt. 0) then
+            call M%fill_blocks(fill_block_partner, 0)
+            D = M%dense()
+
+            ! the whole represented matrix obeys the kind relation,
+            !  in-block (word 0) and across the XOR partners alike
+            maxdiff = maxval(abs(D - real(cur_knd, 8)*transpose(D)))
+            call check(maxdiff .eq. 0.0d0, trim(label)//': kind relation')
+
+            ! the honest object's trace is structurally zero; the folded
+            !  one carries the Kramers-pair sum and is not asserted here
+            if (k .eq. 0) then
+              t = M%full_trace()
+              call check(t .eq. 0.0d0, trim(label)//': zero trace')
+            endif
+
+            ! rotate: the map species' arithmetic verbatim
+            call R%init(patterns(p, :))
+            do b = 0, 7
+              if (cur_counts(b) .gt. 0) then
+                call R%set_sector(b, random_orthogonal(cur_counts(b), 41 + b))
+              endif
+            enddo
+            Mr = M
+            call Mr%rotate(R)
+            C = dense_of_rotation(R)
+            Dr = matmul(transpose(C), matmul(D, C))
+            maxdiff = maxval(abs(Mr%dense() - Dr))
+            call check(maxdiff .le. 1.0d-8, trim(label)//': rotate arithmetic')
+          endif
+        enddo
+      enddo
+    enddo
+  end subroutine test_pair_channel
   !----------------------------------------------------------------------------
   subroutine test_diagonal_only()
     !---------------------------------------------------------------------------
