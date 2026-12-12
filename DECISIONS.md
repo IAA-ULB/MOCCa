@@ -282,7 +282,15 @@ Resolution (2026-11-20): all four candidates approved and removed;
 the keep/reject verdicts above stand. a-c in commit 2ccb5f4c,
 d in the follow-up commit of the same date.
 
-### D-11 Supermatrix composition: two stored constituents or three? - OPEN (design 16.5)
+### D-11 Supermatrix composition: two stored constituents or three? - DECIDED (2026-12-12, option A)
+
+Resolution (2026-12-12, Wouter): option A - the supermatrix stores the
+two independent constituents (ph, pp) and serves the hole side by
+mirror contracts, materialized on demand / debug-window only. The
+deciding fact is the assembly evidence below: both hole-side blocks
+are sign copies of the stored constituents, so option B would store
+negated duplicates with an equality guard - zero information. The
+static_mode shape of design 16.5 stands as recorded.
 
 The HFB supermatrix has two independent block_matrix constituents - ph (h) and pp
 (Delta); the hh block (-h*) and the lower (-Delta*) are the 15.8 mechanism-1 mirrors
