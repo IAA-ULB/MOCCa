@@ -2587,3 +2587,55 @@ typing not contracts.
 | 2 | The pairing family: class table with tau settled (oracle), honest/folded kappa/Delta producers beside calcHFBgaps' conventions | family oracle; A/B vs parked binaries (HF + $TR HFB) |
 | 3 | The supermatrix: composition per D-11, lambda per D-12, dense() in the ConstructHFBHamil layout; first consumer gate ConstructHFBHamil fed from the block objects | A/B bit-identical H assembly, HF and $TR HFB |
 | 4 | FAM pair images F20/F02 (inherited classification) behind the existing transform_sp_to_qp lanes; qp phase deferred (6a) | fam unit tests; A/B vs parked fam anchor |
+
+### 16.8 Initialization example (agreed 2026-12-12; illustrative, not yet compilable)
+
+The density response to Q20 at the solver's frequency, in the house
+form of the init call (positional HFBlocks/symmetry/herm/sty/tau,
+keywords after) - making the 16.3 provenance flow, the 16.4 herm
+table and the 16.6 (S, A) pair concrete:
+
+    !-------------------------------------------------------------------
+    ! The drive: a static classified MAP object, exactly as today.
+    !-------------------------------------------------------------------
+    call F%init(HFBlocks_global, word_Q20, HERMITIAN, STY_EVEN, TAU_EVEN, &
+    &           goodqn=goodqn)
+    call F%fill_blocks(fill_Qlm_matrix, Q20_params)
+
+    !-------------------------------------------------------------------
+    ! The response: the drive's metadata flows through verbatim (16.3);
+    ! herm is OMITTED - no adjoint class at fixed omega (16.4) - and the
+    ! kind input returns, selecting the half of the (symmetric,
+    ! antisymmetric) pair (16.6). In FAM builds the storage declaration
+    ! is complex(8) (16.6, D-13); the -omega member is never stored -
+    ! it is the adjoint of the stored one.
+    !-------------------------------------------------------------------
+    call drho_sym%init(HFBlocks_global, F%symmetry, F%sty, F%tau,         &
+    &                  goodqn=goodqn, kind=KIND_SYMMETRIC)
+    call drho_antisym%init(HFBlocks_global, F%symmetry, F%sty, F%tau,     &
+    &                  goodqn=goodqn, kind=KIND_ANTISYMMETRIC)
+    call drho_sym%fill_blocks(fill_drho_sym, QRPA_params)
+    call drho_antisym%fill_blocks(fill_drho_antisym, QRPA_params)
+
+    !-------------------------------------------------------------------
+    ! The pp-channel response delta kappa: the TWOFORM species - herm
+    ! refused outright (no adjoint class within the matrix, 16.2); the
+    ! kind is derived from honest-vs-folded, so no kind input here
+    ! either (16.4).
+    !-------------------------------------------------------------------
+    call dkappa%init(HFBlocks_global, F%symmetry, F%sty, F%tau,           &
+    &                goodqn=goodqn, form=TWOFORM)
+
+What the example makes visible: the provenance is the drive object's
+stored components - nobody hardcodes or derives anything at this call
+site, and a T-odd drive works through the same lines with its own
+components (the response code is drive-agnostic); kind carries ONE
+meaning across the whole type, the transpose relation of the stored
+numbers A(s',s) = kind * A(s,s')^T, conj-free, valid on complex
+storage verbatim, with a producer per member (herm*sty for static
+maps, honest-vs-folded for two-forms, the part selector for the
+response members - which is why it reappears as an input exactly when
+herm disappears); and no markers appear - the init signature is
+identical in mf and FAM executables, the build-dependence being the
+declaration fork of sym_block%A and the ordinary $FAM gating of
+whether this code exists at all.
