@@ -2457,8 +2457,7 @@ One classification component, the lin precedent (D-1):
     integer, parameter :: MAP     =  1  ! ordinary operator (default)
     integer, parameter :: TWOFORM = -1  ! pair two-form: pp/hh objects
 
-- init: optional `form`, default MAP. For MAP the existing guards
-  stand (herm mandatory). For TWOFORM: herm is refused (must be
+- init: optional `form`, default MAP. For TWOFORM: herm is refused (must be
   absent), kind is derived (honest -1 / folded +1), word/sty/tau free;
   diagonal_only combined with TWOFORM is refused.
 - diag: refuses TWOFORM objects (16.2 table).
@@ -2468,6 +2467,25 @@ One classification component, the lin precedent (D-1):
   contract and full_trace all apply verbatim.
 - Kind constants unchanged: KIND_SYMMETRIC/ANTISYMMETRIC gain a second
   producer, no new constants.
+
+The herm input across the members (agreed 2026-12-12, the D-13 follow-up):
+it follows the MEMBER, never the build - one init signature in every
+executable, no $-marker gates the argument, and the module stays
+marker-free. The markers keep doing only what they already do: gating
+whether the FAM-only code regions where response members are constructed
+exist at all. Three cases at the call site:
+
+| member | herm | reason |
+|---|---|---|
+| static classified (h, F, the multipoles, the 2d composites) | required, as today | definite adjoint class, the 2a machinery |
+| static two-forms (kappa, Delta) | refused | no adjoint class within the matrix (16.2); the kind is derived from honest-vs-folded |
+| response members at omega != 0 (delta rho, X, Y) | omitted | no definite adjoint class at fixed omega: the adjoint is the member at -omega, the cross-omega relation delta rho(-omega) = delta rho(omega)^dagger being a contract between two members, not a class of one |
+
+So in the mf executable every construction site passes herm (all objects
+there are static and classified); in the fam executable the two species
+coexist under the one signature - the static inputs pass it, the response
+members omit it. A caller reading the source sees which species it
+constructs from whether the argument is there.
 
 A separate type was considered and rejected: it would duplicate block
 storage, the XOR pairing, rotate, contract and dense - essentially the
@@ -2515,7 +2533,8 @@ half anywhere. The section-12 (re, im) half model and the 2a kind = herm
 members (kappa, Delta, the 2d composites) and do not transfer to the
 omega != 0 ones. The classification the FAM members inherit is the word
 (16.3) plus the source's fold bookkeeping; sty/tau ride the object as
-metadata, not as storage selectors.
+metadata, not as storage selectors, and herm has no input at all (the
+16.4 table).
 
 Storage consequence: in FAM builds the pair objects need COMPLEX
 entries - the vectors.f90 COULOMB_COMPLEX precedent (real/complex
