@@ -2329,7 +2329,7 @@ Why the order:
   a separate naming decision; D-5 is adjudicated when a contract needs
   the mirror mechanism, not before.
 
-## 16. Pair and hole operators: the two-form class (agreed in discussion 2026-12-12, not implemented)
+## 16. Pair and hole operators: the pair class (agreed in discussion 2026-12-12, not implemented)
 
 The sprint's families so far represent one-body operators: maps on the
 single-particle space, sesquilinear matrix elements, section 2a. The next
@@ -2349,8 +2349,8 @@ HFB state obeys
 
 so nonvanishing elements require q_i q_j = +1. The Rz charges are +/- i,
 hence the pair couples OPPOSITE z-signatures (corrected by Wouter,
-2026-12-12; the one-form intuition "the pair is sector diagonal" is
-wrong for two-forms: q0**2 = -1 for q0 = +/- i). The contrast with the
+2026-12-12; the map intuition "the pair is sector diagonal" is
+wrong for pair objects: q0**2 = -1 for q0 = +/- i). The contrast with the
 one-body density - which pairs same-signature states, word 0, sector
 diagonal - is the consistency check.
 
@@ -2392,7 +2392,7 @@ independent of classification:
   follows by the HFB chain (real h, real kernel -> real Delta -> real
   H -> real U, V -> real kappa), closed by the solver's real arithmetic
   - NOT by the section-2a argument, which degenerates to an identity
-  for two-forms (bra and operator both transform; the sigma factors
+  for pair objects (bra and operator both transform; the sigma factors
   cancel). Hypotheses to record: singlet-isoscalar channel only; a
   triplet, isovector or tensor-coupled channel would derive its own
   character from its kernel when ever added.
@@ -2405,7 +2405,7 @@ Class table of the pp family, first member (ground-state kappa/Delta):
 | sty | STY_EVEN | kernel theorem (16.2) |
 | herm | no input | the adjoint of a pair form is the opposite Nambu block: (Sum Delta_ij c+_i c+_j)^dagger = -Sum Delta*_ij c_i c_j - no adjoint class within the object |
 | kind | -1 honest / +1 folded | derived from honest-vs-folded, never free |
-| tau | to be settled | T-odd two-forms indicated (the fold's real symmetric Delta_iTj and the T-even pairing energy are consistent with tau(Delta) = -1); derivation-and-oracle cycle, standing rule |
+| tau | to be settled | T-odd pair objects indicated (the fold's real symmetric Delta_iTj and the T-even pairing energy are consistent with tau(Delta) = -1); derivation-and-oracle cycle, standing rule |
 | diag | refused | in-block diagonal vanishes by exchange for every word |
 | diagonal_only | refused | would store only a zero diagonal |
 
@@ -2467,21 +2467,30 @@ transfer is mechanical. The herm slot follows the 16.4 table (refused
 or omitted per member); the derived kind follows 16.6. The module
 guards the inputs as today and never learns where they came from.
 
-### 16.4 Type extension: the TWOFORM species
+### 16.4 Type extension: the PAIR species
 
-One classification component, the lin precedent (D-1):
+One classification component, the lin precedent (D-1). The name is
+deliberate: the ph operators are MAPS - one creation and one
+annihilation leg, mixed Nambu variance, the adjoint again a ph
+operator, whence the herm class within the object. The pair objects
+have BOTH legs on the same Nambu side (c+c+ / cc): the adjoint lands
+on the opposite Nambu block and the index exchange becomes an exact
+in-object relation. Strictly, kappa is a two-form (antisymmetric) and
+the folded Delta a symmetric bilinear form - the invariant is the
+same-leg structure, not the antisymmetry, hence the species name PAIR;
+"two-form" stays in prose only where kappa is meant.
 
-    integer, parameter :: MAP     =  1  ! ordinary operator (default)
-    integer, parameter :: TWOFORM = -1  ! pair two-form: pp/hh objects
+    integer, parameter :: MAP  =  1  ! ordinary operator (default)
+    integer, parameter :: PAIR = -1  ! pair objects: pp/hh channels
 
-- init: optional `form`, default MAP. For TWOFORM: herm is refused (must be
+- init: optional `form`, default MAP. For PAIR: herm is refused (must be
   absent), kind is derived (honest -1 / folded +1), word/sty/tau free;
-  diagonal_only combined with TWOFORM is refused.
-- diag: refuses TWOFORM objects (16.2 table).
+  diagonal_only combined with PAIR is refused.
+- diag: refuses PAIR objects (16.2 table).
 - Runtime operations unbranched: block storage, the XOR pairing,
   fill_blocks, dense, rotate (C^T A C per block, unchanged for
-  two-forms - both indices are covariant and the rotations are real),
-  contract and full_trace all apply verbatim.
+  pair objects - both indices are covariant and the rotations are
+  real), contract and full_trace all apply verbatim.
 - Kind constants unchanged: KIND_SYMMETRIC/ANTISYMMETRIC gain a second
   producer, no new constants.
 
@@ -2495,7 +2504,7 @@ exist at all. Three cases at the call site:
 | member | herm | reason |
 |---|---|---|
 | static classified (h, F, the multipoles, the 2d composites) | required, as today | definite adjoint class, the 2a machinery |
-| static two-forms (kappa, Delta) | refused | no adjoint class within the matrix (16.2); the kind is derived from honest-vs-folded |
+| static pair objects (kappa, Delta) | refused | no adjoint class within the matrix (16.2); the kind is derived from honest-vs-folded |
 | response members at omega != 0 (delta rho, X, Y) | omitted | no definite adjoint class at fixed omega: the adjoint is the member at -omega, the cross-omega relation delta rho(-omega) = delta rho(omega)^dagger being a contract between two members, not a class of one |
 
 So in the mf executable every construction site passes herm (all objects
@@ -2583,7 +2592,7 @@ typing not contracts.
 
 | # | Contents | Gates |
 |---|---|---|
-| 1 | TWOFORM species: init branch (derived kind, herm refusal), diag refusal, word-0 diagonal-block fill contract + in-block antisymmetry assertion; unit net + refusal scenarios extended | block unit net; 4-config frozen mf compile; golden minimal |
+| 1 | PAIR species: init branch (derived kind, herm refusal), diag refusal, word-0 diagonal-block fill contract + in-block antisymmetry assertion; unit net + refusal scenarios extended | block unit net; 4-config frozen mf compile; golden minimal |
 | 2 | The pairing family: class table with tau settled (oracle), honest/folded kappa/Delta producers beside calcHFBgaps' conventions | family oracle; A/B vs parked binaries (HF + $TR HFB) |
 | 3 | The supermatrix: composition per D-11, lambda per D-12, dense() in the ConstructHFBHamil layout; first consumer gate ConstructHFBHamil fed from the block objects | A/B bit-identical H assembly, HF and $TR HFB |
 | 4 | FAM pair images F20/F02 (inherited classification) behind the existing transform_sp_to_qp lanes; qp phase deferred (6a) | fam unit tests; A/B vs parked fam anchor |
@@ -2618,13 +2627,13 @@ table and the 16.6 (S, A) pair concrete:
     call drho_antisym%fill_blocks(fill_drho_antisym, QRPA_params)
 
     !-------------------------------------------------------------------
-    ! The pp-channel response delta kappa: the TWOFORM species - herm
+    ! The pp-channel response delta kappa: the PAIR species - herm
     ! refused outright (no adjoint class within the matrix, 16.2); the
     ! kind is derived from honest-vs-folded, so no kind input here
     ! either (16.4).
     !-------------------------------------------------------------------
     call dkappa%init(HFBlocks_global, F%symmetry, F%sty, F%tau,           &
-    &                goodqn=goodqn, form=TWOFORM)
+    &                goodqn=goodqn, form=PAIR)
 
 What the example makes visible: the provenance is the drive object's
 stored components - nobody hardcodes or derives anything at this call
@@ -2633,7 +2642,7 @@ components (the response code is drive-agnostic); kind carries ONE
 meaning across the whole type, the transpose relation of the stored
 numbers A(s',s) = kind * A(s,s')^T, conj-free, valid on complex
 storage verbatim, with a producer per member (herm*sty for static
-maps, honest-vs-folded for two-forms, the part selector for the
+maps, honest-vs-folded for pair objects, the part selector for the
 response members - which is why it reappears as an input exactly when
 herm disappears); and no markers appear - the init signature is
 identical in mf and FAM executables, the build-dependence being the
