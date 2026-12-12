@@ -304,6 +304,16 @@ Amended 2026-12-12: this decision governs the STATIC mode only
 (design 16.5, second amendment) - the FAM supermatrix carries four
 independent constituents (static_mode = .false.) regardless of the
 choice here.
+Evidence added 2026-12-12, decisive for the choice: ConstructHFBHamil
+already assembles the static supermatrix from exactly TWO stored
+number arrays per superblock pair - the gaps subarray is read for
+BOTH the (1,2) and (2,1) slots, and the hole-diagonal slots are the
+NEGATION of the same sph subarrays (H(2N+N2+1:2N+2N2, ...) =
+-sph(1:N, 1:N), the source of the (1,1) slot). The kind machinery
+makes the transposes invisible at the stored-block level, so both
+hole-side blocks are sign copies of the stored constituents. Option B
+would store negated duplicates and guard their equality - zero
+information; option A's mirror contracts are one-line negations.
 
 ### D-12 Lambda placement in the supermatrix - OPEN (design 16.5)
 
