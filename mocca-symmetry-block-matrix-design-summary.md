@@ -2548,6 +2548,66 @@ Two structural facts the composition rests on:
 D-11 records the composition decision (three stored constituents vs
 two plus mirrors); D-12 the lambda placement.
 
+AMENDED 2026-12-12 (the concrete encoding, agreed in discussion): the
+supermatrix is a thin composition type holding the TWO independent
+constituents (the D-11 recommendation) plus shared bookkeeping:
+
+    type :: hfb_matrix
+      ! the two independent constituents, over the stored basis
+      type(block_matrix) :: ph   ! h: MAP species, the ordinary one-body object
+      type(block_matrix) :: pp   ! the pair block: PAIR species; the folded
+                                 !  composite (word 0, kind +1) while goodqn
+                                 !  bit 4 is set, the honest form otherwise
+      ! shared bookkeeping, guarded at init
+      integer            :: n      ! stored basis size, sum HFBlocks
+      integer            :: goodqn ! the injected mask, verbatim
+    contains
+      procedure :: init    ! consistency guards only (below)
+      procedure :: dense   ! the ConstructHFBHamil arrangement, per superblock
+      procedure :: apply   ! the supermatrix matvec on (X, Y) amplitude pairs
+      procedure :: rotate  ! one sym_rotation, delegated to both constituents
+    end type
+
+Encoding decisions:
+
+- The hole side is NOT stored and carries NO new sector encoding: the
+  hole of a stored state is its T-image - on the doubled basis the
+  bit-0 complement (16.2), which while goodqn bit 4 is set degenerates
+  to the Kramers copy of the stored sectors. Both hole mirrors (the hh
+  block -h* and the lower -Delta*) are the section-15.8 mechanism-1
+  mirrors of the stored constituents: contracts, served on demand,
+  materialized eagerly only in the debug window (the D-7 pattern).
+  The D-11 option B (three stored constituents + a mirror-consistency
+  guard) is the alternative; dense() must assemble bit-identically to
+  ConstructHFBHamil in either shape.
+- No doubled index-space component exists: the doubled space is the
+  stored basis x {particle, hole}, laid out per superblock exactly as
+  ConstructHFBHamil lays it out. The st bounds and the per-isospin
+  signature-pair structure are shared with the constituents (same
+  HFBlocks), so init guards nothing but consistency: equal n, equal st
+  bounds, equal goodqn, and the pp object's word consistent with the
+  pairing family (16.1/16.3).
+- The lambda shifts stay caller-side (the D-12 recommendation): the
+  type holds h as computed; the eigenproblem's shift is the caller's
+  subtraction, as ConstructHFBHamil's callers do today.
+- apply: the matvec on an (X, Y) amplitude pair - the four block
+  products with the mirrors' sign bookkeeping; the omega (and lambda)
+  shifts stay in the caller, the FAM resolvent being (H - omega)
+  there. The Bogoliubov images (16.3 scope note) are not part of the
+  type.
+- rotate: delegates to the constituents' own rotate - one call, two
+  block rotations, no new arithmetic.
+
+Considered and rejected: making the supermatrix itself a block_matrix
+over the doubled basis (a fourth sector bit for particle-vs-hole, the
+XOR machinery serving the Nambu blocks uniformly). Leaner-looking,
+but: the doubled basis is not a basis of stored states (the holes are
+T-images - no fill callbacks exist for them, the mirrors are
+derivable, not fillable), and the sector words would fork module-wide
+(4-bit words, 6-bit masks, every landed family and the Hephaestos
+injection touched) for zero consumer gain. The composition type costs
+five bookkeeping lines and changes nothing in block_matrix_module.
+
 ### 16.6 Complex entries in the FAM context (D-13)
 
 CORRECTED 2026-12-12, twice, by Wouter's delta-rho work: the halves that
