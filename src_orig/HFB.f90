@@ -74,6 +74,8 @@ module HFB
   use vectors, only: PotentialVector
   use wavefunctions
   use pairingcutoffs
+  use block_matrix_module, only: block_matrix, STY_EVEN, TAU_ODD
+  use block_matrix_module, only: PARTICLE_PARTICLE
 
   use HFB_direct
   use HFB_gradient
@@ -81,6 +83,15 @@ module HFB
   implicit none
 
   !-----------------------------------------------------------------------------
+  !---------------------------------------------------------------------------
+  ! The pairing family's time parity (design 16.2): the pair tensor is
+  !  T-odd - kappa_Tu,Tv = -conj(kappa_uv) at the storage Kramers phases.
+  !  D-7 descriptive metadata for this family: no fill logic reads it
+  !  (full_trace refuses TR composites, and the honest word-1 object has
+  !  no diagonal blocks); the family oracle pins the storage structure.
+  !---------------------------------------------------------------------------
+  integer, parameter, public :: TAU_PAIRFAM = TAU_ODD
+  !---------------------------------------------------------------------------
   ! Pairing gaps (= matrix elements of Delta) in the Hartree-Fock (!) basis
   real(KIND=dp), allocatable :: HFBGaps(:,:)
   ! Maximum amount of iterations for finding a Fermi energy
@@ -1818,6 +1829,58 @@ $NTR      HFBgaps(indb,inda) = HFBgaps(indb,inda)*Pcutoffs(inda)*Pcutoffs(indb)
     call stop_timer(T_gaps)
 
   end subroutine calcHFBgaps
+
+  function Pairing_half_bm(pair_dense) result(me)
+    !---------------------------------------------------------------------------
+    ! The stored pairing content as a pair-species block_matrix: the
+    !  honest word-1 two-form in TR-broken builds, the TR-folded composite
+    !  (word 0) when T is conserved - the scenario-blind lane reading the
+    !  scenario off goodqn bit 4, the D-8 pattern. The input is a
+    !  storage-basis dense array in the calcHFBgaps / PairingMatrices
+    !  layout (global spwf indices, the cumulative block order); the
+    !  packaging is a verbatim gather - the legacy conventions (the $TR
+    !  symmetric fold with its sign, the $NTR exchange antisymmetry) ride
+    !  in the numbers, and the classes are the 16.2 family table: word
+    !  1/0, sty STY_EVEN (the kernel theorem), tau TAU_ODD, the kind
+    !  derived in init (honest -1 / folded +1).
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   pair_dense : the global dense array, size nwt x nwt; on MPI ranks
+    !                it must be the ALLREDUCE-complete one (HFBgaps')
+    ! Output:
+    !   me         : the pair object over the stored basis
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in) :: pair_dense(:,:)
+    type(block_matrix)        :: me
+
+    integer :: b, word_fam
+    logical :: tconserved
+
+    tconserved = btest(goodqn, 4)
+    if (tconserved) then
+      word_fam = 0
+    else
+      word_fam = 1
+    endif
+
+    call me%init(HFBlocks_global, word_fam, sty=STY_EVEN, tau=TAU_PAIRFAM,   &
+    &            TR_composite=tconserved, goodqn=goodqn,                   &
+    &            channel=PARTICLE_PARTICLE)
+
+    if (size(pair_dense, 1) .ne. me%n .or. size(pair_dense, 2) .ne. me%n) then
+      print *, 'Pairing_half_bm: dense array', size(pair_dense, 1), 'x',    &
+      &         size(pair_dense, 2), 'does not match the basis size', me%n
+      call stp('Pairing_half_bm: dense array shape mismatch.')
+    endif
+
+    do b = 1, me%nblocks
+      me%blocks(b)%A =                                                      &
+      &  pair_dense(me%blocks(b)%is : me%blocks(b)%is                       &
+      &                               + size(me%blocks(b)%A, 1) - 1,       &
+      &             me%blocks(b)%js : me%blocks(b)%js                       &
+      &                               + size(me%blocks(b)%A, 2) - 1)
+    enddo
+  end function Pairing_half_bm
 
   subroutine calc_gaps_HF(gaps, transfo)
     !---------------------------------------------------------------------------

@@ -2405,7 +2405,7 @@ Class table of the pp family, first member (ground-state kappa/Delta):
 | sty | STY_EVEN | kernel theorem (16.2) |
 | herm | no input | the adjoint of a pair object is the opposite block of the HFB supermatrix: (Sum Delta_ij c+_i c+_j)^dagger = -Sum Delta*_ij c_i c_j - no adjoint class within the object |
 | kind | -1 honest / +1 folded | derived from honest-vs-folded, never free |
-| tau | to be settled | T-odd pair objects indicated (the fold's real symmetric Delta_iTj and the T-even pairing energy are consistent with tau(Delta) = -1); derivation-and-oracle cycle, standing rule |
+| tau | TAU_ODD | SETTLED at implementation (16.7 row 2): the T-image content of the pair tensor obeys kappa_Tu,Tv = -conj(kappa_uv) - the fermionic T maps each annihilator of a stored state to minus the adjoint of its partner at the storage Kramers phases (T\|u_i> = \|u_Ti>, T\|u_Ti> = -\|u_i>) - so the master relation <Tu|O|Tv> = tau conj(<u|O|v>) fixes tau = -1. D-7 descriptive metadata for this family: the honest word-1 object has no diagonal blocks and full_trace refuses TR composites, so no fill logic or contract ever reads the sign; the family oracle pins the STORAGE structure (the fold's kind +1, the honest exchange) instead |
 | diag | refused | in-block diagonal vanishes by exchange for every word |
 | diagonal_only | refused | would store only a zero diagonal |
 
@@ -2438,8 +2438,16 @@ The fold's (sty, tau) table: the fold relation
 kappa_iTj = tau * conj(kappa_jTi) and the species' sty determine the
 folded storage; one formula derived once for the class, pinned by the
 family oracle per source family (the standing discipline; ground-state
-evidence: the real symmetric fold). Not finalized analytically here -
-the sign structure is settled at implementation, by the oracle.
+evidence: the real symmetric fold). SETTLED at implementation (16.7
+row 2): sty carried over from the honest object (STY_EVEN, the kernel
+theorem - folding flips the word's z-bit only, the 2d rule), tau
+inherited per the D-7 rule T(OT)T^-1 = tau(O)(OT), TAU_ODD from the
+class table. The storage is the code's own fold convention verbatim:
+the packaged numbers are the legacy $TR symmetric fold with its sign
+(the calcHFBgaps mystery-sign line rides in the data, unresolved
+deeper pairing questions stay parked there), and the oracle asserts
+the packaged structure - fold symmetry, honest exchange, exact
+gather - on the converged state.
 
 Scope boundaries: Rz is conserved in every build of the tree, so
 ground-state pair objects are word-1 only; a signature-BROKEN

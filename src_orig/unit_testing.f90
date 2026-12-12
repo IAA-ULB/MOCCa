@@ -29,7 +29,9 @@ module unit_testing
    ! Suites, in the order they run:
    !   1. angular-momentum tests - return to the caller on success
    !   2. linear-momentum tests  - return to the caller on success
-   !   3. moments tests          - CONTAIN AN EXIT STATEMENT: they terminate
+   !   3. pairing tests          - return to the caller on success;
+   !       skipped without pairing content in storage (HF scenarios)
+   !   4. moments tests          - CONTAIN AN EXIT STATEMENT: they terminate
    !       the program. Arming the flag therefore never yields a physics
    !       calculation with analysis or output files.
    !
@@ -47,11 +49,13 @@ contains
       use moments_testing,          only: run_moments_tests
       use angular_momentum_testing, only: run_angular_momentum_tests
       use linear_momentum_testing,  only: run_linear_momentum_tests
+      use pairing_testing,          only: run_pairing_tests
 
       if (.not. unit_test) return
 
       call run_angular_momentum_tests()
       call run_linear_momentum_tests()
+      call run_pairing_tests()
       call run_moments_tests()
    end subroutine run_unit_tests
 
