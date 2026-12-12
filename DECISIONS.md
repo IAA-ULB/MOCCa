@@ -358,7 +358,23 @@ Constraint: the amplitude transformation is NOT a rotation (6a) - it
 mixes the X and Y members with conjugations; the design must not
 force it into sym_rotation.
 
-### D-13 Complex entries: the (S, A) pair model and the marker fork - OPEN (design 16.6)
+### D-13 Complex entries: the (S, A) pair model and the marker fork - DECIDED (2026-12-12, option B)
+
+Resolution (2026-12-12, Wouter): option B - block_matrix_module stays
+real-declared and marker-free in every build; the FAM layer holds each
+response member as its four classifiable QUARTERS - the (Re, Im) of the
+symmetric and antisymmetric parts - each a real symmetric/antisymmetric
+block_matrix with the conj-free kind machinery verbatim, behind a thin
+FAM-layer holder. Deciding facts: (i) the static members stay
+real-half-stored in every build, so a fam-build complex declaration fork
+would make the 2a half-model's semantics build-conditional (mixed
+constituents inside one hfb_matrix); (ii) the abstract block_filler
+interface forks with the storage declaration, touching every fill
+callback compiled into fam builds; (iii) the FAM layer's existing
+real/imag idiom (nabla_spme's real/imag index, the f_spme = dcmplx(...)
+assembly) already speaks this shape; (iv) memory is equal. The module's
+marker-free convention stands unamended; contractions expand x4, written
+once in the holder, not per consumer.
 
 The FAM response members are complex at fixed omega; their classifiable
 halves are the SYMMETRIC and ANTISYMMETRIC parts - both complex, of
