@@ -311,18 +311,17 @@ the eigenproblem, and init inputs that are caller arithmetic grow the guard surf
 
 ### D-13 Complex entries: (re, im) pair model vs $-marker-gated complex storage - OPEN (design 16.6)
 
-FAM objects are complex at fixed omega; the module's storage is real (the 2a
-half-model). Keep the module real and represent complex FAM objects as the section-12
-(re, im) pair - two classified block matrices sharing the symmetry word - or switch
-the storage to complex in FAM builds, the vectors.f90 COULOMB_COMPLEX marker
-precedent?
-Recommendation: the pair model. The Coulomb precedent forks pure typing on
-unclassified fields; here the fork would bisect theorem-bearing contracts (the kind
-relation carries no conjugation; sty/kind/tau semantics would fork per build),
-against the module's standing marker-free convention. Memory and flops are equal.
-The per-half classification rules (omega parity, per-half herm/sty) are derived in
-the FAM phase with the oracle discipline.
-Constraint: no markers inside block_matrix_module (SPRINT.md conventions).
+FAM objects are general complex at fixed omega - the reality constraint
+links omega and -omega and classifies neither frequency half. Keep the
+module real and let only the static members carry the (re, im) half
+model (a static-side economy), or fork the storage to complex in FAM
+builds, the vectors.f90 COULOMB_COMPLEX marker precedent?
+Recommendation: the marker fork. The response members are general
+complex with no classifiable halves, so a pair of real block matrices
+carries no information over one complex array; the fork stays typing
+(the word, XOR pairing, derived-kind table and runtime operations
+untouched), and the module's marker-free convention is amended for it
+explicitly rather than worked around.
 
 ## Open - technical adjudications (deciding test named; no user input needed)
 

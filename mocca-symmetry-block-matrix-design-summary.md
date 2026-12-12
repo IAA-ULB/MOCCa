@@ -2502,36 +2502,40 @@ two plus mirrors); D-12 the lambda placement.
 
 ### 16.6 Complex entries in the FAM context (D-13)
 
-FAM objects are complex at fixed omega: no half-model, no reality
-constraint at fixed frequency (STy, containing T, maps omega to
--omega; the constraint links omega and -omega, not the halves). The
-module's real storage stays; the sanctioned model is section 12's
-(re, im) PAIR, extended from bit-3-clear builds to complex objects
-generally: a FAM object is TWO block matrices - the real and the
-imaginary half, each a classifiable real matrix sharing the symmetry
-word, with per-half classes derived by rules the FAM phase must derive
-and pin (omega parity: for T-even perturbations in T-conserving states
-Re X is omega-even and Im X omega-odd; the per-half herm/sty follow
-from the parent's table and the omega parity).
+CORRECTED 2026-12-12 (Wouter, against the first draft of this section):
+the FAM response members are GENERAL COMPLEX at fixed omega - the
+draft's "(re, im) pair of classifiable real halves" model is wrong for
+them and retracted. The reality constraint links omega and -omega
+(delta rho(-omega) = delta rho(omega)^dagger for T-conserving states
+and T-even fields); it classifies NEITHER frequency half. What
+decomposes is the index transposition: a symmetric and an antisymmetric
+part, BOTH complex (the user's delta rho work) - no classifiable real
+half anywhere. The section-12 (re, im) half model and the 2a kind = herm
+* sty economy are STATIC-SIDE properties: they hold for the static
+members (kappa, Delta, the 2d composites) and do not transfer to the
+omega != 0 ones. The classification the FAM members inherit is the word
+(16.3) plus the source's fold bookkeeping; sty/tau ride the object as
+metadata, not as storage selectors.
 
-The alternative - $-marker-gated complex storage, the vectors.f90
-COULOMB_COMPLEX precedent - was examined and is NOT recommended here.
-The disanalogy: the Coulomb quantities are unclassified mesh fields
-whose real/complex fork is pure typing - no contracts ride on them. In
-block_matrix_module the fork would bisect the module's central
-theorems: the kind relation A(s',s) = kind * A(s,s')^T carries no
-conjugation, so complex Hermitian storage would need a FAM-specific
-conjugating fork in every partner-reading routine (dense, contract,
-the consistency checks), and the half-model semantics of sty/kind/tau
-would fork with it - marker gates on theorem-bearing contracts,
-exactly what the module's marker-free convention exists to prevent.
-Memory is equal (complex(8) is two real halves); flops equal (four
-dgemm vs one zgemm per contraction).
+Storage consequence: in FAM builds the pair objects need COMPLEX
+entries - the vectors.f90 COULOMB_COMPLEX precedent (real/complex
+declarations forked on the fam_active build flag), not a pair of real
+halves. The fork stays typing, not contracts: the word, the XOR
+pairing, the derived-kind table and every runtime operation are
+untouched; only the declaration forks, and for the complex members the
+kind/sty/tau components ride as metadata, their storage-selecting role
+dormant. The first draft's objection (the kind relation carries no
+conjugation, so complex Hermitian storage forks the partner machinery)
+dissolves with the retracted model: the FAM members are general complex
+and store BOTH blocks of every XOR pair - no partner reconstruction, no
+conjugation, no contract fork. Memory doubles against the static
+half-storage, as it must; contractions are complex elementwise sums.
 
-Whether the FAM layer wraps the pair in a thin complex-holder type
-(one object per complex quantity, pairwise rotate/contract served by
-the real machinery) is decided when the first FAM consumer migrates -
-not built speculatively.
+Whether the complex storage lands as the marker fork inside the module
+or as a FAM-layer complex holder type is the D-13 decision; the marker
+fork is now the recommendation (the vectors.f90 precedent exists
+precisely for build-gated typing, and a separate holder type would
+duplicate the module's machinery for no contract gain).
 
 ### 16.7 Sequencing (rows, one commit each; gates per the operational workflow)
 
