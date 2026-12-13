@@ -269,6 +269,40 @@ module block_matrix_module
     procedure :: set_sector      => set_sector_sym_rotation
   end type sym_rotation
 
+  !----------------------------------------------------------------------------
+  ! The HFB supermatrix: the composition type of design section 16.5, holding
+  !  the Nambu slots of the HFB (or FAM) problem as block_matrix objects over
+  !  the stored basis. The static supermatrix (static_mode = .true.) is the
+  !  D-11 shape: the TWO independent constituents are stored, the map m11
+  !  (the h of the storage basis, or its caller-side lambda shift - D-12)
+  !  and the pair m12 (the Delta fold while goodqn bit 4 is set, the honest
+  !  two-form otherwise). The hole-side slots m21/m22 are the mechanism-1
+  !  mirrors of design 15.8: never stored, served on demand by the sign
+  !  bookkeeping of dense() and apply(). The FAM supermatrix (design 16.7
+  !  row 4) carries four independent members with the inherited
+  !  classification of 16.3; until that row lands, everything refuses an
+  !  uninitialised or general-mode object.
+  !
+  ! The doubled space is the stored basis x {particle, hole}, laid out per
+  !  superblock pair exactly as ConstructHFBHamil lays it out: dense() is
+  !  the bit-identical block-native replacement of that assembly (the D-11
+  !  gate). No lambda, no omega: the eigenproblem's shifts are caller-side
+  !  arithmetic (D-12), riding in the m11 input.
+  type :: hfb_matrix
+    logical :: static_mode = .false.  ! .true. = two stored constituents (D-11)
+    type(block_matrix) :: m11         ! ph -> ph: PARTICLE_HOLE (h, or h - lambda)
+    type(block_matrix) :: m12         ! pp -> ph: PARTICLE_PARTICLE (Delta)
+    type(block_matrix) :: m21         ! ph -> pp: HOLE_HOLE (the -Delta* mirror)
+    type(block_matrix) :: m22         ! pp -> pp: PARTICLE_HOLE (the -h* mirror)
+    integer :: n      = 0             ! stored basis size, sum(HFBlocks)
+    integer :: goodqn = 0             ! the injected mask, verbatim
+  contains
+    procedure :: init_static => init_static_hfb_matrix
+    procedure :: dense       => dense_hfb_matrix
+    procedure :: apply       => apply_hfb_matrix
+    procedure :: rotate      => rotate_hfb_matrix
+  end type hfb_matrix
+
   abstract interface
     subroutine block_filler(srow, scol, A, params)
       !---------------------------------------------------------------------------
@@ -298,7 +332,7 @@ module block_matrix_module
   private
 
   public :: sym_block, block_matrix
-  public :: sector_rotation, sym_rotation
+  public :: sector_rotation, sym_rotation, hfb_matrix
   public :: HERMITIAN, ANTIHERMITIAN
   public :: KIND_SYMMETRIC, KIND_ANTISYMMETRIC
   public :: STY_EVEN, STY_ODD
@@ -1290,6 +1324,270 @@ contains
     enddo
     dev = maxval(abs(G))
   end function deviation_orthonormal
+  !----------------------------------------------------------------------------
+
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  ! THE HFB SUPERMATRIX (design section 16.5)
+  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  subroutine init_static_hfb_matrix(this, m11, m12)
+    !---------------------------------------------------------------------------
+    ! Store the two independent constituents of the static HFB supermatrix
+    !  (design 16.5, D-11 option A) and guard their consistency. The
+    !  hole-side slots m21/m22 stay unstored: their content is the
+    !  mechanism-1 mirror of the stored pair (design 15.8), applied by the
+    !  sign bookkeeping of dense() and apply(). No lambda input exists -
+    !  the m11 handed over is the caller's h, shifted or not (D-12); the
+    !  mirror relation carries the shift to the second Nambu diagonal.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   m11 : the map constituent, a PARTICLE_HOLE object: the
+    !         sector-diagonal honest h of the stored basis (word 0)
+    !   m12 : the pair constituent, a pair-species object (design 16.2):
+    !         the folded composite (word 0) while goodqn bit 4 is set,
+    !         the honest two-form (word 1) otherwise
+    !---------------------------------------------------------------------------
+    class(hfb_matrix), intent(inout) :: this
+    type(block_matrix), intent(in)   :: m11
+    type(block_matrix), intent(in)   :: m12
+
+    if (m11%channel .ne. PARTICLE_HOLE) then
+      print *, 'init_static: the m11 constituent must be a PARTICLE_HOLE object'
+      stop 1
+    endif
+    if (m12%channel .eq. PARTICLE_HOLE) then
+      print *, 'init_static: the m12 constituent must be a pair object'
+      stop 1
+    endif
+    if (m11%symmetry .ne. 0 .or. m11%TR_composite) then
+      print *, 'init_static: the static h is the sector-diagonal honest map'
+      stop 1
+    endif
+    if (m11%n .ne. m12%n .or. any(m11%st .ne. m12%st)) then
+      print *, 'init_static: the constituents must share the stored basis'
+      stop 1
+    endif
+    if (m11%goodqn .ne. m12%goodqn) then
+      print *, 'init_static: the constituents must carry the same goodqn mask'
+      stop 1
+    endif
+    if (btest(m11%goodqn, 4)) then
+      if (.not. m12%TR_composite .or. m12%symmetry .ne. 0) then
+        print *, 'init_static: with T conserved the pair object is the',     &
+        &        ' folded composite (word 0)'
+        stop 1
+      endif
+      if (m11%st(2) .gt. m11%st(1) .or. m11%st(4) .gt. m11%st(3) .or.      &
+      &   m11%st(6) .gt. m11%st(5) .or. m11%st(8) .gt. m11%st(7)) then
+        print *, 'init_static: the folded pair object presumes the',        &
+        &        ' stored half: the q(Rz) = -i sectors must be empty'
+        stop 1
+      endif
+    else
+      if (m12%TR_composite .or. m12%symmetry .ne. 1) then
+        print *, 'init_static: with T broken the pair object is the',        &
+        &        ' honest two-form (word 1)'
+        stop 1
+      endif
+    endif
+
+    this%static_mode = .true.
+    this%m11 = m11
+    this%m12 = m12
+    this%n      = m11%n
+    this%goodqn = m11%goodqn
+  end subroutine init_static_hfb_matrix
+  !----------------------------------------------------------------------------
+  function dense_hfb_matrix(this) result(H)
+    !---------------------------------------------------------------------------
+    ! The dense doubled-basis supermatrix in the ConstructHFBHamil
+    !  arrangement: per superblock pair (MOCCa blocks B, B+1, sizes N and
+    !  N2) the four diagonal groups
+    !       h+   -h-    h-   -h+
+    !  - the particle blocks of the m11 constituent and their negated
+    !  hole mirrors - and the pairing slots at the ConstructHFBHamil
+    !  positions, verbatim:
+    !       H(1:N, N+1:2N) = H(N+1:2N, 1:N) = d12(:, N2+1:N2+N)
+    !       H(2N+1:2N+N2, 2N+N2+1:2N+2N2) = H(the mirror slot) = d12(N+1:N+N2, 1:N2)
+    !  with the (2,1) and (4,3) slots the same subarrays untransposed.
+    !  The expansion is the block-native replacement of the legacy
+    !  assembly (the D-11 gate, bit-identical on the cases the legacy
+    !  layout serves: N2 = 0, the stored-half superblocks of the
+    !  T-conserving builds, and N = N2): while goodqn bit 4 is set the
+    !  first pairing slot is the fold block, whose columns are the hole
+    !  indices of the stored half; with both sectors populated it is the
+    !  reconstructed mirror of the stored honest block, which the legacy
+    !  mirror fill reproduces exactly. Regions outside the superblock
+    !  pairs are zero, as in the legacy zero-initialised assembly.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   this : the initialised static supermatrix
+    ! Output:
+    !   H    : the dense 2n x 2n supermatrix, freshly allocated
+    !---------------------------------------------------------------------------
+    class(hfb_matrix), intent(in) :: this
+    real(8), allocatable :: H(:,:), d11(:,:), d12(:,:)
+
+    integer :: B, N, N2, T, si, sb
+
+    if (.not. this%static_mode) then
+      print *, 'dense: refusal - the FAM supermatrix (four independent',    &
+      &        ' members) is not implemented yet (design 16.7 row 4)'
+      stop 1
+    endif
+
+    d11 = this%m11%dense()
+    d12 = this%m12%dense()
+    allocate(H(2*this%n, 2*this%n)) ; H = 0.0d0
+
+    si = 0 ; sb = 0
+    do B = 1, 8, 2
+      N = this%m11%st(B) - this%m11%st(B-1)
+      if (N .eq. 0) cycle
+      N2 = this%m11%st(B+1) - this%m11%st(B)
+      T = N + N2
+
+      ! the particle blocks and their negated hole mirrors
+      H(sb+1 : sb+N, sb+1 : sb+N) = &
+      &    d11(si+1 : si+N, si+1 : si+N)
+      H(sb+N+1 : sb+N+N2, sb+N+1 : sb+N+N2) = &
+      &   -d11(si+N+1 : si+N+N2, si+N+1 : si+N+N2)
+      H(sb+N+N2+1 : sb+N+2*N2, sb+N+N2+1 : sb+N+2*N2) = &
+      &    d11(si+N+1 : si+N+N2, si+N+1 : si+N+N2)
+      H(sb+N+2*N2+1 : sb+2*T, sb+N+2*N2+1 : sb+2*T) = &
+      &   -d11(si+1 : si+N, si+1 : si+N)
+
+      ! the pairing slots
+      H(sb+1 : sb+N, sb+N+1 : sb+2*N) = &
+      &    d12(si+1 : si+N, si+N2+1 : si+N2+N)
+      H(sb+N+1 : sb+2*N, sb+1 : sb+N) = &
+      &    d12(si+1 : si+N, si+N2+1 : si+N2+N)
+      H(sb+2*N+1 : sb+2*N+N2, sb+2*N+N2+1 : sb+2*N+2*N2) = &
+      &    d12(si+N+1 : si+N+N2, si+1 : si+N2)
+      H(sb+2*N+N2+1 : sb+2*N+2*N2, sb+2*N+1 : sb+2*N+N2) = &
+      &    d12(si+N+1 : si+N+N2, si+1 : si+N2)
+
+      si = si + N + N2
+      sb = sb + 2*N + 2*N2
+    enddo
+  end function dense_hfb_matrix
+  !----------------------------------------------------------------------------
+  subroutine apply_hfb_matrix(this, v_in, v_out)
+    !---------------------------------------------------------------------------
+    ! The supermatrix matvec in the dense() layout: v_out = H v_in with
+    !  H the ConstructHFBHamil arrangement, accumulated per superblock
+    !  pair from the constituents' dense expansions - no 2n x 2n
+    !  assembly. The lambda/omega shifts stay in the caller (D-12): they
+    !  ride in the m11 constituent and reach both Nambu diagonals through
+    !  the mirror signs. Until the FAM rows land, the (X, Y) amplitude
+    !  pair of the consumer is the 2n vector in the dense() layout; the
+    !  quarter structure of the complex response members (design 16.6)
+    !  lives above this type.
+    !
+    ! The four diagonal groups and the pairing slots are self-consistent
+    !  only for N2 = 0 (the stored-half superblocks of the T-conserving
+    !  builds) or N2 = N; other block pairs are refused.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   v_in  : the source vector, size 2n in the dense() layout
+    ! Output:
+    !   v_out : the image, size 2n
+    !---------------------------------------------------------------------------
+    class(hfb_matrix), intent(in)   :: this
+    real(8), intent(in)             :: v_in(:)
+    real(8), intent(out)            :: v_out(:)
+
+    real(8), allocatable :: d11(:,:), d12(:,:)
+    integer :: B, N, N2, T, si, sb
+
+    if (.not. this%static_mode) then
+      print *, 'apply: refusal - the FAM supermatrix (four independent',    &
+      &        ' members) is not implemented yet (design 16.7 row 4)'
+      stop 1
+    endif
+    if (size(v_in) .ne. 2*this%n .or. size(v_out) .ne. 2*this%n) then
+      print *, 'apply: the vectors must have size 2n =', 2*this%n
+      stop 1
+    endif
+
+    d11 = this%m11%dense()
+    d12 = this%m12%dense()
+    v_out = 0.0d0
+
+    si = 0 ; sb = 0
+    do B = 1, 8, 2
+      N = this%m11%st(B) - this%m11%st(B-1)
+      if (N .eq. 0) cycle
+      N2 = this%m11%st(B+1) - this%m11%st(B)
+      if (N2 .ne. 0 .and. N2 .ne. N) then
+        print *, 'apply: the pairing slots need N2 = 0 or N2 = N, got', N, N2
+        stop 1
+      endif
+      T = N + N2
+
+      ! the (1,1) particle block and the first pairing slot
+      v_out(sb+1 : sb+N) = matmul(d11(si+1 : si+N, si+1 : si+N),           &
+      &                          v_in(sb+1 : sb+N))                        &
+      &             + matmul(d12(si+1 : si+N, si+N2+1 : si+N2+N),          &
+      &                      v_in(sb+N+1 : sb+2*N))
+      ! the (2,1) slot, the same subarray untransposed as assembled
+      v_out(sb+N+1 : sb+2*N) = v_out(sb+N+1 : sb+2*N)                      &
+      &             + matmul(d12(si+1 : si+N, si+N2+1 : si+N2+N),          &
+      &                      v_in(sb+1 : sb+N))
+      if (N2 .gt. 0) then
+        ! the second particle block and its pairing slot, same shape
+        v_out(sb+N+N2+1 : sb+N+2*N2) =                                     &
+        &     matmul(d11(si+N+1 : si+N+N2, si+N+1 : si+N+N2),             &
+        &            v_in(sb+N+N2+1 : sb+N+2*N2))                          &
+        &   + matmul(d12(si+N+1 : si+N+N2, si+1 : si+N2),                 &
+        &            v_in(sb+2*N+N2+1 : sb+2*N+2*N2))
+        v_out(sb+2*N+N2+1 : sb+2*N+2*N2) =                                 &
+        &     matmul(d12(si+N+1 : si+N+N2, si+1 : si+N2),                 &
+        &            v_in(sb+2*N+1 : sb+2*N+N2))                           &
+        &   - matmul(d11(si+1 : si+N, si+1 : si+N),                       &
+        &            v_in(sb+N+2*N2+1 : sb+2*T))
+      endif
+      ! the hole mirrors: -h- on the second, -h+ on the fourth group
+      v_out(sb+N+1 : sb+N+N2) = v_out(sb+N+1 : sb+N+N2)                    &
+      &             - matmul(d11(si+N+1 : si+N+N2, si+N+1 : si+N+N2),      &
+      &                      v_in(sb+N+1 : sb+N+N2))
+      v_out(sb+N+2*N2+1 : sb+2*T) = v_out(sb+N+2*N2+1 : sb+2*T)            &
+      &             - matmul(d11(si+1 : si+N, si+1 : si+N),                &
+      &                      v_in(sb+N+2*N2+1 : sb+2*T))
+
+      si = si + N + N2
+      sb = sb + 2*N + 2*N2
+    enddo
+  end subroutine apply_hfb_matrix
+  !----------------------------------------------------------------------------
+  subroutine rotate_hfb_matrix(this, R)
+    !---------------------------------------------------------------------------
+    ! One-call rotation of the supermatrix: delegated to the stored
+    !  constituents; the hole-side mirrors follow, their content being
+    !  derived from the rotated constituents on the next dense()/apply().
+    !  The rotation law of the pair species is the map species' verbatim
+    !  (both indices covariant, design 16.4).
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input/output:
+    !   this : the supermatrix whose stored constituents are rotated, in place
+    !   R    : the rotation; must share the stored basis of the constituents
+    !---------------------------------------------------------------------------
+    class(hfb_matrix), intent(inout) :: this
+    class(sym_rotation), intent(in)  :: R
+
+    if (.not. this%static_mode) then
+      print *, 'rotate: refusal - the FAM supermatrix (four independent',  &
+      &        ' members) is not implemented yet (design 16.7 row 4)'
+      stop 1
+    endif
+    if (R%n .ne. this%n) then
+      print *, 'rotate: the rotation and the supermatrix must share the',  &
+      &        ' stored basis (n differs)'
+      stop 1
+    endif
+
+    call this%m11%rotate(R)
+    call this%m12%rotate(R)
+  end subroutine rotate_hfb_matrix
   !----------------------------------------------------------------------------
 
 end module block_matrix_module

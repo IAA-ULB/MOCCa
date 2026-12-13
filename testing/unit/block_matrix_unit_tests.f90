@@ -43,11 +43,11 @@ program block_matrix_unit_tests
   ! The tests are self-contained: no other MOCCa module is used. Compile
   !  together with src_orig/block_matrix_module.f90 and run.
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! The suite consists of twelve routines, one per paragraph above (test_
+  ! The suite consists of fourteen routines, one per paragraph above (test_
   ! construction, test_reinit, test_sector_of, test_fill_blocks,
   ! test_goodqn, test_sty, test_dense_expansion, test_rotation,
   ! test_full_trace, test_antilinear, test_init_pair,
-  ! test_pair_channel, test_diagonal_only), plus the
+  ! test_pair_channel, test_diagonal_only, test_hfb_matrix), plus the
   ! check helper that registers every individual condition and the probed
   ! callbacks the fill and rotation tests use. The judgments of each test
   ! are documented in its own banner.
@@ -109,6 +109,7 @@ program block_matrix_unit_tests
   call test_init_pair()
   call test_pair_channel()
   call test_diagonal_only()
+  call test_hfb_matrix()
 
   print '(''block_matrix unit tests: '', i0, '' checks, '', i0, '' failures'')', &
   &     ntest, nfail
@@ -998,6 +999,66 @@ contains
     enddo
   end subroutine fill_block_partner
   !----------------------------------------------------------------------------
+  function st_of(p, s) result(first)
+    !---------------------------------------------------------------------------
+    ! The first global index of sector s for the pattern p: the 0-based
+    !  twin of the block_matrix st bounds, for the reference arrays.
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: p, s
+    integer :: first, t
+
+    first = 1
+    do t = 0, s - 1
+      first = first + patterns(p, t + 1)
+    enddo
+  end function st_of
+  !----------------------------------------------------------------------------
+  function legacy_hfb_reference(hd, dd, st) result(H)
+    !---------------------------------------------------------------------------
+    ! The ConstructHFBHamil arithmetic on given dense arrays, replicated
+    !  verbatim as the oracle of the supermatrix's dense(): per
+    !  superblock pair (sectors B-1 and B, sizes N and N2) the four
+    !  diagonal groups h+ / -h- / h- / -h+ and the pairing slots at the
+    !  legacy positions, the legacy assignment order kept. Bit-identity
+    !  with the composition's dense() is the row-3 gate.
+    !---------------------------------------------------------------------------
+    real(8), intent(in)  :: hd(:,:), dd(:,:)
+    integer, intent(in)  :: st(0:8)
+    real(8), allocatable :: H(:,:)
+
+    integer :: B, N, N2, T, si, sb
+
+    allocate(H(2*(st(8) - 1), 2*(st(8) - 1))) ; H = 0.0d0
+
+    si = 0 ; sb = 0
+    do B = 1, 8, 2
+      N = st(B) - st(B-1)
+      if (N .eq. 0) cycle
+      N2 = st(B+1) - st(B)
+      T = N + N2
+
+      ! SP hamil, blocks 1 and 2
+      H(sb+1 : sb+N, sb+1 : sb+N) = hd(si+1 : si+N, si+1 : si+N)
+      H(sb+N+1 : sb+N+N2, sb+N+1 : sb+N+N2) = &
+      &   -hd(si+N+1 : si+N+N2, si+N+1 : si+N+N2)
+      H(sb+N+N2+1 : sb+N+2*N2, sb+N+N2+1 : sb+N+2*N2) = &
+      &    hd(si+N+1 : si+N+N2, si+N+1 : si+N+N2)
+      H(sb+N+2*N2+1 : sb+2*T, sb+N+2*N2+1 : sb+2*T) = &
+      &   -hd(si+1 : si+N, si+1 : si+N)
+
+      ! the gaps, blocks 1 and 2
+      H(sb+1 : sb+N, sb+N+1 : sb+2*N) = dd(si+1 : si+N, si+N2+1 : si+N2+N)
+      H(sb+N+1 : sb+2*N, sb+1 : sb+N) = dd(si+1 : si+N, si+N2+1 : si+N2+N)
+      H(sb+2*N+1 : sb+2*N+N2, sb+2*N+N2+1 : sb+2*N+2*N2) = &
+      &    dd(si+N+1 : si+N+N2, si+1 : si+N2)
+      H(sb+2*N+N2+1 : sb+2*N+2*N2, sb+2*N+1 : sb+2*N+N2) = &
+      &    dd(si+N+1 : si+N+N2, si+1 : si+N2)
+
+      si = si + N + N2
+      sb = sb + 2*N + 2*N2
+    enddo
+  end function legacy_hfb_reference
+
   function random_orthogonal(k, seed) result(U)
     !---------------------------------------------------------------------------
     ! Deterministic pseudo-random orthogonal block: hashed columns through
@@ -1452,6 +1513,239 @@ contains
       enddo
     enddo
   end subroutine test_pair_channel
+  !----------------------------------------------------------------------------
+  subroutine test_hfb_matrix()
+    !---------------------------------------------------------------------------
+    ! The static supermatrix (design 16.5): the composition, the legacy
+    !  assembly arrangement it replaces, and the D-12 lambda retirement.
+    !
+    ! Per HFBlocks pattern and both pairing scenarios - the honest
+    !  two-form with goodqn bit 4 clear, the TR-folded composite with it
+    !  set (the fold requires the stored half: populated odd sectors are
+    !  the refusal suite'sec scenario) - with deterministic reference
+    !  arrays filled in the legacy conventions (the honest mirror the
+    !  exact negation at the transposed position, the fold symmetric):
+    !   *) dense() of the composition is BIT-IDENTICAL to the
+    !      ConstructHFBHamil arithmetic, replicated in
+    !      legacy_hfb_reference as the oracle: this judges the verbatim
+    !      gathers, the kind-based mirror reconstruction of the honest
+    !      object and the four-group arrangement in one comparison;
+    !   *) the D-12 retirement: re-assembling with the caller-side
+    !      shifted h (h - lambda per isospin) moves the matrix by the
+    !      -lambda/+lambda pattern on the particle/hole diagonals
+    !      exactly - the post-assembly correction the legacy obtain_eqp
+    !      applied, now carried by the mirror relation;
+    !   *) apply() agrees with the assembled H'sec matvec at the
+    !      reassociation level, on the patterns whose pairing slots are
+    !      self-consistent (N2 = 0 or N2 = N);
+    !   *) rotate() is the delegation to the stored constituents.
+    !---------------------------------------------------------------------------
+    type(block_matrix) :: M11, M12
+    type(hfb_matrix)   :: S, S2, S3
+    type(sym_rotation) :: R
+    real(8), allocatable :: hd(:,:), dd(:,:), H(:,:), Href(:,:), hds(:,:), &
+    &                       Hs(:,:), Pat(:,:), v(:), w(:), wref(:)
+    real(8) :: lam(2), val, scale
+    integer :: p, k, sec, n, n0, n1, i, j, rr, c, gi, gj, it, gstart(4), gend(4)
+    integer :: b, pairN, pairN2, aligned
+    character(len=160) :: label
+
+    lam = [0.37d0, -1.13d0]
+
+    do p = 1, NPAT
+      do k = 0, 1
+        if (k .eq. 1 .and. any(patterns(p, 2:8:2) .gt. 0)) cycle
+        write (label, '(''supermatrix pattern '',i0,'' folded '',i0)') p, k
+        n = sum(patterns(p, :))
+
+        ! the reference arrays: the h symmetric and sector-diagonal (the
+        !  real sphamil's structure: word 0, no cross-sector content),
+        !  the pairing content in the legacy fills
+        allocate(hd(n, n), dd(n, n))
+        hd = 0.0d0 ; dd = 0.0d0
+        do sec = 0, 7
+          n0 = patterns(p, sec+1)
+          if (n0 .eq. 0) cycle
+          do j = 1, n0
+            do i = 1, j
+              gi = st_of(p, sec) + i - 1
+              gj = st_of(p, sec) + j - 1
+              hd(gi, gj) = dcos(dble(gi*gj)*0.31d0 + 0.7d0)
+              hd(gj, gi) = hd(gi, gj)
+            enddo
+          enddo
+        enddo
+        if (k .eq. 1) then
+          do sec = 0, 7
+            n0 = patterns(p, sec+1)
+            if (n0 .eq. 0) cycle
+            do c = 1, n0
+              do rr = c, n0
+                gi = st_of(p, sec) + rr - 1
+                gj = st_of(p, sec) + c - 1
+                val = dsin(dble(gi + 2*gj)*0.53d0)
+                dd(gi, gj) = val
+                dd(gj, gi) = val
+              enddo
+            enddo
+          enddo
+        else
+          do sec = 0, 6, 2
+            n0 = patterns(p, sec+1)
+            n1 = patterns(p, sec+2)
+            if (n0 .eq. 0 .or. n1 .eq. 0) cycle
+            do c = 1, n0
+              do rr = 1, n1
+                gi = st_of(p, sec) + c - 1
+                gj = st_of(p, sec+1) + rr - 1
+                val = dsin(dble(gj + 2*gi)*0.41d0)
+                dd(gj, gi) = val
+                dd(gi, gj) = -val
+              enddo
+            enddo
+          enddo
+        endif
+
+        ! the constituents: the honest h, and the pairing object
+        call M11%init(patterns(p, :), 0, HERMITIAN, STY_EVEN, TAU_EVEN,   &
+        &             goodqn=merge(31, 15, k .eq. 1))
+        if (k .eq. 1) then
+          call M12%init(patterns(p, :), 0, sty=STY_EVEN, tau=TAU_ODD,     &
+          &             TR_composite=.true., goodqn=merge(31, 15, k .eq. 1), &
+          &             channel=PARTICLE_PARTICLE)
+        else
+          call M12%init(patterns(p, :), 1, sty=STY_EVEN, tau=TAU_ODD,     &
+          &             goodqn=merge(31, 15, k .eq. 1),                  &
+          &             channel=PARTICLE_PARTICLE)
+        endif
+        do b = 1, M11%nblocks
+          M11%blocks(b)%A = hd(M11%blocks(b)%is : M11%blocks(b)%is       &
+          &  + size(M11%blocks(b)%A, 1) - 1,                                &
+          &                    M11%blocks(b)%js : M11%blocks(b)%js       &
+          &  + size(M11%blocks(b)%A, 2) - 1)
+        enddo
+        do b = 1, M12%nblocks
+          M12%blocks(b)%A = dd(M12%blocks(b)%is : M12%blocks(b)%is       &
+          &  + size(M12%blocks(b)%A, 1) - 1,                                &
+          &                    M12%blocks(b)%js : M12%blocks(b)%js       &
+          &  + size(M12%blocks(b)%A, 2) - 1)
+        enddo
+
+        call S%init_static(M11, M12)
+        call check(S%static_mode, trim(label)//': static mode stored')
+        call check(S%n .eq. n, trim(label)//': basis size')
+        call check(S%goodqn .eq. merge(31, 15, k .eq. 1),                 &
+        &          trim(label)//': goodqn verbatim')
+
+        if (n .eq. 0) then
+          deallocate(hd, dd)
+          cycle
+        endif
+
+        ! the assembly vs the legacy arithmetic
+        H = S%dense()
+        Href = legacy_hfb_reference(hd, dd, M11%st(0:8))
+        call check(maxval(abs(H - Href)) .eq. 0.0d0,                     &
+        &          trim(label)//': dense bit-identical to the legacy H')
+
+        ! the pairing-slot bookkeeping is aligned only when no pair
+        !  skips a populated sector and every two-sided pair is square;
+        !  the D-12 and apply judgments below are meaningful there (the
+        !  other shapes are legacy pathologies no real basis produces)
+        aligned = 1
+        do sec = 0, 6, 2
+          pairN  = patterns(p, sec+1)
+          pairN2 = patterns(p, sec+2)
+          if (pairN .eq. 0 .and. pairN2 .gt. 0) aligned = 0
+          if (pairN2 .ne. 0 .and. pairN2 .ne. pairN) aligned = 0
+        enddo
+
+        ! the D-12 retirement: the shifted m11 input moves the matrix by
+        !  the legacy post-assembly correction, exactly
+        allocate(hds(n, n))
+        hds = hd
+        do i = 1, sum(patterns(p, 1:4))
+          hds(i, i) = hds(i, i) - lam(1)
+        enddo
+        do i = sum(patterns(p, 1:4)) + 1, n
+          hds(i, i) = hds(i, i) - lam(2)
+        enddo
+        call M11%init(patterns(p, :), 0, HERMITIAN, STY_EVEN, TAU_EVEN,  &
+        &             goodqn=merge(31, 15, k .eq. 1))
+        do b = 1, M11%nblocks
+          M11%blocks(b)%A = hds(M11%blocks(b)%is : M11%blocks(b)%is      &
+          &  + size(M11%blocks(b)%A, 1) - 1,                               &
+          &                    M11%blocks(b)%js : M11%blocks(b)%js      &
+          &  + size(M11%blocks(b)%A, 2) - 1)
+        enddo
+        call S%init_static(M11, M12)
+        Hs = S%dense()
+        allocate(Pat(2*n, 2*n)) ; Pat = 0.0d0
+        if (aligned .eq. 1) then
+        gi = 0 ; gj = 0
+        do sec = 0, 6, 2
+          pairN  = patterns(p, sec+1)
+          pairN2 = patterns(p, sec+2)
+          if (pairN .eq. 0) cycle
+          it = merge(2, 1, sec .ge. 4)
+          ! the four groups: p+, h-, p-, h+
+          gstart(1) = gj + 1                ; gend(1) = gj + pairN
+          gstart(2) = gj + pairN + 1        ; gend(2) = gj + pairN + pairN2
+          gstart(3) = gj + pairN + pairN2 + 1
+          gend(3)   = gj + pairN + 2*pairN2
+          gstart(4) = gj + pairN + 2*pairN2 + 1
+          gend(4)   = gj + 2*(pairN + pairN2)
+          do i = 1, 4
+            if (gend(i) .lt. gstart(i)) cycle
+            do rr = gstart(i), gend(i)
+              if (mod(i, 2) .eq. 1) then
+                Pat(rr, rr) = -lam(it)
+              else
+                Pat(rr, rr) =  lam(it)
+              endif
+            enddo
+          enddo
+          gj = gj + 2*(pairN + pairN2)
+        enddo
+        Href = H + Pat
+        call check(maxval(abs(Hs - Href)) .eq. 0.0d0,                    &
+        &          trim(label)//': D-12 shift through the mirror')
+        endif
+        deallocate(hds, Pat)
+
+        ! the matvec, where the pairing slots are self-consistent
+        if (aligned .eq. 1) then
+          allocate(v(2*n), w(2*n), wref(2*n))
+          do i = 1, 2*n
+            v(i) = dsin(dble(i)*0.83d0)
+          enddo
+          call S%apply(v, w)
+          wref = matmul(Hs, v)
+          scale = max(1.0d0, maxval(abs(wref)))
+          call check(maxval(abs(w - wref)) .le. 1.0d-12*scale,            &
+          &          trim(label)//': apply vs the assembled matvec')
+          deallocate(v, w, wref)
+        endif
+
+        ! the rotation is the delegation to the stored constituents
+        call R%init(patterns(p, :))
+        do b = 0, 7
+          if (patterns(p, b+1) .gt. 0) then
+            call R%set_sector(b, random_orthogonal(patterns(p, b+1), 61 + b))
+          endif
+        enddo
+        S2 = S
+        call S2%rotate(R)
+        S3 = S
+        call S3%m11%rotate(R)
+        call S3%m12%rotate(R)
+        call check(maxval(abs(S2%dense() - S3%dense())) .eq. 0.0d0,      &
+        &          trim(label)//': rotate delegates to the constituents')
+
+        deallocate(hd, dd, H, Href, Hs)
+      enddo
+    enddo
+  end subroutine test_hfb_matrix
   !----------------------------------------------------------------------------
   subroutine test_diagonal_only()
     !---------------------------------------------------------------------------

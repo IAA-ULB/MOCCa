@@ -51,6 +51,16 @@ program block_matrix_refusal_tests
   !  12: init_pair refuses a C that mixes the Kramers pair
   !  13: dense refuses a diagonal_only object (D-9, 2026-12-08)
   !  14: rotate refuses a diagonal_only object (D-9, 2026-12-08)
+  !  15: init PARTICLE_HOLE requires herm (design 16.4)
+  !  16: init refuses herm on a pair channel
+  !  17: diag refuses a pair object
+  !  18: init refuses diagonal_only on a pair channel
+  !  19: init refuses lin on a pair channel
+  !  20: init_static refuses mismatched bases (design 16.5)
+  !  21: init_static refuses mismatched goodqn masks
+  !  22: init_static refuses a fold object over a full basis
+  !  23: init_static refuses a pair-species m11 constituent
+  !  24: apply refuses a supermatrix with a non-square two-sided pair
   !==============================================================================
   use block_matrix_module
 
@@ -64,6 +74,9 @@ program block_matrix_refusal_tests
   complex(8) :: tr
   type(sym_rotation) :: R
   type(block_matrix) :: M
+  type(hfb_matrix) :: SM
+  type(block_matrix) :: mA, mB
+  real(8), allocatable :: vec(:), img(:)
 
   scenario = 0
   if (command_argument_count() > 0) then
@@ -192,11 +205,68 @@ program block_matrix_refusal_tests
     print *, 'expect refusal: init a pair channel with lin=ANTILINEAR'
     call M%init(hf, 1, sty=STY_EVEN, tau=TAU_EVEN, TR_composite=.true.,     &
     &           lin=ANTILINEAR, channel=PARTICLE_PARTICLE)
+  case (20)
+    print *, 'expect refusal: init_static with mismatched bases'
+    call build_pair_of_constituents(mA, mB, hf, [5, 0, 3, 0, 0, 0, 0, 0], 15, 15)
+    call SM%init_static(mA, mB)
+  case (21)
+    print *, 'expect refusal: init_static with mismatched goodqn masks'
+    call build_pair_of_constituents(mA, mB, hf, hf, 15, 31)
+    call SM%init_static(mA, mB)
+  case (22)
+    print *, 'expect refusal: init_static with a fold over a full basis'
+    call build_pair_of_constituents(mA, mB, pp, pp, 31, 31, .true.)
+    call SM%init_static(mA, mB)
+  case (23)
+    print *, 'expect refusal: init_static with a pair-species m11'
+    call build_pair_of_constituents(mA, mB, hf, hf, 15, 15, .false., .true.)
+    call SM%init_static(mA, mB)
+  case (24)
+    print *, 'expect refusal: apply with a non-square two-sided pair'
+    call build_pair_of_constituents(mA, mB, pp, pp, 15, 15)
+    call SM%init_static(mA, mB)
+    allocate(vec(2*sum(pp)), img(2*sum(pp)))
+    call SM%apply(vec, img)
   case default
-    print *, 'usage: block_matrix_refusal_tests <scenario 1..19>'
+    print *, 'usage: block_matrix_refusal_tests <scenario 1..24>'
     stop 2
   end select
 
   print *, 'FAILURE: scenario', scenario, 'was not refused'
   stop 2
+
+contains
+
+  subroutine build_pair_of_constituents(mA, mB, blks_a, blks_b, gqn_a, gqn_b, &
+  &                                    folded, pair_a)
+    !---------------------------------------------------------------------------
+    ! Two constituents for the init_static/apply scenarios: the map (or,
+    !  with pair_a, pair-species) object over blks_a and the pairing
+    !  object over blks_b - honest by default, the fold with `folded`.
+    !  Zero-filled storage suffices: the guards fire on the metadata.
+    !---------------------------------------------------------------------------
+    type(block_matrix), intent(out) :: mA, mB
+    integer, intent(in)  :: blks_a(8), blks_b(8), gqn_a, gqn_b
+    logical, intent(in), optional :: folded, pair_a
+
+    logical :: fold_, ispair_
+
+    fold_ = .false. ; if (present(folded)) fold_ = folded
+    ispair_ = .false. ; if (present(pair_a)) ispair_ = pair_a
+
+    if (ispair_) then
+      call mA%init(blks_a, 1, sty=STY_EVEN, tau=TAU_ODD, goodqn=gqn_a, &
+      &            channel=PARTICLE_PARTICLE)
+    else
+      call mA%init(blks_a, 0, HERMITIAN, STY_EVEN, TAU_EVEN, goodqn=gqn_a)
+    endif
+    if (fold_) then
+      call mB%init(blks_b, 0, sty=STY_EVEN, tau=TAU_ODD, TR_composite=.true., &
+      &            goodqn=gqn_b, channel=PARTICLE_PARTICLE)
+    else
+      call mB%init(blks_b, 1, sty=STY_EVEN, tau=TAU_ODD, goodqn=gqn_b, &
+      &            channel=PARTICLE_PARTICLE)
+    endif
+  end subroutine build_pair_of_constituents
+
 end program block_matrix_refusal_tests
