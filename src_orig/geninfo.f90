@@ -171,6 +171,16 @@ module GenInfo
   ! expense of CPU time.
   logical :: store_derivatives = .true.
   !-----------------------------------------------------------------------------
+  ! Band-limited (Galerkin) density assembly: when true, the particle-hole
+  ! densities are evaluated on the mesh with half the spacing (where their
+  ! quadratic products are exactly representable) and restricted onto the
+  ! physical mesh, removing the aliasing of the density products. See the
+  ! extension machinery of the derivatives module. Runtime switch; only
+  ! supported by builds whose particle-hole density set allows it (checked
+  ! at startup).
+  !-----------------------------------------------------------------------------
+  logical :: spectral_extension = .false.
+  !-----------------------------------------------------------------------------
   ! If True, add a high potential wall on the edges of the box.
   ! This is only meaningful when dealing with cubic meshes.
   logical :: simulate_spherical_bc = .false.
@@ -232,7 +242,8 @@ contains
 
     Namelist /nucleus/ neutrons, protons, inversetemp, mun, mup, fixfermi,     &
     &                  energy_prec, moment_prec, disp_prec, pairing_prec,      &
-    &                  store_derivatives, fermi_prec, block_factor_row,        &
+    &                  store_derivatives, spectral_extension, fermi_prec,      &
+    &                  block_factor_row,                                       &
     &                  block_factor_col, simulate_spherical_bc, angmom_prec
     Namelist /mesh/ nx, ny, nz, dx
 
@@ -307,6 +318,7 @@ contains
 
     ! d) Other calculational details...
     call MPI_BCAST(store_derivatives, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(spectral_extension, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(block_factor_row, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(block_factor_col, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 #endif

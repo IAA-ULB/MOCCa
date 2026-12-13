@@ -68,7 +68,7 @@ mkdir -p work logs
 # invocation is visible to a later one, so module sources compile one by one
 # and the driver links against the objects.
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-for src in compilation geninfo timing derivatives derivatives_fd precondition; do
+for src in compilation geninfo timing derivatives derivatives_fd derivatives_ext precondition; do
   $CXX $OPTFLAGS $CXXFLAGS $PP -J work -c ../../build/$CONFIG/src_mf/$src.f90 \
     -o work/$src.o \
     || { echo "ERROR: compilation of $src failed"; exit 1; }

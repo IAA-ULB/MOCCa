@@ -86,6 +86,7 @@ program derivatives_unit_test
 #else
   call test_inv_laplacian
 #endif
+  call test_extension
   call test_fd_inv_laplacian
 
   !---------------------------------------------------------------------------
@@ -369,6 +370,90 @@ contains
   ! constant zero mode is dropped, so the round trip returns the input minus
   ! its mean and the result itself is mean-zero.
   !-----------------------------------------------------------------------------
+  !-----------------------------------------------------------------------------
+  ! Band-limited extension machinery: the Galerkin projection round trip and
+  ! the spectral accuracy of the extended fine-mesh values.
+  !-----------------------------------------------------------------------------
+  subroutine test_extension
+    integer          :: i,j,k, sx, sy, sz
+    real(KIND=dp)    :: err, sig, r2, integral, int_exact
+    real(KIND=dp), allocatable :: f(:,:,:), ff(:,:,:), g(:,:,:), fb(:,:,:)
+
+    sig = 2.5_dp
+    allocate(f(nx,ny,nz), g(2*nx,2*ny,2*nz), fb(nx,ny,nz))
+
+    ! Round trip on an arbitrary (hence band-limited) mesh function, per
+    ! sector combination: restrict o extend = identity. On reduced axes the
+    ! fine grid is interlaced with (not nested in) the coarse one, so the
+    ! identity is checked through the restriction operator.
+    do sx = -1, 1
+     do sy = -1, 1
+      do sz = -1, 1
+        do k=1,nz
+          do j=1,ny
+            do i=1,nx
+              f(i,j,k) = cos(0.37_dp*i + 1.1_dp*j - 0.6_dp*k)              &
+&                      * sin(0.9_dp*i - 0.2_dp*j + 0.8_dp*k)
+            enddo
+          enddo
+        enddo
+        ff = extend_3D(f, sx, sy, sz)
+        fb = restrict_3D(ff, sx, sy, sz)
+        err = 0.0_dp
+        do k=1,nz
+          do j=1,ny
+            do i=1,nx
+              err = max(err, abs(fb(i,j,k) - f(i,j,k)))
+            enddo
+          enddo
+        enddo
+        call check(err < 1.0e-12_dp,                                       &
+&            'extension/restriction round trip, sector'//trim(sector_name(sx))//trim(sector_name(sy))//trim(sector_name(sz)))
+      enddo
+     enddo
+    enddo
+
+    ! Spectral accuracy of the extension: the fine-mesh values of a
+    ! well-resolved Gaussian match the analytic function. The checks below
+    ! assume all-reduced axes (fine points at (p-1/2)*dx/2 from the
+    ! reflection plane, mesh covering one octant).
+    if(reduX == 1 .and. reduY == 1 .and. reduZ == 1) then
+      sig = 1.2_dp
+      do k=1,nz
+        do j=1,ny
+          do i=1,nx
+            f(i,j,k) = exp(-(xg(i)**2 + yg(j)**2 + zg(k)**2)/(2*sig**2))
+          enddo
+        enddo
+      enddo
+      ff = extend_3D(f, +1, +1, +1)
+      err = 0.0_dp
+      do k=1,2*nz
+        do j=1,2*ny
+          do i=1,2*nx
+            r2 = ((i-0.5_dp)*dx/2)**2 + ((j-0.5_dp)*dx/2)**2               &
+&                + ((k-0.5_dp)*dx/2)**2
+            err = max(err, abs(ff(i,j,k) - exp(-r2/(2*sig**2))))
+          enddo
+        enddo
+      enddo
+      call check(err < 5.0e-3_dp, 'extension of a Gaussian is spectrally accurate')
+
+      ! The Galerkin projection removes the product aliasing: the fine-mesh
+      ! quadrature of psi^2 matches the octant integral of the Gaussian
+      ! squared (the extension is an isometry, so this equals the coarse
+      ! quadrature of f^2 up to the product aliasing the extension removes).
+      ff = extend_3D(f, +1, +1, +1)**2
+      integral = sum(ff)*(dx/2)**3
+      int_exact = (sqrt(pi)*sig)**3/8.0_dp
+      err = abs(integral - int_exact)
+      call check(err < 1.0e-3_dp*int_exact,                                   &
+&              'Galerkin quadrature of an extended density product is exact')
+    endif
+
+    deallocate(f, g, fb)
+  end subroutine test_extension
+
   subroutine test_fd_inv_laplacian
     integer          :: order, i,j,k, bx,by,bz, ox,oy,oz
     integer          :: px,py,pz, ipx,ipy,ipz

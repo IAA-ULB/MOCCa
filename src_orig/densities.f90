@@ -116,7 +116,8 @@ module densities
 ! characteristics from bare `use` statements - see the interface bodies below
 ! for which submodules these are.
 use compilation, only: dp
-use geninfo, only: mv, nx, ny, nz, mpi_rank, store_derivatives, meshx, meshy, meshz, stp
+use geninfo, only: mv, nx, ny, nz, mpi_rank, store_derivatives, meshx, meshy, meshz, stp, &
+&                  spectral_extension
 #if(USE_MPI > 0)
  ! The MPI entities of the bcast of the nabla matrix elements, and of the
  ! generated allreduce of the densities submodules (host-associated here),
@@ -162,6 +163,20 @@ implicit none
     type(DensityVector), target :: Density
     type(DensityVector), target :: Density_out
     type(DensityVector), target, allocatable :: DensityHistory(:)
+    !---------------------------------------------------------------------------
+    ! Working arrays of the band-limited (spectral_extension) density
+    ! assembly: particle-hole densities evaluated on the mesh with half the
+    ! spacing (2*nx, 2*ny, 2*nz), accumulated there over the states and
+    ! restricted onto the physical mesh by project_ph_densities. Scratch
+    ! space for the extended spwfs and their gradients is reused state by
+    ! state; only the fine densities persist between the two routines.
+    !---------------------------------------------------------------------------
+    logical, parameter :: spectral_ext_build_ok = $SPEXT_OK
+    real(KIND=dp), allocatable :: fine_D_I_I(:,:,:,:)    ! (2nx,2ny,2nz,2)
+    real(KIND=dp), allocatable :: fine_D_Nm_Nm(:,:,:,:)  ! (2nx,2ny,2nz,2)
+    real(KIND=dp), allocatable :: fine_C_I_NS(:,:,:,:,:,:)! (2nx,2ny,2nz,3,3,2)
+    real(KIND=dp), allocatable :: fine_psi(:,:,:,:)      ! (2nx,2ny,2nz,4)
+    real(KIND=dp), allocatable :: fine_dpsi(:,:,:,:,:)   ! (2nx,2ny,2nz,3,4)
     !---------------------------------------------------------------------------
     ! As several other modules deal with the density D_I_I and its derivatives
     ! in various forms,  Hephaestos fills in here the appropriate symmetries.
