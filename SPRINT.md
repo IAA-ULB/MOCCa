@@ -53,6 +53,10 @@ NEXT UP pointer - never appended to as a diary.
 | 25 | D-8 FOLLOW-UP, folded flag (design 15.9 row 2 amendment, DECISIONS D-8): Nabla_half_fm scenario-blind - honest z always, honest x/y while T broken, the TR-folded composite while conserved, the choice on goodqn bit 4 inside the producer; the $TR/$NTR gate at the CompCOMCorrection call site and the explicit .false. at the Psp call deleted; the arm's explicit folded access moves to the public NablaT_half_fm reference and check_halffm additionally asserts the scenario-blind lane serves the twin while bit 4 is set; the J2_pairing_cut $TR/$NTR gates stay PARKED on D-5 (distinct physics: half- vs full-density weights, folded x/y terms only while T conserved - user direction) | LANDED | 595f3c8e | moments net + cross-build green NLO/NLO-T/NLO-P, halffm twin and scenario-lane checks exact 0.0 (lane check armed on NLO/NLO-P, skipped by design on NLO-T); minimal.sh NLO A/B vs the step-24 anchor bit-identical in physical content (0 diff lines); 4-config frozen mf compile + NLO mf+fam compile 0 errors; fprettify/fortitude clean; CompCOMCorrection's own numerical A/B (no local scenario arms COM2body) deferred to CI with blocking/fission |
 
 | 26 | CompCOMCorrection block-native cleanup + D-5 (design 6 amendment, DECISIONS D-5 RESOLVED by user statement 2026-12-09): the block_matrix `contract(wrow, wcol, isplit) result(s(2))` op - weighted Frobenius sum over the REPRESENTED matrix: stored blocks plus the kind partners of off-diagonal ones (dense() semantics; the partner's weighted square equals the stored block's - transpose permutes the weights, the kind sign squares away), split by global row group at isplit; the scenario-blind block-valued accessor Nabla_half_bm (Nabla_half_fm becomes its dense() wrapper, kept for the arm's production-lane check; Psp of verify_COM_motion takes the block lane's dense()); the ph and $TR pp legs of CompCOMCorrection rewritten as contract calls, no dense nwt^2 loops and no isospin-mask vectors (the split is the isplit argument); the $TR factors kept verbatim per the D-5 resolution: fac/4 = rho_can pair-occupation convention, tail 2x = the doubled-basis contraction; the module-level COM2_ph/pp_debug arrays and the commented-out debug prints deleted; the $NTR mirrored pp leg stays dense - registry item 077 | LANDED | 2d6b36c8 | block unit net green (incl. refusal scenarios 1-14); HF O16 A/B vs the pre-step worktree anchor: physical content identical (42 timer lines only); BCS O16 A/B exercising the $TR pp leg with nonzero kappa: physics identical (42 timer lines only); 3-config frozen -O3 mf compile; two A/B-caught defects fixed during the step (unrestored isospin-mask weights in the intermediate masked shape - eliminated by the final no-mask shape; partner blocks missing from the contraction); golden minimal not comparable on this toolchain (astropc19-keyed reference, row-21 environmental token diff) - the A/B is the gate; $NTR cranked-Mg24 HFB A/B not run (registry item 077) |
+| 27 | Design 16 row 1: the pair species (PARTICLE_HOLE / PARTICLE_PARTICLE / HOLE_HOLE, D-15) - the `channel` component, init's branched kind rule (pair kind derived: honest -1 / folded +1), herm required/refused per channel, the diag and diagonal_only/lin refusals; unit net + refusal scenarios 15-19 | LANDED | f0fc573 | block unit net 52636/0 + refusals 1-19; 4-config compile on the LOCAL conda gfortran -O3 (deviation from "frozen make.inc" - no anchor on this toolchain, noted); minimal.sh NLO A/B vs pre-step build bit-identical physical content; golden reference astropc19-keyed not comparable (row-21 mechanism, pre-existing) - the A/B is the gate |
+| 28 | Design 16 row 2: the pairing family - TAU_PAIRFAM = TAU_ODD settled in the 16.2 class table (the pair tensor's T-image content kappa_Tu,Tv = -conj(kappa_uv) at the storage Kramers phases; D-7 descriptive metadata here, never read: the honest word-1 object has no diagonal blocks and full_trace refuses TR composites), the scenario-blind producer Pairing_half_bm beside calcHFBgaps (verbatim gather of the storage-basis dense arrays; word 0 folded / 1 honest by goodqn bit 4, the D-8 pattern; classes: sty STY_EVEN per the kernel theorem, kind derived honest -1 / folded +1), the pairing_testing arm wired into unit_testing before the moments suite (class table, packaging oracle dense() vs the legacy arrays at the machine-precision bar - the legacy mirror fills accumulate independently, fold symmetry Delta_iTj = Delta_jTi measured on the real fold, honest full_trace = 0); no production call sites | LANDED | 9c92384 | pairing arm green on moments_unit_tests.sh NLO --pairing HFB: NLO fold 4 blocks, NLO-T honest 4 blocks, NLO-P merged-parity fold 2 blocks, all suite statuses 0, cross-build 0; block unit net 52636/0 + refusals 1-19; fortitude clean; 4-config compile on the LOCAL conda gfortran -O3 (no frozen anchor on this toolchain, noted); A/B vs the pre-step worktree build: minimal.sh NLO (HF) and an O16 HFB 10-iteration scenario both bit-identical in physical content (90/95 timer-table lines only); golden reference astropc19-keyed not comparable (row-21 mechanism, pre-existing) - the A/B is the gate |
+
+| 29 | Design 16.7 row 3: the static supermatrix - the `hfb_matrix` composition type in block_matrix_module (the four Nambu slots + static_mode per design 16.5; D-11 option A: two stored constituents, the hole side served by the 15.8 mechanism-1 mirror contracts, never stored; init_static guards the shared basis (n/st/goodqn), the m11 word-0 honesty and the pairing family's word contract - fold word 0 / honest word 1 per bit 4, plus the fold's stored-half premise); `dense()` = the ConstructHFBHamil arrangement verbatim (the four diagonal groups, the pairing slots at the legacy positions, the untransposed (2,1)/(4,3) slots); `apply` = the supermatrix matvec in the dense() layout (the (X, Y) consumer layout a row-4/5 question); `rotate` = the delegation; the three ConstructHFBHamil call sites migrated to `ConstructHFBHamil_bm` (Sphamil_half_bm beside Pairing_half_bm), obtain_eqp's post-assembly lambda correction retired (D-12 discharged: the caller-side shifted h, the shift riding the mirror to the second Nambu diagonal) | LANDED | 87e3ac9 | block unit net 52690/0 + refusal scenarios 1-24 (test_hfb_matrix: dense() bit-identical to the replicated legacy arithmetic on all 7 patterns honest+fold; the D-12 shifted-m11 assembly bit-identical to the legacy post-assembly correction; apply vs the assembled matvec at the reassociation level; the rotate delegation); instrumented in-run A/B (27 H-assembly comparisons on the O16 HFB direct + gradient scenarios) maxdiff = 0.0 exactly, instrumentation removed after the gate; minimal.sh NLO PASS; A/B vs the pre-step worktree binary: HF, HFB-direct and HFB-gradient scenarios bit-identical in physical content (banner + timers only); 4-config mf compile on the LOCAL conda gfortran -O3 (deviation from "frozen make.inc" - no anchor on this toolchain, noted); pairing arm green on the moments suite NLO/NLO-T/NLO-P, cross-build 0; golden reference astropc19-keyed not comparable (row-21 mechanism, pre-existing) - the A/B is the gate |
 
 Test-infrastructure commits alongside: cd8d9b8e (moments_testing + unit_test
 flag to &mesh/), 7dcc6118 + 57217a28 (cross-build runscript + CI job),
@@ -61,22 +65,37 @@ spurious-mode scenario).
 
 ## NEXT UP
 
-1. The remaining sym_rotation consumers of §6a: the FAM qp-space
-   `U^T O U` factor of get_qpme_op (the qp/Bogoliubov phase, with the
-   pair-mixing rotation successor of init_pair); the J2_pairing_cut
-   `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB are now
+1. Design 16.7 row 4: the FAM pair images F20/F02 (the inherited
+   classification of 16.3) behind the existing transform_sp_to_qp
+   lanes; the general mode of hfb_matrix lands there (init_general,
+   the four independently classified members of the FAM supermatrix),
+   and with it the (X, Y) amplitude-pair layout of the supermatrix's
+   apply - row 3's apply is the dense()-layout matvec, the mode-blind
+   shape. Gates: fam unit tests; A/B vs the parked fam anchor.
+2. Design 16.7 row 5: the Bogoliubov-transformation carrier (D-14:
+   the eager init_from_dense, to_qp/to_sp on (X, Y) pairs, the
+   supermatrix similarity transform composed at the caller); family
+   oracle vs the dense bogo chains (transform_sp_to_qp, calc_Q20).
+3. The remaining sym_rotation consumers of §6a: the J2_pairing_cut
+   `$TR`/`$NTR` contraction gates of calcJ2andBelyaev_HFB are
    UNBLOCKED (D-5 resolved 2026-12-09); fission.sh stays the heavy
    gate at the end of the chain.
-2. The D-9 leftovers: the spin-family and diagonal t-kernels
+4. The D-9 leftovers: the spin-family and diagonal t-kernels
    (angmom_xt_real/angmom_yt_imag and their spin twins) are
    oracle-only references of the testing arm and the $NTR migration
    paths - their deletion is D-2-adjacent. qp_J reads the
    block-served HF_J diagonal unchanged (user direction).
-3. Then the §13.5 deferred items (odd-m / Im-operator FAM fields end
+5. Then the §13.5 deferred items (odd-m / Im-operator FAM fields end
    to end, Im-operator Ksum/calc_Q20 generalisation), or first dispose of the
    remaining Qlm_spme reference (DECISIONS.md D-2).
 
 Deferred / parked (not lost - do not re-litigate):
+- ConstructHFBHamil is caller-less since row 3; its deletion (or
+  permanent status as the production-scale oracle, the D-2 pattern)
+  is a user decision alongside D-2. The measured layout caveat: the
+  pairing slots presume N2 = 0 or N = N2 per superblock pair - true
+  for every basis the tree produces (Kramers pairing); recorded in
+  design 16.5's landing record.
 - The $NTR mirrored pp leg of CompCOMCorrection stays dense (registry
   item 077 in the personal notes registry): a mirrored double-block
   sum through conjugp, not a contract shape; user-deferred 2026-12-09,

@@ -16,7 +16,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +9 more | densities, geninfo, parameterization, timing |
 | GenInfo | `geninfo.f90` | ReadGenInfo, vector_product, inimesh, find_nml_error, stp, transform_memory, ... +4 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
-| HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +13 more | HFB_direct, HFB_gradient, geninfo, pairingcutoffs, vectors, wavefunctions |
+| HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +16 more | HFB_direct, HFB_gradient, block_matrix_module, geninfo, pairingcutoffs, vectors, wavefunctions |
 | HFB_direct | `HFB_direct.f90` | ConstructConfiguration, find_partner, FindFermi_secant, diagbyblock, FindFermi_Brent, BrentBisection, ... +2 more | parameterization, wavefunctions |
 | HFB_gradient | `HFB_gradient.f90` | gradient_step, find_fermi_brent, diagonalise_H_free, permute_columns, occupation_blocks, symmetrize_bogo | wavefunctions |
 | IO | `IO.f90` | ReadInput, ReadIOInput, PrintInput, Readwavefunction, write_header, WriteWaveFunction, ... +18 more | Coulombmod, Cranking, IO_wf, fission_MOI, functional, geninfo, moments, momentsofinertia, pairing, transform, wavefunctions |
@@ -28,7 +28,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | angular_momentum | `angular_momentum.f90` | Jmu_honest_matrix, Jmu_spme_matrix, Jmu_spme_diagonal, Jm_sty_of, Jm_diag_init, Jm_diag_params, ... +29 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | angular_momentum_testing | `angular_momentum_testing.f90` | run_angular_momentum_tests, axis_label, test_object, check_blind_packaging, check_structure, check_values, ... +21 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | basis_transform | `basis_transform.f90` | transform_spwfs, transform_mat_real, transform_mat_complex, transform_vec, transform_diag, transform_bogo | geninfo, timing, wavefunctions |
-| block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +7 more | - |
+| block_matrix_module | `block_matrix_module.f90` | block_filler, init_block_matrix, fill_blocks_block_matrix, dense_block_matrix, print_dense_block_matrix, full_trace_block_matrix, ... +11 more | - |
 | compilation | `compilation.f90` |  | - |
 | constants | `constants.f90` |  | compilation |
 | convergence | `convergence.f90` | Converged | geninfo |
@@ -52,6 +52,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | nilsson_extra | `gennilsson.f90` | nilsson_print | - |
 | pairing | `pairing.f90` | initpairing, printpairing_init, initializeGaps, SolvePairing, calc_avg_gap, printpairing, ... +6 more | BCS, HFB, HFB_gradient, compilation, geninfo, hartreefock, pairing_strengths, pairingcutoffs, parameterization, timing, wavefunctions |
 | pairing_strengths | `pairing_strengths.f90` | print_micro_pairing_info, vmicro_complex, vmicro_real, Cao, integrand, tanh_sinh, ... +5 more | geninfo, parameterization |
+| pairing_testing | `pairing_testing.f90` | run_pairing_tests, test_pair_object | HFB, block_matrix_module, compilation, geninfo, pairing, wavefunctions |
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
 | parameterization | `parameterization.f90` | readparameterization, resetparameterization, printparameterization | pairingcutoffs |
 | preconditioning | `precondition.f90` | PreconditionPotential, KerkerPreconditionPotential, preconoperator | compilation, geninfo |

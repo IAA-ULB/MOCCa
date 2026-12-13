@@ -282,6 +282,144 @@ Resolution (2026-11-20): all four candidates approved and removed;
 the keep/reject verdicts above stand. a-c in commit 2ccb5f4c,
 d in the follow-up commit of the same date.
 
+### D-11 Supermatrix composition: two stored constituents or three? - DECIDED (2026-12-12, option A)
+
+Resolution (2026-12-12, Wouter): option A - the supermatrix stores the
+two independent constituents (ph, pp) and serves the hole side by
+mirror contracts, materialized on demand / debug-window only. The
+deciding fact is the assembly evidence below: both hole-side blocks
+are sign copies of the stored constituents, so option B would store
+negated duplicates with an equality guard - zero information. The
+static_mode shape of design 16.5 stands as recorded.
+
+The HFB supermatrix has two independent block_matrix constituents - ph (h) and pp
+(Delta); the hh block (-h*) and the lower (-Delta*) are the 15.8 mechanism-1 mirrors
+(bit-0 sector complement, conjugation trivial on the real stored halves, the fold's
+T-phase sign). Should the supermatrix type store two constituents and serve the hole
+side by mirror contracts, or materialise all three (ph, pp, hh) as stored block
+matrices - "one of each type of the ordinary matrices", the stated aim - at the price
+of duplicated storage?
+
+- A. Two stored + mirror contracts: the D-7 pattern; a debug-window materialisation
+  of the hole side for inspection.
+- B. Three stored: init takes all three, guards assert mirror consistency within
+  tolerance.
+
+Constraint whichever way: the mirrors' sign bookkeeping (bit-0 complement, T-phase)
+is settled by the pairing family's oracle (design 16.2), never re-derived; dense()
+must be bit-identical to ConstructHFBHamil's assembly in both shapes.
+Amended 2026-12-12: this decision governs the STATIC mode only
+(design 16.5, second amendment) - the FAM supermatrix carries four
+independent constituents (static_mode = .false.) regardless of the
+choice here.
+Evidence added 2026-12-12, decisive for the choice: ConstructHFBHamil
+already assembles the static supermatrix from exactly TWO stored
+number arrays per superblock pair - the gaps subarray is read for
+BOTH the (1,2) and (2,1) slots, and the hole-diagonal slots are the
+NEGATION of the same sph subarrays (H(2N+N2+1:2N+2N2, ...) =
+-sph(1:N, 1:N), the source of the (1,1) slot). The kind machinery
+makes the transposes invisible at the stored-block level, so both
+hole-side blocks are sign copies of the stored constituents. Option B
+would store negated duplicates and guard their equality - zero
+information; option A's mirror contracts are one-line negations.
+
+### D-12 Lambda placement in the supermatrix - DECIDED (2026-12-12, caller-side)
+
+Resolution (2026-12-12, Wouter): caller-side, specifically as the m11 INPUT -
+the caller hands the shifted h_shift = h - lambda(it) per isospin; the type
+never sees a lambda. The shifted input makes the shift land on BOTH Nambu
+diagonals of the assembled supermatrix through the mirror relation (the (2,2)
+block being exactly -h_shift*), so the two-diagonal bookkeeping of
+obtain_eqp's post-assembly correction (HFB.f90:1078-1079: A(i,i) -= lambda;
+A(i+N,i+N) += lambda) retires into the mirror contract. ConstructHFBHamil's
+operator-pure signature is preserved; the mirrors stay one-line sign copies;
+uniform with the FAM omega shifts (also caller-side). Gate follow-up for
+sequencing row 3: the dense() A/B must exercise a SHIFTED h so the
+lambda-through-the-mirror path is covered by the bit-identical comparison.
+
+ConstructHFBHamil folds the chemical potentials into h before assembly; the qp
+energies carry them. Should the supermatrix take lambda shifts (per isospin) as init
+inputs and own the subtraction, or stay operator-pure with the shift at the caller?
+
+Discharged 2026-12-13 (design 16.7 row 3): obtain_eqp's post-assembly
+correction is retired - it now builds the shifted h per isospin and
+assembles through the supermatrix, the mirror relation carrying the
+shift to the hole diagonal; the unit arm asserts the shifted-m11
+assembly bit-identical to the legacy correction (the gate follow-up
+above). The direct and gradient solvers keep their per-trial
+diagbyblock shifts - the secant/Brent search changes lambda per
+iteration - and feed the assembly the unshifted h; the type stays
+operator-pure either way.
+Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
+the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
+
+### D-14 The Bogoliubov-transformation carrier - OPEN (design 16.5, third amendment)
+
+The FAM solvers need the ordinary Bogoliubov transformation (sp
+amplitudes to qp amplitudes) and its inverse applied to (X, Y)
+amplitude pairs, and the similarity transform of the supermatrix
+itself - the pair-mixing successor of init_pair (design 6a), promoted
+from deferred to designed. Open questions for the carrier type:
+its block layout (per superblock vs the dense 2nwt x 2nwt bogo array
+as reference), the real/complex split (D-13's declaration fork
+applies to it too), the per-superblock factorization, and which
+transforms are members of the carrier versus free procedures.
+Constraint: the amplitude transformation is NOT a rotation (6a) - it
+mixes the X and Y members with conjugations; the design must not
+force it into sym_rotation.
+Agreed 2026-12-12 (the carrier sketch, design 16.5): per-superblock
+real U/V blocks (the sym_rotation precedent), transforms as carrier
+members with the similarity transform composed at the caller, the
+conjugations as sign flips on the Im quarters (the D-13 quarters
+idiom), the $TR reduced shape on the shared sector-image bookkeeping.
+Resolved 2026-12-12 (Wouter): EAGER extraction - the extracted U/V
+blocks (Sigma 2T^2 <= 2n^2 reals) are smaller than the dense 4n^2
+array they replace, the structure checks are paid once instead of
+never (the dense consumers check nothing today), and the carrier
+owns its numbers against the per-SCF rebuilds of bogo. Recorded in
+the design 16.5 sketch.
+
+### D-15 The species naming: PARTICLE_HOLE / PARTICLE_PARTICLE / HOLE_HOLE - DECIDED (2026-12-12, user directive)
+
+MAP -> PARTICLE_HOLE; the pair species carries two names,
+PARTICLE_PARTICLE (both indices creation) and HOLE_HOLE (both
+indices annihilation), same value, one object: the names document
+the leg kind at the call site, nothing more. The adjoint maps
+PARTICLE_PARTICLE to HOLE_HOLE across the supermatrix blocks.
+Caveat: the m22 slot (-h*) is index-wise a PARTICLE_HOLE object
+(mixed legs in the hole space) - its hole-hole identity is the
+slot's, not the species'; it constructs as PARTICLE_HOLE. The init
+keyword is `channel`.
+
+### D-13 Complex entries: the (S, A) pair model and the marker fork - DECIDED (2026-12-12, option B)
+
+Resolution (2026-12-12, Wouter): option B - block_matrix_module stays
+real-declared and marker-free in every build; the FAM layer holds each
+response member as its four classifiable QUARTERS - the (Re, Im) of the
+symmetric and antisymmetric parts - each a real symmetric/antisymmetric
+block_matrix with the conj-free kind machinery verbatim, behind a thin
+FAM-layer holder. Deciding facts: (i) the static members stay
+real-half-stored in every build, so a fam-build complex declaration fork
+would make the 2a half-model's semantics build-conditional (mixed
+constituents inside one hfb_matrix); (ii) the abstract block_filler
+interface forks with the storage declaration, touching every fill
+callback compiled into fam builds; (iii) the FAM layer's existing
+real/imag idiom (nabla_spme's real/imag index, the f_spme = dcmplx(...)
+assembly) already speaks this shape; (iv) memory is equal. The module's
+marker-free convention stands unamended; contractions expand x4, written
+once in the holder, not per consumer.
+
+The FAM response members are complex at fixed omega; their classifiable
+halves are the SYMMETRIC and ANTISYMMETRIC parts - both complex, of
+opposite omega parity - not (re, im): the section-12 half model is the
+omega = 0 case of the same (S, A) statement (design 16.6, corrected twice
+in review). The one-block-per-XOR-pair economy and the conj-free partner
+machinery therefore apply to the FAM members too; no third kind value
+exists. Remaining decision: fork the storage DECLARATION to complex(8) in
+FAM builds (the vectors.f90 COULOMB_COMPLEX marker precedent -
+recommended, typing not contracts) or keep real declarations and hold
+each part as its (Re, Im) real block matrices at the FAM layer.
+
 ## Open - technical adjudications (deciding test named; no user input needed)
 
 ### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — RESOLVED (2026-12-09, user statement)

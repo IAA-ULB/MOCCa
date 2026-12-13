@@ -97,6 +97,64 @@ antilinear objects: their entries form a **bilinear** (not sesquilinear)
 form, which the real sector-diagonal rotations transform exactly as
 $U^T A\, U$ — the same block arithmetic as for a linear map.
 
+## The pair channels
+
+The type gained a `channel` classification (design summary section 16,
+decision D-15) describing the **index structure** of the object:
+
+- `PARTICLE_HOLE` (the default): one index a creation, one an
+  annihilation operator. The adjoint is again a particle-hole object,
+  so `herm` is a required input and the kind rule is the one above.
+- `PARTICLE_PARTICLE` and `HOLE_HOLE`: both indices creation (pair
+  creation) or both annihilation (pair annihilation). Two names, one
+  species; the choice documents the leg kind at the call site. The
+  adjoint of such an object is the **opposite block of the HFB
+  supermatrix** ($(c_i^\dagger c_j^\dagger)^\dagger = -c_i c_j$), so
+  `herm` is **refused**; the kind is *derived* - honest objects store
+  an antisymmetric form ($k = -1$, the exchange antisymmetry),
+  TR-folded composites a symmetric one ($k = +1$, the Kramers fold).
+  The in-block diagonal of a pair object vanishes by exchange for
+  every word, so `diag` refuses pair objects, as does `diagonal_only`.
+
+The selection rules are unchanged: a pair object of word $w$ couples
+sector $s$ to $\mathrm{IEOR}(s, w)$, one block per XOR pair. The
+pairing field and tensor of a signature-conserving state have word 1
+(pairing couples *opposite* z-signatures, $q_i q_j = q_0^2 = -1$);
+response pair objects inherit the word of their perturbation.
+
+## The static HFB supermatrix
+
+The supermatrix of a Bogoliubov calculation - `ConstructHFBHamil`'s
+object, the [[h, Delta], [-Delta*, -h*]] arrangement per signature
+pair - lives in the same module as a thin composition type (design
+summary section 16.5). `hfb_matrix` stores the TWO independent
+constituents as `block_matrix` objects: the map `m11` (the h of the
+storage basis, or its caller-side lambda shift - the type never sees a
+chemical potential, decision D-12) and the pair `m12` (the pairing
+content, the pairing family's producer). The hole side is never
+stored: both Nambu mirrors are the sign copies the mechanism-1
+relation of design 15.8 produces, applied by the slot bookkeeping of
+the operations.
+
+- `init_static(m11, m12)` guards the consistency: a shared stored
+  basis (`n`, `st`, `goodqn`), the map species and word-0 honesty of
+  `m11`, and the pairing family's word contract for `m12` - the
+  folded composite (word 0) while goodqn bit 4 is set, the honest
+  two-form (word 1) otherwise. A fold also presumes the stored half:
+  the $q(R_z) = -i$ sectors must be empty.
+- `dense()` returns the full $2n \times 2n$ supermatrix in the
+  ConstructHFBHamil layout, bit-identical to the legacy per-pair
+  assembly it replaced (design 16.7 row 3): the four diagonal groups
+  $h^+/-h^-/h^-/-h^+$ and the pairing slots at the legacy positions.
+- `apply(v_in, v_out)` is the supermatrix matvec in the same layout,
+  accumulated per superblock pair without materialising $H$.
+- `rotate(R)` is one call, delegated to both constituents.
+
+The FAM supermatrix - four independently classified members at
+$\omega \neq 0$, stored as the (symmetric, antisymmetric) quarter
+pairs of decision D-13 - lands with design 16.7 row 4; until then all
+operations refuse a general-mode object.
+
 ## The type-bound surface
 
 | Procedure | Meaning |

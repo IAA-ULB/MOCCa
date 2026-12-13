@@ -74,6 +74,9 @@ module HFB
   use vectors, only: PotentialVector
   use wavefunctions
   use pairingcutoffs
+  use block_matrix_module, only: block_matrix, hfb_matrix
+  use block_matrix_module, only: HERMITIAN, STY_EVEN, TAU_EVEN, TAU_ODD
+  use block_matrix_module, only: PARTICLE_PARTICLE
 
   use HFB_direct
   use HFB_gradient
@@ -81,6 +84,15 @@ module HFB
   implicit none
 
   !-----------------------------------------------------------------------------
+  !---------------------------------------------------------------------------
+  ! The pairing family's time parity (design 16.2): the pair tensor is
+  !  T-odd - kappa_Tu,Tv = -conj(kappa_uv) at the storage Kramers phases.
+  !  D-7 descriptive metadata for this family: no fill logic reads it
+  !  (full_trace refuses TR composites, and the honest word-1 object has
+  !  no diagonal blocks); the family oracle pins the storage structure.
+  !---------------------------------------------------------------------------
+  integer, parameter, public :: TAU_PAIRFAM = TAU_ODD
+  !---------------------------------------------------------------------------
   ! Pairing gaps (= matrix elements of Delta) in the Hartree-Fock (!) basis
   real(KIND=dp), allocatable :: HFBGaps(:,:)
   ! Maximum amount of iterations for finding a Fermi energy
@@ -227,7 +239,7 @@ contains
     real(KIND=dp), allocatable   :: n_tag_overlaps(:), p_tag_overlaps(:)
     real(KIND=dp), allocatable   :: p_overlaps(:), n_overlaps(:)
 
-    integer                     :: si, sb, N, N2, B, it, i, np, nn
+    integer                     :: i, np, nn
     integer                     :: n_ind, p_ind, NB
     !-----------------END OF DECLARATIONS --------------------------------------
 
@@ -328,26 +340,11 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
       n_tag_overlaps = tag_overlaps(    1:nwn)
       p_tag_overlaps = tag_overlaps(nwn+1:nwt)
     endif
-    !---------------------------------------------------------------------------
-    ! a) We construct the HFB-hamiltonian for every block. 
-    !    We pass in everything to the routine by PAIRS of blocks
-    si      = 0 ; sb = 0
-    HFBHamil = 0.0d0 ! Make sure everything outside of the right blocks is zero
-
-    do B=1,8,2
-      N  = HFBlocks_global(B)    ! Size of the first partner block
-      N2 = HFBlocks_global(B+1)  ! Size of the second partner block
-      if(N.eq.0) cycle
-
-      it = 1 ; if (B .gt. 4) it = 2
-
-      HFBHamil(sb+1:sb+2*N+2*N2, sb+1:sb+2*N+2*N2) = ConstructHFBHamil(        &
-      &                           sph(si+1:si+N+N2,si+1:si+N+N2),          &
-      &                           gaps(si+1:si+N+N2,si+1:si+N+N2), N, N2)
-
-      si = si +   N +   N2
-      sb = sb + 2*N + 2*N2
-    enddo
+    ! a) We construct the HFB-hamiltonian: the two independent constituents
+    !    (the h and the pairing content of the storage basis) as block
+    !    objects, the static supermatrix serving the ConstructHFBHamil
+    !    arrangement (design 16.5, D-11).
+    HFBHamil = ConstructHFBHamil_bm(sph, gaps)
     !---------------------------------------------------------------------------
     !    We repeatedly diagonalize the matrix to find a suitable Fermi energy, 
     !    for every isospin. 
@@ -765,21 +762,11 @@ $TR    endif
     ! Part 1: determine the indices of the blocked quasiparticles
     !---------------------------------------------------------------------------
     
-    ! Build the full HFB-hamiltonian
-    si      = 0 ; sb = 0
-    do B=1,8,2
-      N  = HFBlocks_global(B)    ! Size of the first partner block
-      N2 = HFBlocks_global(B+1)  ! Size of the second partner block
-      
-      it = 1 ; if (B .gt. 4) it = 2
-
-      HFBHamil(sb+1:sb+2*N+2*N2, sb+1:sb+2*N+2*N2) = ConstructHFBHamil(        &
-      &                           sph(si+1:si+N+N2,si+1:si+N+N2),          &
-      &                           gaps(si+1:si+N+N2,si+1:si+N+N2), N, N2)
-
-      si = si +   N +   N2
-      sb = sb + 2*N + 2*N2
-    enddo
+    ! Build the full HFB-hamiltonian: the two independent constituents
+    !    (the h and the pairing content of the storage basis) as block
+    !    objects, the static supermatrix serving the ConstructHFBHamil
+    !    arrangement (design 16.5, D-11).
+    HFBHamil = ConstructHFBHamil_bm(sph, gaps)
     !---------------------------------------------------------------------------
     ! now diagonalize the HFB Hamiltonian "as is", without 
     !  (1) any blocking 
@@ -1045,39 +1032,36 @@ $PBROKEN blockblock(i) = 5
     external :: DSYEV
 
     real(KIND=dp), intent(in)   :: sph(:,:), gaps(:,:), lambda(2)
-    real(KIND=dp), allocatable  :: HFBhamil(:,:), work(:), A(:,:)
+    real(KIND=dp), allocatable  :: HFBhamil(:,:), work(:), A(:,:), sph_shift(:,:)
     integer, intent(in)         :: blocks(8)
     real(KIND=dp),allocatable   :: eigen(:)
 
-    integer       :: si, sb, B, N, N2, lwork, i, ifail, it
+    integer       :: si, sb, B, N, lwork, i, ifail
   
     si      = 0 ; sb = 0
     allocate(eigen(2*sum(blocks))) ;   eigen   = 0
-    
-    allocate(HFBHamil(2*sum(blocks), 2*sum(blocks)))
-    do B=1,8,2
-      N  = Blocks(B)    ! Size of the first partner block
-      N2 = Blocks(B+1)  ! Size of the second partner block
-        
-      HFBHamil(sb+1:sb+2*N+2*N2, sb+1:sb+2*N+2*N2) = ConstructHFBHamil(        &
-      &                           sph(si+1:si+N+N2,si+1:si+N+N2),          &
-      &                           gaps(si+1:si+N+N2,si+1:si+N+N2), N, N2)
 
-      si = si +   N +   N2
-      sb = sb + 2*N + 2*N2
-   enddo
+    ! The lambda shift is caller-side (D-12): the m11 input is the shifted
+    !    h per isospin; the mirror relation of the supermatrix assembly
+    !    lands +lambda on the hole diagonals, so the post-assembly
+    !    correction this routine used to make retires.
+    allocate(HFBHamil(2*sum(blocks), 2*sum(blocks)))
+    allocate(sph_shift(size(sph,1), size(sph,2))) ; sph_shift = sph
+    do i=1,sum(blocks(1:4))
+      sph_shift(i,i) = sph_shift(i,i) - lambda(1)
+    enddo
+    do i=sum(blocks(1:4))+1,size(sph,1)
+      sph_shift(i,i) = sph_shift(i,i) - lambda(2)
+    enddo
+
+    HFBHamil = ConstructHFBHamil_bm(sph_shift, gaps)
    
    si=0 ; sb =0
    do B=1,8
    
       N  = Blocks(B) ; if(N.eq.0) cycle
-      it = 1 ; if(B.gt.4) it = 2
 
       A = HFBHamil(sb+1:sb+2*N, sb+1:sb+2*N)
-      do i=1,N
-        A(i  ,i  ) = A(i  , i  ) - lambda(it)
-        A(i+N,i+N) = A(i+N, i+N) + lambda(it)
-      enddo
                         
       ! Diagonalize
       lwork = -1; allocate(work(1))
@@ -1645,6 +1629,34 @@ $TR  Tphase = -1
 
   end function ConstructHFBHamil 
 
+  function ConstructHFBHamil_bm(sph, gaps) result(H)
+    !---------------------------------------------------------------------------
+    ! The HFB Hamiltonian assembly through the static supermatrix (design
+    !  16.5, D-11): the two independent constituents are gathered from the
+    !  storage-basis arrays - the h as the map-species object of
+    !  Sphamil_half_bm, the pairing content as the pair-species object of
+    !  the row-2 producer Pairing_half_bm - and the ConstructHFBHamil
+    !  arrangement is served by the composition's dense(). The lambda
+    !  shifts, where the caller wants them inside the matrix, ride in the
+    !  sph argument (D-12); the mirror relations carry them to the second
+    !  Nambu diagonal.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   sph  : the storage-basis single-particle hamiltonian
+    !   gaps : the storage-basis pairing content
+    ! Output:
+    !   H    : the dense supermatrix in the ConstructHFBHamil layout
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in)   :: sph(:,:), gaps(:,:)
+    real(KIND=dp), allocatable  :: H(:,:)
+
+    type(hfb_matrix) :: super
+
+    call super%init_static(Sphamil_half_bm(sph), Pairing_half_bm(gaps))
+    H = super%dense()
+
+  end function ConstructHFBHamil_bm
+
   subroutine calcHFBgaps(Fermi, stabfactor, F)
     !---------------------------------------------------------------------------
     ! Calculates the HFB gaps in the Hartree-Fock basis for use in the HFB solver.
@@ -1818,6 +1830,95 @@ $NTR      HFBgaps(indb,inda) = HFBgaps(indb,inda)*Pcutoffs(inda)*Pcutoffs(indb)
     call stop_timer(T_gaps)
 
   end subroutine calcHFBgaps
+
+  function Pairing_half_bm(pair_dense) result(me)
+    !---------------------------------------------------------------------------
+    ! The stored pairing content as a pair-species block_matrix: the
+    !  honest word-1 two-form in TR-broken builds, the TR-folded composite
+    !  (word 0) when T is conserved - the scenario-blind lane reading the
+    !  scenario off goodqn bit 4, the D-8 pattern. The input is a
+    !  storage-basis dense array in the calcHFBgaps / PairingMatrices
+    !  layout (global spwf indices, the cumulative block order); the
+    !  packaging is a verbatim gather - the legacy conventions (the $TR
+    !  symmetric fold with its sign, the $NTR exchange antisymmetry) ride
+    !  in the numbers, and the classes are the 16.2 family table: word
+    !  1/0, sty STY_EVEN (the kernel theorem), tau TAU_ODD, the kind
+    !  derived in init (honest -1 / folded +1).
+    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   pair_dense : the global dense array, size nwt x nwt; on MPI ranks
+    !                it must be the ALLREDUCE-complete one (HFBgaps')
+    ! Output:
+    !   me         : the pair object over the stored basis
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in) :: pair_dense(:,:)
+    type(block_matrix)        :: me
+
+    integer :: b, word_fam
+    logical :: tconserved
+
+    tconserved = btest(goodqn, 4)
+    if (tconserved) then
+      word_fam = 0
+    else
+      word_fam = 1
+    endif
+
+    call me%init(HFBlocks_global, word_fam, sty=STY_EVEN, tau=TAU_PAIRFAM,   &
+    &            TR_composite=tconserved, goodqn=goodqn,                   &
+    &            channel=PARTICLE_PARTICLE)
+
+    if (size(pair_dense, 1) .ne. me%n .or. size(pair_dense, 2) .ne. me%n) then
+      print *, 'Pairing_half_bm: dense array', size(pair_dense, 1), 'x',    &
+      &         size(pair_dense, 2), 'does not match the basis size', me%n
+      call stp('Pairing_half_bm: dense array shape mismatch.')
+    endif
+
+    do b = 1, me%nblocks
+      me%blocks(b)%A =                                                      &
+      &  pair_dense(me%blocks(b)%is : me%blocks(b)%is                       &
+      &                               + size(me%blocks(b)%A, 1) - 1,       &
+      &             me%blocks(b)%js : me%blocks(b)%js                       &
+      &                               + size(me%blocks(b)%A, 2) - 1)
+    enddo
+  end function Pairing_half_bm
+
+  function Sphamil_half_bm(sph_dense) result(me)
+    !---------------------------------------------------------------------------
+    ! The storage-basis single-particle hamiltonian as a map-species
+    !  block_matrix: the verbatim gather of the sector-diagonal (s, s)
+    !  blocks - word 0, HERMITIAN, STY_EVEN, TAU_EVEN, the honest object
+    !  in every build. The m11 constituent of the static supermatrix
+    !  (design 16.5); a caller-side lambda shift (D-12) rides in the
+    !  numbers, never in the classification.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   sph_dense : the storage-basis dense array (global spwf indices)
+    ! Output:
+    !   me        : the block_matrix over the stored basis
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in) :: sph_dense(:,:)
+    type(block_matrix)        :: me
+
+    integer :: b
+
+    call me%init(HFBlocks_global, 0, HERMITIAN, STY_EVEN, TAU_EVEN,       &
+    &            goodqn=goodqn)
+
+    if (size(sph_dense, 1) .ne. me%n .or. size(sph_dense, 2) .ne. me%n) then
+      print *, 'Sphamil_half_bm: dense array', size(sph_dense, 1), 'x',  &
+      &         size(sph_dense, 2), 'does not match the basis size', me%n
+      call stp('Sphamil_half_bm: dense array shape mismatch.')
+    endif
+
+    do b = 1, me%nblocks
+      me%blocks(b)%A =                                                  &
+      &  sph_dense(me%blocks(b)%is : me%blocks(b)%is                    &
+      &                               + size(me%blocks(b)%A, 1) - 1,   &
+      &             me%blocks(b)%js : me%blocks(b)%js                   &
+      &                               + size(me%blocks(b)%A, 2) - 1)
+    enddo
+  end function Sphamil_half_bm
 
   subroutine calc_gaps_HF(gaps, transfo)
     !---------------------------------------------------------------------------
