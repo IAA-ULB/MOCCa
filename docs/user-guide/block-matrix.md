@@ -122,6 +122,39 @@ pairing field and tensor of a signature-conserving state have word 1
 (pairing couples *opposite* z-signatures, $q_i q_j = q_0^2 = -1$);
 response pair objects inherit the word of their perturbation.
 
+## The static HFB supermatrix
+
+The supermatrix of a Bogoliubov calculation - `ConstructHFBHamil`'s
+object, the [[h, Delta], [-Delta*, -h*]] arrangement per signature
+pair - lives in the same module as a thin composition type (design
+summary section 16.5). `hfb_matrix` stores the TWO independent
+constituents as `block_matrix` objects: the map `m11` (the h of the
+storage basis, or its caller-side lambda shift - the type never sees a
+chemical potential, decision D-12) and the pair `m12` (the pairing
+content, the pairing family's producer). The hole side is never
+stored: both Nambu mirrors are the sign copies the mechanism-1
+relation of design 15.8 produces, applied by the slot bookkeeping of
+the operations.
+
+- `init_static(m11, m12)` guards the consistency: a shared stored
+  basis (`n`, `st`, `goodqn`), the map species and word-0 honesty of
+  `m11`, and the pairing family's word contract for `m12` - the
+  folded composite (word 0) while goodqn bit 4 is set, the honest
+  two-form (word 1) otherwise. A fold also presumes the stored half:
+  the $q(R_z) = -i$ sectors must be empty.
+- `dense()` returns the full $2n \times 2n$ supermatrix in the
+  ConstructHFBHamil layout, bit-identical to the legacy per-pair
+  assembly it replaced (design 16.7 row 3): the four diagonal groups
+  $h^+/-h^-/h^-/-h^+$ and the pairing slots at the legacy positions.
+- `apply(v_in, v_out)` is the supermatrix matvec in the same layout,
+  accumulated per superblock pair without materialising $H$.
+- `rotate(R)` is one call, delegated to both constituents.
+
+The FAM supermatrix - four independently classified members at
+$\omega \neq 0$, stored as the (symmetric, antisymmetric) quarter
+pairs of decision D-13 - lands with design 16.7 row 4; until then all
+operations refuse a general-mode object.
+
 ## The type-bound surface
 
 | Procedure | Meaning |

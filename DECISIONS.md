@@ -340,6 +340,16 @@ lambda-through-the-mirror path is covered by the bit-identical comparison.
 ConstructHFBHamil folds the chemical potentials into h before assembly; the qp
 energies carry them. Should the supermatrix take lambda shifts (per isospin) as init
 inputs and own the subtraction, or stay operator-pure with the shift at the caller?
+
+Discharged 2026-12-13 (design 16.7 row 3): obtain_eqp's post-assembly
+correction is retired - it now builds the shifted h per isospin and
+assembles through the supermatrix, the mirror relation carrying the
+shift to the hole diagonal; the unit arm asserts the shifted-m11
+assembly bit-identical to the legacy correction (the gate follow-up
+above). The direct and gradient solvers keep their per-trial
+diagbyblock shifts - the secant/Brent search changes lambda per
+iteration - and feed the assembly the unshifted h; the type stays
+operator-pure either way.
 Recommendation: caller-side - the type holds operators; the shift is bookkeeping of
 the eigenproblem, and init inputs that are caller arithmetic grow the guard surface.
 

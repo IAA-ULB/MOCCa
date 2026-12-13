@@ -2718,6 +2718,34 @@ eager-vs-lazy extraction the remaining open item, D-14):
 Reference convention: the dense bogo array (2nwt x 2nwt, the (u, v)
 columns).
 
+LANDING RECORD, design 16.7 row 3 (2026-12-13): the static
+supermatrix is implemented as the `hfb_matrix` type of
+block_matrix_module - the four slots and the static_mode flag of this
+section, with `init_static` storing m11/m12 and serving m21/m22 by the
+mirror contracts (nothing is stored on the hole side); `dense()`
+assembles the ConstructHFBHamil arrangement bit-identically (the unit
+arm judges it against the legacy arithmetic on all seven reference
+HFBlocks patterns, honest and fold, and the A/B against the legacy
+`ConstructHFBHamil` call was bit-exact on the production HFB scenarios
+before the legacy call sites were migrated); `apply` is the supermatrix
+matvec in the dense() layout - the (X, Y) amplitude-pair layout of the
+FAM consumers is a row-4/5 question; `rotate` delegates. The lambda
+retirement of D-12 landed in obtain_eqp; the direct/gradient solvers
+keep their per-trial shifts (the secant search changes lambda per
+iteration), the type staying operator-pure.
+
+One measured property of the legacy layout, recorded here because the
+supermatrix inherits it: the pairing slots are self-consistent only
+for N2 = 0 (the stored-half superblocks of the T-conserving builds)
+or N = N2; when a pair skips its first sector (N = 0, N2 > 0) or the
+two-sided pair is not square, ConstructHFBHamil's slot expressions
+read across the sector boundaries of the storage arrays. No basis of
+the tree produces such shapes (T-broken builds store full Kramers
+pairs, so N = N2 whenever both sectors are populated), and
+`init_static`/`apply` refuse the unaligned shapes where the
+arithmetic is not defined; the dense() expansion of the type
+reproduces the legacy numbers exactly on the aligned shapes.
+
 ### 16.6 Complex entries in the FAM context (D-13)
 
 CORRECTED 2026-12-12, twice, by Wouter's delta-rho work: the halves that
