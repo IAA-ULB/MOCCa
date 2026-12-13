@@ -179,7 +179,8 @@ module wavefunctions
  integer, parameter   :: Blocks                  = 8  ! This can always be fixed
  integer              :: HFBlocks(Blocks)        = 0
  integer              :: HFBlocks_global(Blocks) = 0
- integer              :: nwn = 6, nwp = 6, nwt = 12, nwt_local =12
+ !Negative nwn/nwp signal "take the spwf counts from the wavefunction file"
+ integer              :: nwn = -1, nwp = -1, nwt = -2, nwt_local = -1
  integer, allocatable :: rank_map(:), spwf_map(:), spwf_inverse(:)
  ! The number of MPI ranks assigned to each symmetry block
  integer              :: ranks_per_block(Blocks)
