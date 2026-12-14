@@ -359,6 +359,110 @@ contains
     if (error/=0) call report_hdf5_error(id, name, 'writing')
   end subroutine hdf5_write_dataset_1d
 
+  subroutine hdf5_write_dataset_nd(id, name, dset, dims, groupname)
+    !----------------------------------------------------------------------------
+    ! Writes a double precision dataset with a user-supplied dataspace shape.
+    ! dims gives the shape the dataset must have in the file as seen by an
+    ! external (C order) reader, e.g. [nx,ny,nz,4] for a density stored in
+    ! memory as (mv,4).
+    !
+    ! dset is passed in as a flat buffer holding a Fortran-order array of that
+    ! same shape (mesh index running x fastest, isospin last). Since the HDF5
+    ! Fortran API reverses dimension orders, the data is transposed into C
+    ! order before writing so that external readers index the mesh as
+    ! (ix,iy,iz,...) directly.
+    !
+    ! Input:
+    ! id        : hid_t,  identifier of the hdf5 object (file, group)
+    ! name      : string, name of the dataset; will get trimmed for superfluous spaces
+    ! dset      : double precision array of size product(dims), Fortran order
+    ! dims      : integer array, dataset shape as seen by an external reader
+    ! groupname : optional string, name of the group to write the dataset in
+    !
+    ! Output:
+    ! none
+    !----------------------------------------------------------------------------
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in), optional :: groupname
+    integer(hid_t), intent(in) :: id
+    integer,        intent(in) :: dims(:)
+    real(kind=dp),  intent(in) :: dset(*)
+    real(kind=dp), allocatable :: corder(:)
+    integer(hid_t)             :: space_id, dset_id, plist_id !identifiers
+    integer                    :: error, nd, lout, lin, n, j
+    integer                    :: idx(size(dims))
+    integer(hsize_t), dimension(size(dims)) :: dims_f, data_dims
+
+    nd = size(dims)
+    ! Transpose from Fortran to C order: element lout of the C-order buffer
+    ! comes from the Fortran-order element with the same multi-index.
+    allocate(corder(product(dims)))
+    do lout = 1, product(dims)
+      ! Decode lout-1 into the multi-index idx in C order (last axis fastest)
+      n = lout - 1
+      do j = nd, 1, -1
+        idx(j) = mod(n, dims(j))
+        n = n / dims(j)
+      enddo
+      ! ... and evaluate the Fortran-order position of that multi-index
+      ! (first axis fastest: Horner from the last index down)
+      lin = 0
+      do j = nd, 1, -1
+        lin = lin*dims(j) + idx(j)
+      enddo
+      corder(lout) = dset(lin + 1)
+    enddo
+
+    ! The Fortran API reverses dimension orders: hand it the reversed shape
+    dims_f = int(dims(nd:1:-1), kind=hsize_t)
+    data_dims = dims_f
+    ! Create dataspace for data_set
+    call h5screate_simple_f(nd, dims_f, space_id, error)
+    ! create property list
+    call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, error)
+    if(error/=0) then
+       call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_nd for name='//trim(name))
+    endif
+    ! create chunks with property list for compression, as of now size of chunk
+    ! is just equal to the size of array. Modify for MPI reading?
+    call h5pset_chunk_f(plist_id, nd, dims_f, error)
+    if(error/=0) then
+       call stp('ERROR: h5pset_chunk_f failed in hdf5_write_dataset_nd for name='//trim(name))
+    endif
+    ! shuffling for better compression?
+    call h5pset_shuffle_f(plist_id, error)
+    if(error/=0) then
+       call stp('ERROR: h5pset_shuffle_f failed in hdf5_write_dataset_nd for name='//trim(name))
+    endif
+    ! zlib compression with deflate
+    call h5pset_deflate_f(plist_id, comprlvl, error)
+    if(error/=0) then
+       call stp('ERROR: h5pset_deflate_f failed in hdf5_write_dataset_nd for name='//trim(name))
+    endif
+    ! Create dataset with default properties "dset_id" is returned
+    if(present(groupname)) then
+      call h5dcreate_f(id, &
+           & groupname//'/'//trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
+    else
+      call h5dcreate_f(id, &
+           & trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
+    endif
+    ! Write dataset
+    call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, corder, data_dims, error)
+    if(error/=0) then
+       call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_nd for name='//trim(name))
+    endif
+    ! Close access to dataset
+    call h5dclose_f(dset_id, error)
+    ! Close access to data space
+    call h5sclose_f(space_id, error)
+    ! close access to plist
+    call h5pclose_f(plist_id, error)
+    deallocate(corder)
+
+    if (error/=0) call report_hdf5_error(id, name, 'writing')
+  end subroutine hdf5_write_dataset_nd
+
   subroutine hdf5_write_dataset_1d_integer(id, name, dset, n, groupname)
     !----------------------------------------------------------------------------
     ! writes double precision dataset array of length n with some name in the hdf5 file

@@ -36,28 +36,29 @@ $WRITEPOTENTIALS
     !---------------------------------------------------------------------------
     !  Subroutine writing the different potentials to the hdf5 file.
     !
-    !  Note that all potentials will get stored as a completely flat array 
-    !  because they can all have different ranks.
+    !  Note that every potential is written with its full (nx,ny,nz,...)
+    !  indexation: the flat memory layout already is C order for that shape,
+    !  since the mesh index runs x fastest (see meshindex).
     !
     ! Input:
     !   file_id : integer(hid_t), identifier of the hdf5 file
     !   F       : potentialvector to write
     !---------------------------------------------------------------------------
     use HDF5
-    use HDF5_auxiliary, only : hdf5_write_dataset_1d
+    use HDF5_auxiliary, only : hdf5_write_dataset_nd
 
     type(PotentialVector), intent(in) :: F
     integer(hid_t), intent(in)        :: file_id
     real(KIND=dp)                        :: pot(mv,4)
 
-    ! Hephaestos fills in a call to hdf5_write_dataset_1d for every Skyrme potential
+    ! Hephaestos fills in a call to hdf5_write_dataset_nd for every Skyrme potential
 $WRITEPOTENTIALS_HDF5
 
     ! a little bit of extra work since the Coulomb potential is potentially
     ! defined on a bigger mesh
-    pot = transfer_coulomb_mesh(F, .false.) 
-    call hdf5_write_dataset_1d(file_id, 'coulomb_potential', pot, &
-    &                     size(pot), groupname='fields/potentials')
+    pot = transfer_coulomb_mesh(F, .false.)
+    call hdf5_write_dataset_nd(file_id, 'coulomb_potential', pot, &
+    &                     [nx,ny,nz,4], groupname='fields/potentials')
 
   end subroutine write_hdf5_potentials
 #endif

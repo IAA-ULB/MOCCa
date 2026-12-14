@@ -10,7 +10,7 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     # a) expected datasets present, with the expected shapes
     expected = {'wavefunctions/states': 3, 'wavefunctions/hpsi': 3,
                 'wavefunctions/dpsi': 4, 'wavefunctions/ddpsi': 4,
-                'fields/densities/D_I_I': 1, 'fields/potentials/F_I_I': 1}
+                'fields/densities/D_I_I': 4, 'fields/potentials/F_I_I': 4}
     for name, ndim in expected.items():
         if name not in d:
             raise SystemExit(f'dumpfile: missing dataset {name}')
@@ -19,9 +19,13 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     nx = d.attrs['nx']; ny = d.attrs['ny']; nz = d.attrs['nz']
     mv = nx * ny * nz
     for name in expected:
-        # densities/potentials are stored as flat 1d arrays of size
-        # (mesh points) x (number of components)
-        if d[name].size % mv != 0:
+        if name.startswith('fields/'):
+            # densities/potentials are shaped (nx,ny,nz, ...components)
+            if d[name].shape[:3] != (nx, ny, nz):
+                raise SystemExit(f'dumpfile: dataset {name} has shape {d[name].shape}, '
+                                 f'expected leading dims {(nx, ny, nz)}')
+        # spwf datasets are stored as (mesh points) x (...) flat arrays
+        elif d[name].size % mv != 0:
             raise SystemExit(f'dumpfile: dataset {name} of size {d[name].size} '
                              f'is not a multiple of the mesh size {mv}')
 
@@ -51,5 +55,18 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     if abs(dv - dx**3 * 2**nsym) > 1e-5 * dv or not 0 <= nsym <= 3:
         raise SystemExit(f'dumpfile: <psi|h|psi> normalisation {dv} is not '
                          f'dx^3 * 2^nsym with 0 <= nsym <= 3 (dx={dx})')
+
+    # c) the densities carry the full (nx,ny,nz,...) indexation: integrating
+    #    the neutron/proton components of D_I_I over the mesh must give
+    #    N and Z. This fails if the dataspace axes are ordered wrongly.
+    rho = d['fields/densities/D_I_I'][:]
+    if rho.shape[:3] != (nx, ny, nz):
+        raise SystemExit(f'dumpfile: D_I_I has shape {rho.shape}, expected '
+                         f'leading dims {(nx, ny, nz)}')
+    npart = np.sum(rho[:, :, :, 0]) * dv
+    zpart = np.sum(rho[:, :, :, 1]) * dv
+    if abs(npart - 8) > 1e-3 or abs(zpart - 8) > 1e-3:
+        raise SystemExit(f'dumpfile: integrating D_I_I over (nx,ny,nz) gives '
+                         f'N={npart:.4f}, Z={zpart:.4f}, expected 8 and 8')
 
 print('Dumpfile check OK: all datasets present, <psi|h|psi> matches spenergies.')

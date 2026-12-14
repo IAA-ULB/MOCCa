@@ -904,6 +904,11 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
     else:
       dic['ISOSIZE'] = 2 # Only neutron, proton components for pairing densities
 
+    # Shape of the density in the HDF5 file: the flat buffer is (mesh, tensor
+    # dims, isospin) with an x-fastest mesh index, i.e. C order for
+    # (nx,ny,nz, tensor dims, isospin)
+    dic['MESHSHAPE'] = 'nx,ny,nz' + dim + ',' + str(dic['ISOSIZE'])
+
     #---------------------------------------------------------------------------
     # Get the declaration of the density and its derivatives right
     if( not intermediate ):

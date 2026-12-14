@@ -595,7 +595,11 @@ end subroutine print_boxsize_check
 ! There is no need to write densities to file in a FAM code
 subroutine write_hdf5_densities(file_id, R)
   !---------------------------------------------------------------------------
-  ! Write the densities to a HDF5 file 
+  ! Write the densities to a HDF5 file
+  !
+  ! Every density is written with its full (nx,ny,nz,...) indexation: the flat
+  ! memory layout already is C order for that shape, since the mesh index runs
+  ! x fastest (see meshindex).
   !
   ! Input:
   !   file_id : HDF5 file identifier

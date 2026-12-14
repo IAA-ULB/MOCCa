@@ -526,6 +526,11 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
         else:
             dic["ISOSIZE"] = 4
 
+        # Shape of the field in the HDF5 file: the flat buffer is (mesh, tensor
+        # dims, isospin) with an x-fastest mesh index, i.e. C order for
+        # (nx,ny,nz, tensor dims, isospin)
+        dic["MESHSHAPE"] = "nx,ny,nz" + dic["ALLOCIND"] + "," + str(dic["ISOSIZE"])
+
         if fam_active:
             declaration = declaration + ts.field_decl_complex.substitute(dic)
         else:
