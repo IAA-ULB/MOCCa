@@ -63,7 +63,8 @@ module GenInfo
   integer, parameter                     :: reduZ = $REDUZ
   !-----------------------------------------------------------------------------
   !Number of points in every direction and total number of points
-  integer :: nx = 30, ny = 30, nz = 30, mv
+  !The -1 sentinels signal "read from the wavefunction file" on restarts
+  integer :: nx = -1, ny = -1, nz = -1, mv
   !-----------------------------------------------------------------------------
   !Number of protons and neutrons in the nucleus
   real(KIND=dp) :: Neutrons = 10, Protons = 10
@@ -73,8 +74,9 @@ module GenInfo
   logical       :: fixfermi = .false.
   !-----------------------------------------------------------------------------
   ! Line element and volume element of the box. dx is in fm, dv in fm^3.
-  real(KIND=dp)  :: dx = 0.8_dp
-  real(KIND=dp)  :: dv = (0.8_dp**3)*(2**$NUMSYM)
+  !A negative dx is the sentinel for "read from the wavefunction file"
+  real(KIND=dp)  :: dx = -1.0_dp
+  real(KIND=dp)  :: dv
   !-----------------------------------------------------------------------------
   ! Pi is always practical (delicious) to have.
   real(KIND=dp), parameter  :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
@@ -311,7 +313,19 @@ contains
     call MPI_BCAST(block_factor_col, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 #endif
 
-    ! Some bookkeeping operations, to be executed by all MPIranks
+  end subroutine ReadGenInfo
+
+  subroutine setup_mesh()
+    !---------------------------------------------------------------------------
+    ! Computes the quantities derived from the mesh: the total number of mesh
+    ! points, the volume element, the periodic-shift parameters and the mesh
+    ! coordinates themselves.
+    !
+    ! This is kept apart from ReadGenInfo because restarts may take the mesh
+    ! from a wavefunction file, in which case the mesh is only known after
+    ! all namelists have been read.
+    !---------------------------------------------------------------------------
+
     mv = nx*ny*nz
     dv = (dx**3)*(2**$NUMSYM)
     ! NS: Shift of the wavefunctions applied
@@ -326,7 +340,7 @@ contains
     call inimesh(meshx_shifted, meshy_shifted, meshz_shifted, nx, ny, nz, &
     &            meshgrid_shifted, 0.0d0, 0.0d0, 0.0d0)
 
-  end subroutine ReadGenInfo
+  end subroutine setup_mesh
 
   function vector_product(mu) result(indices)
     !---------------------------------------------------------------------------
