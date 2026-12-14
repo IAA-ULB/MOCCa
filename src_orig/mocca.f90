@@ -323,9 +323,12 @@ contains
       &                        PairingType, calc_avg_gap, FermiEnergy, FermiHistory
       use printing,      only: print_adv_spwf_properties
       use convergence,   only: Converged
-      use scfiteration,  only: scfscheme, mixingscheme, mixstepsize, freezeiter, &
-      &                        maxiter, AndersonMixPotentials,               &
+      use scfiteration,  only: scfscheme, mixingscheme, mixstepsize, AndersonMixPotentials, &
       &                        Potential_iterates, Potential_updates
+      ! MaxIter/FreezeIter are GenInfo entities: they reached this routine
+      ! through the densities -> scfiteration re-export chain before the
+      ! derivatives module stopped re-exporting GenInfo.
+      use geninfo,       only: MaxIter, FreezeIter
 
       use timing,        only: start_timer, stop_timer
       use cranking,      only: check_cranking, crank_smooth
@@ -607,14 +610,9 @@ contains
      use pairing,       only: FermiEnergy
      use scfiteration,  only: spectrum_ecut, spectrum_batch
      use pairing,       only: rho_pairing, kappa_pairing, rho_can, kappa_can
-     use pairing,       only: cantransfo, cancuttransfo
 
-     use pairingcutoffs, only : computepairingcutoffs
-
-     use HFB,           only: grad_blocks, qp_j, qp_JTR, qp_JTI, qpdispersions
      use densities,     only: construct_canonical_basis, densit, Density
      use cranking,      only: updateAM
-     use transform,     only: transforminput
 
      integer, intent(out)           :: iter
      integer                        :: ifail

@@ -84,11 +84,9 @@ module wavefunctions
  use nil8
  use timing
 
-#if(USE_MPI > 0)
-  use geninfo
-  ! This include statement is not particularly elegant, but appending it with an 
-  ! 'only'-list seems to generate behaviour that is not consistent across compilers.
-#endif
+ ! GenInfo is used directly: derivatives imports the mesh geometry only,
+ ! so its former blanket re-export of GenInfo is gone.
+ use geninfo
 
  implicit none 
  
@@ -181,7 +179,8 @@ module wavefunctions
  integer, parameter   :: Blocks                  = 8  ! This can always be fixed
  integer              :: HFBlocks(Blocks)        = 0
  integer              :: HFBlocks_global(Blocks) = 0
- integer              :: nwn = 6, nwp = 6, nwt = 12, nwt_local =12
+ !Negative nwn/nwp signal "take the spwf counts from the wavefunction file"
+ integer              :: nwn = -1, nwp = -1, nwt = -2, nwt_local = -1
  integer, allocatable :: rank_map(:), spwf_map(:), spwf_inverse(:)
  ! The number of MPI ranks assigned to each symmetry block
  integer              :: ranks_per_block(Blocks)

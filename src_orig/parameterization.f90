@@ -409,12 +409,25 @@ $BCASTPARAMS
     if(any(rotcutmu .lt. 0.0d0)) then
       rotcutmu = pairingmu
     endif
-    ! b) constructing the relevant folding matrices 
-    call construct_folding_matrices(protonsize, neutronsize, hocomform,  exact_coulomb_folding,hbm, &
+  end subroutine readparameterization
+
+  subroutine build_folding_matrices()
+    !---------------------------------------------------------------------------
+    ! Constructs the Gaussian folding matrices for the current parameterization
+    ! and mesh. This is kept apart from readparameterization because the
+    ! matrices depend on the mesh, which may on restarts only be known after
+    ! all input has been read.
+    !---------------------------------------------------------------------------
+    use folding, only: construct_folding_matrices
+    use folding, only: gauss_x_neutron, gauss_y_neutron, gauss_z_neutron
+    use folding, only: gauss_x_proton,  gauss_y_proton, gauss_z_proton
+
+    call construct_folding_matrices(protonsize, neutronsize, hocomform,     &
+    &                               exact_coulomb_folding, hbm,             &
     &                               gauss_x_neutron, gauss_y_neutron, gauss_z_neutron, &
     &                               gauss_x_proton,  gauss_y_proton,  gauss_z_proton)
-   
-  end subroutine readparameterization
+
+  end subroutine build_folding_matrices
     
   subroutine resetparameterization()
     !---------------------------------------------------------------------------

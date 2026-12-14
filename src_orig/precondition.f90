@@ -38,6 +38,9 @@ module preconditioning
 !===============================================================================
     use compilation, only : dp
     use geninfo, only: nx,ny,nz, mv, dv
+#if(USE_Periodic==0)
+    use derivatives, only: derive_inv_lap
+#endif
 
     implicit none (type, external)
 
@@ -51,8 +54,67 @@ contains
     !
     !   ( B  + A * \Delta)^{-1}
     !
-    ! Calculated through the repeated application of its inverse in a
-    ! conjugate gradient algorithm.
+    ! Non-periodic builds apply the shifted Kronecker-product inverse of the
+    ! Lagrange Laplacian directly: (B + A \Delta)^{-1} is
+    ! (1/A)(\Delta + B/A)^{-1}, one application of derive_inv_lap with the
+    ! spectral shift B/A. Periodic builds keep the conjugate-gradient
+    ! iteration of PreconditionPotentialCG - the Lagrange inverse is not
+    ! available there.
+    !
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !    potential : potential to be preconditioned (all components!)
+    !    A, B      : numbers characterizing the preconditioning matrix
+    !    sx/y/z    : integers characterizing the reflection symmetries of the
+    !                potential
+    ! Output:
+    !    invpot    : preconditioned potential (all components!)
+    !---------------------------------------------------------------------------
+
+    real(KIND=dp), intent(in) :: a, b
+    real(KIND=dp), intent(in) :: pot(nx*ny*nz,4)
+    integer, intent(in) :: sx,sy,sz
+
+    real(KIND=dp) :: invpot(nx*ny*nz,4)
+    real(KIND=dp), allocatable :: colin(:), colout(:)
+    integer       :: it
+
+    invpot = 0.0_dp
+
+#if(USE_Periodic==0)
+    allocate(colin(nx*ny*nz), colout(nx*ny*nz))
+    if(abs(a) < 1.0e-30_dp) then
+      ! Degenerate to the identity part: (B)^{-1}
+      do it=1,2
+        invpot(:,it) = pot(:,it)/b
+      enddo
+    else
+      do it=1,2
+        ! The isospin components are strided columns: gather, invert, scatter.
+        colin = pot(:,it)
+        call derive_inv_lap(colin, sx,sy,sz, colout, shift=b/a)
+        invpot(:,it) = colout/a
+      enddo
+    endif
+    deallocate(colin, colout)
+#else
+    invpot = PreconditionPotentialCG(pot,A,B,sx,sy,sz)
+#endif
+
+    invpot(:,3) = invpot(:,1) + invpot(:,2)
+    invpot(:,4) = invpot(:,1) - invpot(:,2)
+
+ end function Preconditionpotential
+
+ function PreconditionPotentialCG(pot,A,B,sx,sy,sz) result(invpot)
+    !---------------------------------------------------------------------------
+    ! Precondition a potential with the matrix
+    !
+    !   ( B  + A * \Delta)^{-1}
+    !
+    ! Calculated through the repeated application of the operator in a
+    ! conjugate gradient algorithm: the reference implementation of
+    ! PreconditionPotential.
     !
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
@@ -114,7 +176,7 @@ contains
 !    print *, 'Inv. Pot., iter = ', iter, newresnorm, sum(invpot(:,1))*dv,  &
 !    &                     sum(invpot(:,2))*dv
 
- end function Preconditionpotential
+ end function PreconditionPotentialCG
 
  function KerkerPreconditionPotential(pot,a,k0,sx,sy,sz) result(invpot)
     !---------------------------------------------------------------------------

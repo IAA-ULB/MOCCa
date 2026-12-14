@@ -200,9 +200,9 @@ ifeq ($(USE_HDF5),1)
 MF_SRC    +=   hdf5_auxiliary.f90
 endif
 MF_SRC  +=   sphericalharmonics.f90 folding.f90 nil8.f90
-MF_SRC  +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
+MF_SRC  +=   derivatives.f90 derivatives_fd.f90 vectors.f90 precondition.f90 wavefunctions.f90
 MF_SRC  +=   pairingcutoffs.f90 parameterization.f90
-MF_SRC  +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90 BCS_quantities.f90
+MF_SRC  +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90
 MF_SRC  +=   HFB_gradient.f90 HFB_direct.f90 HFB.f90
 MF_SRC  +=   pairing.f90 densities.f90 densities_diag.f90 densities_offdiag.f90 densities_perturbed.f90 densities_sphamil.f90 moments.f90
 MF_SRC  +=   coulomb.f90 cranking.f90 momentsofinertia.f90 transform.f90
@@ -217,9 +217,9 @@ ifeq ($(USE_HDF5),1)
 FAM_SRC    +=   hdf5_auxiliary.f90
 endif
 FAM_SRC +=   sphericalharmonics.f90 folding.f90 nil8.f90
-FAM_SRC +=   derivatives.f90 vectors.f90 precondition.f90 wavefunctions.f90
+FAM_SRC +=   derivatives.f90 derivatives_fd.f90 vectors.f90 precondition.f90 wavefunctions.f90
 FAM_SRC +=   pairingcutoffs.f90 parameterization.f90
-FAM_SRC +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90 BCS_quantities.f90
+FAM_SRC +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90
 FAM_SRC +=   HFB_gradient.f90 HFB_direct.f90 HFB.f90
 FAM_SRC +=   pairing.f90 densities.f90 densities_diag.f90 densities_offdiag.f90 densities_perturbed.f90 densities_sphamil.f90 moments.f90
 FAM_SRC +=   coulomb.f90 cranking.f90 momentsofinertia.f90 transform.f90
@@ -297,9 +297,14 @@ mf: $(PRE_MF) $(MF_OBJ)
 fam: $(PRE_FAM) $(FAM_OBJ)
 	$(CXX) $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) -o exec/$(FAMNAME) $(FAM_OBJ) $(LINEAR_ALGEBRA_LIB) $(HDF5_LIB)
 
-# The following is an unused recipe which ensures that make does not treat the processed 
+# The following is an unused recipe which ensures that make does not treat the processed
 # source code files as intermediates
-all_src: $(MF_SRC_ALL) $(FAM_SRC_ALL) 
+all_src: $(MF_SRC_ALL) $(FAM_SRC_ALL)
+
+# Print any Makefile variable, e.g. `make print-PREPROCESSOR CONFIG=NLO`:
+# the unit-test scripts reuse the toolchain flags of the real build.
+print-%:
+	@echo $($*)
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Creation of required directories
@@ -400,11 +405,22 @@ heph_dry_run_fam:
 #  a) the generated source code file does not exist, or
 #  b) the original source code file changes, or	
 #  c) the configuration file changes, or 
-#  d) Hephaestos changes
-$(MF_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) | $(MF_SRC_DIR)/
+#  d) Hephaestos changes, or
+#  e) the DENSUM mode of the build changes (tracked by the .densum stamps:
+#     rewritten only when the value differs, so switching CALCTYPE regenerates
+#     the sources instead of silently reusing the other mode's output)
+.PHONY: densum_check_mf densum_check_fam
+$(MF_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(MF_SRC_DIR)/.densum | $(MF_SRC_DIR)/
 	python3 Hephaestos.py $(CONFIG) mf $(DENSUM) $(MF_SRC_DIR) $< || exit 1
-$(FAM_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) | $(FAM_SRC_DIR)/
+$(FAM_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(FAM_SRC_DIR)/.densum | $(FAM_SRC_DIR)/
 	python3 Hephaestos.py $(CONFIG) fam $(DENSUM) $(FAM_SRC_DIR) $< || exit 1
+
+$(MF_SRC_DIR)/.densum: densum_check_mf | $(MF_SRC_DIR)/
+	@echo $(DENSUM) | cmp -s - $@ || { echo $(DENSUM) > $@ ; \
+	  echo "DENSUM changed to $(DENSUM): regenerating $(CONFIG) mf sources" ; }
+$(FAM_SRC_DIR)/.densum: densum_check_fam | $(FAM_SRC_DIR)/
+	@echo $(DENSUM) | cmp -s - $@ || { echo $(DENSUM) > $@ ; \
+	  echo "DENSUM changed to $(DENSUM): regenerating $(CONFIG) fam sources" ; }
 
 setversioninfo_mf:
 # Copy the git information into the main code, so it can be printed
