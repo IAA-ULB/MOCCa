@@ -218,7 +218,9 @@ contains
     ! file, all of these quantities remain mandatory input.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! This routine must be called after ReadIOInput (InputFileName is known)
-    ! and always ends by setting up the mesh.
+    ! and always ends by 
+    !  (a) setting up the mesh and 
+    !  (b) building the folding matrices 
     !---------------------------------------------------------------------------
     use IO_wf, only : peek_wf_header, filenx, fileny, filenz, filedx,       &
     &                 fileblocks_global
