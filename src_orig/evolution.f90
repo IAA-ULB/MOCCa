@@ -168,7 +168,18 @@ module evolution
     real(KIND=dp), allocatable :: dt_states(:), mu_states(:)
 
 contains
-    
+
+    ! Elapsed wall seconds since a system_clock reference count t0.
+    ! Used for the per-block spectrum-stage progress prints: on the
+    ! cluster the stdout flushes at stage boundaries are the only
+    ! surviving diagnostic of a walltime-killed run.
+    real(dp) function spectrum_wall_seconds(t0) result(w)
+      integer(i64), intent(in) :: t0
+      integer(i64)             :: t1, rate
+      call system_clock(t1, rate)
+      w = real(t1 - t0, dp)/real(rate, dp)
+    end function spectrum_wall_seconds
+
     subroutine ReadEvolution(file_number)
         !-----------------------------------------------------------------------
         ! Read the information on the evolution of the spwfs. 
@@ -2249,6 +2260,7 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
       real(dp), parameter :: emax_safety = 0.005_dp ! Fractional, on top of the margin
 
       integer               :: b, si, i1, iso, it, nstab
+      integer(i64)          :: t0
       real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
       real(dp)              :: v(mv,4), hv(mv,4), emax, emin, lmin, rq
@@ -2257,6 +2269,8 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
 
       if(mv <= 0) call stp('spectrum_count_blocks: mesh not initialized.',    &
            &               'spectrum_count_blocks')
+
+      call system_clock(t0)
 
       ! Lower bound: the input spenergies must bracket the frozen
       ! hamiltonian's lowest level from above; garbage (unset) energies
@@ -2347,6 +2361,9 @@ $N3   allocate(dddpr(mv,10,4))
          counts(b) = ceiling(count_est)
          print '(a,i0,a,i0,a,f9.2)', '  spectrum count, block ', b,         &
               &                 ': ', counts(b), ' states (emax bound ', emax, ' MeV)'
+         print '(a,i0,a,f9.1,a)', '  spectrum count, block ', b, ': ',      &
+              &                 spectrum_wall_seconds(t0), ' s wall cumulative'
+         flush(6)
          flush(6)
       enddo
 
@@ -2401,6 +2418,7 @@ $N3    &                              dddpr,                                  &
       real(KIND=dp), intent(in)         :: cutoff(2)
 
       integer               :: b, si, i1, wg, iso, it, n, nround
+      integer(i64)          :: t0
       real(dp), allocatable :: dpr(:,:,:), ddpr(:,:,:)
 $N3   real(dp), allocatable :: dddpr(:,:,:)
       real(dp), allocatable :: x(:,:,:), thetas(:), resids(:), shift(:)
@@ -2444,6 +2462,8 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
 
       allocate(dpr(mv,3,4), ddpr(mv,6,4))
 $N3   allocate(dddpr(mv,10,4))
+
+      call system_clock(t0)
 
       si = 0
       do b=1,8
@@ -2517,6 +2537,9 @@ $N3   allocate(dddpr(mv,10,4))
             dispersions(spwf_map(wg)) = resids(wg - i1 + 1)**2
          enddo
          deallocate(x, thetas, resids, shift, tolerances, strict)
+         print '(a,i0,a,f9.1,a)', '  spectrum lobpcg, block ', b, ': ',     &
+              &                 spectrum_wall_seconds(t0), ' s wall cumulative'
+         flush(6)
       enddo
 
       deallocate(dpr, ddpr)

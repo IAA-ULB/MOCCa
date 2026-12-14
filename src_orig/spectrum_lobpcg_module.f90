@@ -457,8 +457,15 @@ contains
        ! hover from a genuine stall.
        k = 0
        do j=1,na
-          if(tolv(act(j)) <= tolerance .and.                                   &
-              &  (k == 0 .or. residuals(act(j)) > residuals(k))) k = act(j)
+          ! if/else-if, not .or.: Fortran does not short-circuit, and a
+          ! flat (k == 0 .or. residuals(k) > ...) reads residuals(0).
+          if(tolv(act(j)) <= tolerance) then
+             if(k == 0) then
+                k = act(j)
+             else if(residuals(act(j)) > residuals(k)) then
+                k = act(j)
+             endif
+          endif
        enddo
        if(k > 0) then
           dres = residuals(k)**2
