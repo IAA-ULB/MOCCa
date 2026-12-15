@@ -309,7 +309,16 @@ $DECLARATION
   end subroutine calcElectronEnergy
     module subroutine update_E_history()
   end subroutine update_E_history
-    
+    module function coulomb_energy_direct(R, F) result(CEnergy)
+    type(DensityVector), intent(in)   :: R
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp) :: CEnergy
+  end function coulomb_energy_direct
+    module function coulomb_energy_exchange(R) result(CEnergy)
+    type(DensityVector), intent(in) :: R
+    real(KIND=dp) :: CEnergy
+  end function coulomb_energy_exchange
+
     ! ---- functional_potentials
     module function calcPotentials(R, Fread) result(F)
     type(DensityVector), intent(in)             :: R

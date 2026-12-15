@@ -13,7 +13,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | Module | File | Procedures | Uses |
 |---|---|---|---|
 | BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration, BCSQPEnergies, ... +5 more | pairingcutoffs, vectors, wavefunctions |
-| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +8 more | derivatives, geninfo |
+| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +7 more | derivatives, geninfo |
 | GenInfo | `geninfo.f90` | ReadGenInfo, setup_mesh, vector_product, inimesh, find_nml_error, stp, ... +5 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
 | HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +13 more | HFB_direct, HFB_gradient, geninfo, pairingcutoffs, vectors, wavefunctions |
@@ -71,6 +71,13 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` (spectrum_lobpcg_module.f90) errors out at its iteration
   ceiling unless the optional `converged` output is passed; the caller then
   owns the partial (sorted) result.
+- The enlarged-Coulomb-box geometry has a single owner: `set_coulomb_offsets`
+  (derivatives_fd.f90, called at the end of `initialize_fd_laplacian`) sets
+  the `coul_offset_*` offsets from `BC` and the symmetry-reduction flags.
+  Nothing else may assign to `coul_offset_*`; `clean_fd_laplacian` resets
+  them to zero, and the module data of `Coulombmod` (the `r` grid, the
+  spherical-harmonics table) is (re)built by `setup_coulomb` under the
+  `geometry_initialised` flag and released by `clean_coulomb`.
 - Integration tests (`testing/integration/*.sh`) expect
   `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
   of AGENTS.md.
@@ -88,6 +95,11 @@ hand-maintained contracts and gotchas. Regenerate the index with
   sentinels survive.
 
 ## Gotchas
+
+- Unit-test drivers that link `build/<CONFIG>/obj_mf/*.o` must use the
+  Makefile's `MF_OBJ` list, never a glob: the obj directory can hold stale
+  objects of folded-away submodules (`BCS_quantities.o`), which break the
+  link with duplicate symbols.
 
 - Indexing: `spenergies`, `dispersions` and `rho_can`/`rho_pairing` are
   GLOBAL-indexed (map through `spwf_map`); `hfpsi` and the derivative
