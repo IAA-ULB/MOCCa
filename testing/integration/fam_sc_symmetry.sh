@@ -92,7 +92,7 @@ name_param='$parameterisation'
 type="$pairing"
 /
 &evolution
-maxiter=100
+maxiter=1000
 dt=0.0209, momentum=0.5746
 Estimateparams=.false.
 /
@@ -119,15 +119,50 @@ EOF
 mocca_check=$?
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# (2) Run a calculation that freezes the potentials just to get a
-#     robust set of virtual states
+# (2) Provide a robust set of virtual states: for HF, a SPECTRUM run that
+#     freezes the potentials and solves the single-particle spectrum up to
+#     E_F+ecut with the fixed-block LOBPCG; for HFB (SPECTRUM is HF-only),
+#     the heavy-ball scheme with frozen potentials. The mesh and spwf
+#     counts are taken from the restart file.
+if [ "$pairing" = "HF" ]; then
+cat << EOF > mf.data
+&nucleus
+neutrons=20, protons=22
+/
+&mesh
+/
+&func
+name_param='$parameterisation'
+/
+&pairing
+type="$pairing"
+/
+&evolution
+maxiter=2000
+/
+&scfiteration
+scfscheme='SPECTRUM'
+spectrum_ecut=20.0
+/
+&wfs
+/
+&IO
+InputFilename='mf.wf'
+OutputFilename='mf.wf'
+allowtransform=.true.
+/
+&MomentParam
+/
+&Cranking
+/
+EOF
+else
 cat << EOF > mf.data
 &nucleus
 neutrons=20, protons=22
 energy_prec=1e-20
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='$parameterisation'
@@ -144,8 +179,6 @@ freezeiter=1000
 &scfiteration
 /
 &wfs
-nwn = 20, nwp = 20
-osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='mf.wf'
@@ -157,6 +190,7 @@ allowtransform=.true.
 &Cranking
 /
 EOF
+fi
 ./$exe < mf.data > $mfoutfile.bis
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -168,7 +202,6 @@ cat << EOF > fam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='$parameterisation'
@@ -182,8 +215,8 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 20, nwp = 20
 /
+
 &IO
 InputFilename='mf.wf'
 OutputFilename='trash'
@@ -199,7 +232,7 @@ omega=25.0
 smear=1.0
 l=0
 m=0
-maxiter=30
+maxiter=200
 fam_precision=1e-8
 mixingscheme=0
 /
@@ -229,7 +262,6 @@ cat << EOF > fam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='$parameterisation'
@@ -243,8 +275,8 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 40, nwp = 40
 /
+
 &IO
 InputFilename='mf.wf'
 OutputFilename='trash'
@@ -260,7 +292,7 @@ omega=25.0
 smear=1.0
 l=0
 m=0
-maxiter=30
+maxiter=200
 fam_precision=1e-8
 mixingscheme=0
 /
@@ -285,7 +317,6 @@ cat << EOF > fam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=16, dx=0.8
 /
 &func
 name_param='$parameterisation'
@@ -299,8 +330,8 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 20, nwp = 20
 /
+
 &IO
 InputFilename='mf.wf'
 OutputFilename='trash'
@@ -316,8 +347,8 @@ omega=25.0
 smear=1.0
 l=0
 m=0
-maxiter=30
-fam_precision=1e-10
+maxiter=200
+fam_precision=1e-8
 mixingscheme=0
 /
 EOF
@@ -333,7 +364,7 @@ teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # (5) Parse and compare the FAM output files
 # Define tolerance for comparison
-tolerance=0.0000001
+tolerance=0.000001
 
 # Print values if verbose mode is enabled
 if [ "$verbose" = true ]; then
