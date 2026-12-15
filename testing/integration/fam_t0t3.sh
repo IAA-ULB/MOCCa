@@ -131,15 +131,16 @@ EOF
 # .... and immediately check if MOCCa reported back some error codes
 mocca_check=$?
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# (2) Run a calculation that freezes the potentials just to get a
-#     robust set of virtual states
+# (2) Run a SPECTRUM calculation: the potentials of the converged mean-field
+#     run are frozen and the single-particle spectrum up to E_F+ecut is solved
+#     with the fixed-block LOBPCG, providing a robust set of virtual states
+#     for the FAM runs. The mesh and spwf counts are taken from the restart
+#     file.
 cat << EOF > mf.data
 &nucleus
 neutrons=8, protons=8
-energy_prec=1e-20
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -148,16 +149,13 @@ name_param='t0t3'
 type='HF'
 /
 &evolution
-maxiter=1000
-dt=0.0209, momentum=0.5746
-Estimateparams=.false.
-freezeiter=1000
+maxiter=2000
 /
 &scfiteration
+scfscheme='SPECTRUM'
+spectrum_ecut=20.0
 /
 &wfs
-nwn = 14, nwp = 14
-osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='mf.wf'
@@ -181,7 +179,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -194,7 +191,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 14, nwp = 14
 /
 &IO
 InputFilename='mf.wf'
@@ -262,7 +258,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -275,7 +270,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 28, nwp = 28
 /
 &IO
 InputFilename='mf.wf'
@@ -328,7 +322,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=16, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -342,7 +335,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 14, nwp = 14
 /
 &IO
 InputFilename='mf.wf'
@@ -430,14 +422,15 @@ mocca_check=$?
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # (6) Run a calculation that freezes the potentials just to get a
-#     robust set of virtual states
+#     robust set of virtual states for the QFAM runs. The SPECTRUM mode
+#     is HF-only, so the heavy-ball scheme with freezeiter is kept here.
+#     The mesh and spwf counts are taken from the restart file.
 cat << EOF > mf.data
 &nucleus
 neutrons=8, protons=8
 energy_prec=1e-20
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -454,8 +447,6 @@ freezeiter=1000
 &scfiteration
 /
 &wfs
-nwn = 14, nwp = 14
-osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='mf_hfb.wf'
@@ -489,7 +480,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -503,7 +493,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 14, nwp = 14
 /
 &IO
 InputFilename='mf_hfb.wf'
@@ -563,7 +552,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=8, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -577,7 +565,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 28, nwp = 28
 /
 &IO
 InputFilename='mf_hfb.wf'
@@ -640,7 +627,6 @@ cat << EOF > fam.data
 neutrons=8, protons=8
 /
 &mesh
-nx=8, ny=8, nz=16, dx=0.8
 /
 &func
 name_param='t0t3'
@@ -654,7 +640,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 14, nwp = 14
 /
 &IO
 InputFilename='mf_hfb.wf'

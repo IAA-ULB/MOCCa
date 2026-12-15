@@ -155,7 +155,6 @@ cat << EOF > qfam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=8, dx=1.0
 /
 &func
 name_param="${args[1]}"
@@ -169,7 +168,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 40, nwp = 40
 /
 &IO
 InputFilename='../mf_hfb.wf'
@@ -215,7 +213,6 @@ cat << EOF > qfam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=8, dx=1.0
 /
 &func
 name_param="${args[1]}"
@@ -229,7 +226,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 40, nwp = 40
 /
 &IO
 InputFilename='../mf_hfb.wf'
@@ -274,7 +270,6 @@ cat << EOF > qfam.data
 neutrons=20, protons=22
 /
 &mesh
-nx=8, ny=8, nz=8, dx=1.0
 /
 &func
 name_param="${args[1]}"
@@ -288,7 +283,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 40, nwp = 40
 /
 &IO
 InputFilename='../mf_hfb.wf'

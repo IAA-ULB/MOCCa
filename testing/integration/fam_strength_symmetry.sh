@@ -107,15 +107,50 @@ EOF
 mocca_check=$?
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# (1b) Run a calculation that freezes the potentials just to get a
-#     robust set of virtual states
+# (1b) Provide a robust set of virtual states: for HF, a SPECTRUM run that
+#      freezes the potentials and solves the single-particle spectrum up to
+#      E_F+ecut with the fixed-block LOBPCG; for HFB (SPECTRUM is HF-only),
+#      the heavy-ball scheme with frozen potentials. The mesh and spwf
+#      counts are taken from the restart file.
+if [ "${args[2]}" = "HF" ]; then
+cat << EOF > mf.data
+&nucleus
+neutrons=10, protons=10
+/
+&mesh
+/
+&func
+name_param="${args[1]}"
+/
+&pairing
+type="${args[2]}"
+/
+&evolution
+maxiter=2000
+/
+&scfiteration
+scfscheme='SPECTRUM'
+spectrum_ecut=20.0
+/
+&wfs
+/
+&IO
+InputFilename='mf_hfb.wf'
+OutputFilename='mf_hfb.wf'
+allowtransform=.true.
+/
+&MomentParam
+/
+&Cranking
+/
+EOF
+else
 cat << EOF > mf.data
 &nucleus
 neutrons=10, protons=10
 energy_prec=1e-20
 /
 &mesh
-nx=8, ny=8, nz=8, dx=1.2
 /
 &func
 name_param="${args[1]}"
@@ -132,8 +167,6 @@ freezeiter=1000
 &scfiteration
 /
 &wfs
-nwn = 28, nwp = 28
-osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='mf_hfb.wf'
@@ -145,6 +178,7 @@ allowtransform=.true.
 &Cranking
 /
 EOF
+fi
 ./$exe < mf.data > $mfoutfile.bis
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -161,7 +195,6 @@ cat << EOF > qfam.data
 neutrons=10, protons=10
 /
 &mesh
-nx=8, ny=8, nz=8, dx=1.2
 /
 &func
 name_param="${args[1]}"
@@ -175,7 +208,6 @@ maxiter=1000
 &scfiteration
 /
 &wfs
-nwn = 28, nwp = 28
 /
 &IO
 InputFilename='mf_hfb.wf'
