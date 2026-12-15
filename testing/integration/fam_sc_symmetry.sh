@@ -239,6 +239,7 @@ mixingscheme=0
 EOF
 
 # Run the calculation
+famoutfile=../logs/fam_sc_symmetry.$pairing.${args[0]}.fam.out
 ./$exefam < fam.data > $famoutfile
 # .... and immediately check if MOCCa reported back some error codes
 fam_check=$?
@@ -298,6 +299,7 @@ mixingscheme=0
 /
 EOF
 # Run the calculation
+famoutfile=../logs/fam_sc_symmetry.$pairing.${args[1]}.fam.out
 ./$exefam < fam.data > $famoutfile
 # .... and immediately check if MOCCa reported back some error codes
 fam_T_check=$?
@@ -353,6 +355,7 @@ mixingscheme=0
 /
 EOF
 # Run the calculation
+famoutfile=../logs/fam_sc_symmetry.$pairing.${args[2]}.fam.out
 ./$exefam < fam.data > $famoutfile
 # .... and immediately check if MOCCa reported back some error codes
 fam_P_check=$?
