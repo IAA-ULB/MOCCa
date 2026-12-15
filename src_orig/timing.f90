@@ -119,6 +119,13 @@ module timing
   type(timer), allocatable, target :: timers(:)
   integer(int64)                       :: current_context = 0
 
+  ! Forensic tracing of selected timers, enabled by MOCCA_TIMER_TRACE in the
+  ! environment: every start/stop of a traced timer writes the OMP nesting
+  ! level and the calling thread's context bitmask to stderr, including calls
+  ! that the OpenMP guard skips.
+  logical              :: timer_trace = .false.
+  logical, allocatable :: timer_trace_id(:)
+
 
 contains
 
@@ -212,6 +219,22 @@ contains
       stop
     endif
 
+    if (timer_trace .and. id <= size(timer_trace_id)) then
+      if (timer_trace_id(id)) then
+        block
+          integer :: trace_lvl
+          trace_lvl = 0
+#if(USE_OpenMP > 0)
+          trace_lvl = omp_get_level()
+#endif
+          write (0,'(A,1X,A,1X,A,I0,1X,A,I0,1X,A,1X,L1)')                &
+          &     'TIMER_TRACE:', 'start', trim(adjustl(timers(id)%name))//' ', &
+          &     trace_lvl, 'context=', current_context,                  &
+          &     'bit_set=', btest(current_context,id-1)
+        end block
+      end if
+    end if
+
 #if(USE_OpenMP > 0)
     ! The nested-context machinery (one shared context tree keyed on the
     ! master thread's nesting bitmask) is single-thread by construction.
@@ -267,6 +290,22 @@ contains
     integer, intent(in)    :: id
     type(timer), pointer   :: t
     type(context), pointer :: contexts(:), c
+
+    if (timer_trace .and. id <= size(timer_trace_id)) then
+      if (timer_trace_id(id)) then
+        block
+          integer :: trace_lvl
+          trace_lvl = 0
+#if(USE_OpenMP > 0)
+          trace_lvl = omp_get_level()
+#endif
+          write (0,'(A,1X,A,1X,A,I0,1X,A,I0,1X,A,1X,L1)')               &
+          &     'TIMER_TRACE:', 'stop', trim(adjustl(timers(id)%name))//' ', &
+          &     trace_lvl, 'context=', current_context,                 &
+          &     'bit_set=', btest(current_context,id-1)
+        end block
+      end if
+    end if
 
 #if(USE_OpenMP > 0)
     ! See start_timer: timer calls from inside OpenMP parallel regions
@@ -642,6 +681,22 @@ contains
          call add_timer('Matrix elements of \delta h: antisymmetric', T_spme_perturbed_asym)
          call add_timer('Matrix elements of \delta \Delta', T_spme_perturbed_pp)
       end if
+
+      block
+        integer :: k, envstat
+        call get_environment_variable('MOCCA_TIMER_TRACE', status=envstat)
+        timer_trace = (envstat == 0)
+        if (timer_trace) then
+          allocate(timer_trace_id(ntimers))
+          timer_trace_id = .false.
+          do k=1,ntimers
+            timer_trace_id(k) = index(timers(k)%name,'Perturbed densities') == 1 &
+                 &              .or. trim(timers(k)%name) == 'Density: ph'      &
+                 &              .or. trim(timers(k)%name) == 'Density: pp'
+          end do
+          write (0,*) 'TIMER_TRACE: enabled for ', count(timer_trace_id), ' timers'
+        end if
+      end block
 
    end subroutine initialize_all_timers
 
