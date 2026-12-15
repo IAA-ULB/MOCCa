@@ -764,6 +764,35 @@ jobs:
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.fam.out
           retention-days: 2
 
+  coulomb_unit_tests:
+    needs: [compile-mf-nuclei, compile-fam-nuclei]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'coulomb_unit_tests'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [NLO, NLO-TP]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up make.inc
+        run: cp make_include/make.inc.gnu-serial make.inc
+
+      - name: Run coulomb_unit_tests
+        run: |
+          cd testing/unit/
+          bash coulomb_unit_tests.sh ${{ matrix.CONFIG }}
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coulomb_unit_tests.${{ matrix.CONFIG }}.logs
+          path: testing/unit/logs/coulomb_unit_tests.${{ matrix.CONFIG }}.out
+          retention-days: 2
+
   fam_t0t3:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_t0t3'

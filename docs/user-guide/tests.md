@@ -148,6 +148,41 @@ Dirichlet interior path — run both to cover everything.
 bash derivatives_unit_tests.sh [CONFIG]
 ```
 
+### Coulomb Unit Tests
+
+| Test Script | Description | Default Parameters | Verification |
+|-------------|-------------|-------------------|--------------|
+| [`coulomb_unit_tests.sh`](../testing/unit/coulomb_unit_tests.sh) | Standalone tests of the Coulomb module: Slater exchange, Poisson solve, multipole boundary conditions | Configuration: NLO | Exit status; "ALL COULOMB UNIT TESTS PASSED" |
+
+The driver is compiled on the fly and linked against the configuration's
+mean-field objects (Coulombmod reaches the density/potential vector types
+through `densities`, whose dependency fan-out is too wide for a hand-picked
+module list); no full MOCCa run is needed. The tests are convention-free —
+they rely on exactness, linearity and symmetry, not on absolute far-field
+normalisations of the stored-wedge reflection conventions:
+
+- the Slater exchange potential reproduces its analytic formula pointwise and
+  vanishes for `coultreatment = 2`;
+- `coultreatment = 0` leaves the potential arrays untouched;
+- a zero charge density yields zero direct and exchange potentials;
+- the Poisson solve is linear in the source (boundary data included);
+- the multipole boundary expansion of `coulomb_bound` agrees to machine
+  precision with an independent accumulation of the same sum, for even and
+  odd sources alike (pins the symmetry-sector moment selection, the `fac`
+  prefactor and the `r^(2l+1)` factors);
+- the complex gateway `solve_coulomb_worker_complex` equals the separate
+  real solves of the real and imaginary parts;
+- the `setup_coulomb` / `clean_coulomb` cycle rebuilds the geometry tables
+  (r grid, spherical harmonics) identically.
+
+As for the derivatives tests, run an all-reduced configuration (NLO) and one
+with a full-line axis (NLO-TP) to cover both geometry paths.
+
+**Usage:**
+```bash
+bash coulomb_unit_tests.sh [CONFIG]
+```
+
 ---
 
 ## Integration Tests
