@@ -272,7 +272,10 @@ contains
 
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
     t => timers(id)
-    if (.not. btest(current_context,id-1)) stop "Error: timer already stopped"
+    if (.not. btest(current_context,id-1)) then
+       write (0,*) "Error: timer ", trim(adjustl(t%name)), " was already stopped"
+       stop
+    end if
     contexts => t%contexts
 
     current_context = ibclr(current_context, id-1)
