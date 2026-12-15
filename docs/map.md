@@ -97,3 +97,11 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.
+- The off-diagonal density routines (`densit_offdiag_ph_symmetric/_antisymmetric`,
+  densities_perturbed.f90) index the derivative arrays with the local spwf
+  index regardless of `store_derivatives`; with derivatives not stored the
+  arrays hold a single spwf slot and the run reads out of bounds (segfault
+  under -O3, bounds error under -fbounds-check). FAM runs call these at
+  start-up, so a FAM executable must be run with `store_derivatives=.true.`
+  (the default); the diagonal-density path used by the mf executable derives
+  on the fly and tolerates `.false.`.
