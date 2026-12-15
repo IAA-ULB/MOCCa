@@ -229,7 +229,7 @@ famfile='S_20.fam'
 /
 &fam
 omega=25.0
-smear=1.0
+smear=3.0
 l=0
 m=0
 maxiter=200
@@ -290,7 +290,7 @@ famfile='S_20.T.fam'
 /
 &fam
 omega=25.0
-smear=1.0
+smear=3.0
 l=0
 m=0
 maxiter=200
@@ -346,7 +346,7 @@ famfile='S_20.P.fam'
 /
 &fam
 omega=25.0
-smear=1.0
+smear=3.0
 l=0
 m=0
 maxiter=200
