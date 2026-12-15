@@ -206,6 +206,12 @@ contains
     type(context), pointer :: contexts(:), c
     integer :: i, nc
 
+    if (id < 1 .or. id > ntimers) then
+      print *, "Error: invalid timer id"
+      print *, id
+      stop
+    endif
+
 #if(USE_OpenMP > 0)
     ! The nested-context machinery (one shared context tree keyed on the
     ! master thread's nesting bitmask) is single-thread by construction.
@@ -213,14 +219,12 @@ contains
     ! entirely rather than racing on the shared context table; the time
     ! of OMP-parallel work shows up in the "(internal)" time of the
     ! enclosing, serially-timed section.
-    if (omp_get_level() > 0) return
+    if (omp_get_level() > 0) then
+       write (0,*) 'TIMER: skipped start of ', trim(adjustl(timers(id)%name)), &
+       &           ' at OMP level ', omp_get_level()
+       return
+    end if
 #endif
-
-    if (id < 1 .or. id > ntimers) then
-      print *, "Error: invalid timer id"
-      print *, id
-      stop
-    endif
     t => timers(id)
     if (btest(current_context,id-1)) then
        write (0,*) "Error: timer ", trim(adjustl(t%name)), " Already running"
@@ -267,7 +271,11 @@ contains
 #if(USE_OpenMP > 0)
     ! See start_timer: timer calls from inside OpenMP parallel regions
     ! are skipped rather than racing on the shared context table.
-    if (omp_get_level() > 0) return
+    if (omp_get_level() > 0) then
+       write (0,*) 'TIMER: skipped stop of ', trim(adjustl(timers(id)%name)), &
+       &           ' at OMP level ', omp_get_level()
+       return
+    end if
 #endif
 
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
