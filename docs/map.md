@@ -139,6 +139,19 @@ hand-maintained contracts and gotchas. Regenerate the index with
   pair onto the lower-index-ket value before use; any consumer of the
   raw matrix (DSYEV reads a single triangle; the HFB solvers) must
   receive the symmetrised form.
+- Build staleness is content-based: `build/<CONFIG>/stamps/*.srcstamp`
+  (sha256 of each `src_orig` file) and `inputs.stamp` (sha256 of the
+  config, generator sources, functional and make.inc) gate the Hephaestos
+  and compile rules, so a fresh git checkout with identical content does
+  not retrigger anything. Stamps are `.SECONDARY`; if you add a source
+  file, nothing to do — the stamp pattern covers it. Deleting `stamps/`
+  costs one full rebuild.
+- Every file listed in `MF_SRC`/`FAM_SRC` that is not in
+  `no_process_files` must have a dispatch branch in `preprocess()`
+  (`src_heph/preprocess.py`); Hephaestos called on a file with no branch
+  silently produces nothing, and with content stamps such a rule refires
+  on every build. The `functional_*.f90` submodules share the parent's
+  branch for this reason.
 - The off-diagonal density routines (`densit_offdiag_ph_symmetric/_antisymmetric`,
   densities_perturbed.f90) index the derivative arrays with the local spwf
   index regardless of `store_derivatives`; with derivatives not stored the
