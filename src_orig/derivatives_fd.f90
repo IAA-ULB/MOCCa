@@ -163,6 +163,7 @@ contains
 #endif
 
     call build_coulomb_eigens
+    call set_coulomb_offsets
 
  end subroutine initialize_fd_laplacian
 
@@ -183,8 +184,25 @@ contains
     fd_order = 0
     fd_wtol  = 0.0_dp
     nrowX = 0 ; nrowY = 0 ; nrowZ = 0
+    coul_offset_x = 0 ; coul_offset_y = 0 ; coul_offset_z = 0
 
  end subroutine clean_fd_laplacian
+
+ module subroutine set_coulomb_offsets()
+    !---------------------------------------------------------------------------
+    ! Set the offsets of the physical mesh inside the enlarged Coulomb box:
+    ! BC boundary points on every represented axis, zero on symmetry-reduced
+    ! axes, where the physical mesh starts directly at the symmetry plane.
+    ! The single owner of this rule; the caller-side copies it replaced lived
+    ! in coulomb.f90's setup_coulomb and coulomb_solver.
+    !---------------------------------------------------------------------------
+    use geninfo, only: reduX, reduY, reduZ
+
+    coul_offset_x = BC ; if(reduX == 1) coul_offset_x = 0
+    coul_offset_y = BC ; if(reduY == 1) coul_offset_y = 0
+    coul_offset_z = BC ; if(reduZ == 1) coul_offset_z = 0
+
+ end subroutine set_coulomb_offsets
 
  module function coulomb_laplacian(f, sx, sy, sz) result(lf)
     !---------------------------------------------------------------------------

@@ -334,6 +334,15 @@ module derivatives
       real(KIND=dp)              :: b(nx,ny,nz)
     end function coulomb_boundary_fold
 
+    !---------------------------------------------------------------------------
+    ! Set the offsets of the physical mesh inside the enlarged Coulomb box:
+    ! BC boundary points on every represented axis, zero on symmetry-reduced
+    ! axes. Idempotent; called at the end of initialize_fd_laplacian, so the
+    ! offsets are valid whenever the stencil is.
+    !---------------------------------------------------------------------------
+    module subroutine set_coulomb_offsets()
+    end subroutine set_coulomb_offsets
+
     ! Release the stencil of the finite-difference Laplacian.
     module subroutine clean_fd_laplacian()
     end subroutine clean_fd_laplacian

@@ -8,6 +8,62 @@ submodule (functional) functional_energy
 implicit none
 contains
 
+ module function coulomb_energy_direct(R, F) result(CEnergy)
+    !---------------------------------------------------------------------------
+    ! Calculate the (direct) electrostatic energy of the system.
+    !
+    ! Input:
+    !     R: Densityvector (which contains the charge density)
+    !     F: Potentialvector (which contains the Coulomb potential)
+    !
+    ! Output:
+    !     CEnergy: the direct Coulomb energy of the nucleus
+    !---------------------------------------------------------------------------
+    use derivatives, only: coul_offset_x, coul_offset_y, coul_offset_z
+
+    type(DensityVector), intent(in)   :: R
+    type(PotentialVector), intent(in) :: F
+    real(KIND=dp) :: CEnergy
+    integer       :: i,j,k, ox, oy, oz
+
+    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+
+    CEnergy = 0.0_dp
+    ! The call to DBLE is superfluous for mean-field calculations but
+    ! makes the conversion to real numbers explicit for FAM calculations.
+    do k=1,nz
+        do j=1,ny
+            do i=1,nx
+                CEnergy = CEnergy + DBLE(R%chargedensity(i,j,k)) *   &
+                &                   DBLE(F%CoulombPotential(i+ox,j+oy,k+oz))
+            enddo
+        enddo
+    enddo
+    CEnergy = CEnergy * dv * 0.5_dp
+ end function coulomb_energy_direct
+
+ module function coulomb_energy_exchange(R) result(CEnergy)
+    !---------------------------------------------------------------------------
+    ! Calculate the (exchange) electrostatic energy of the system in the Slater
+    ! approximation.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !    R :  a set of mean-field densities
+    !---------------------------------------------------------------------------
+    use parameterization, only: e2, pi, coultreatment
+
+    type(DensityVector), intent(in) ::R
+    real(KIND=dp) :: factor, CEnergy
+
+    CEnergy = 0.0_dp
+    if(coultreatment.ne.1) return
+
+    factor  = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*dv
+    ! The call to DBLE is superfluous for mean-field calculations but
+    ! takes care of FAM calculations.
+    CEnergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
+ end function coulomb_energy_exchange
+
  module subroutine CalcEnergy(Rin, Fin, calc_expensive)
     !---------------------------------------------------------------------------
     ! Calculate (i)   the energy
@@ -37,7 +93,6 @@ contains
     !---------------------------------------------------------------------------
     use momentsofinertia, only: calcJ2andBelyaev, calcrigid
     use fission_MOI, only: calc_collective_inertia
-    use Coulombmod
     use densities
 
     logical, intent(in) :: calc_expensive

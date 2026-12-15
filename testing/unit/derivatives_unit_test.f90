@@ -163,12 +163,7 @@ contains
     do order=1,4
       call clean_fd_laplacian
       call initialize_fd_laplacian(order)
-
-      ! Geometry of the enlarged box, as set by setup_coulomb
-      coul_offset_x = BC ; coul_offset_y = BC ; coul_offset_z = BC
-      if(reduX == 1) coul_offset_x = 0
-      if(reduY == 1) coul_offset_y = 0
-      if(reduZ == 1) coul_offset_z = 0
+      call set_coulomb_offsets
 
       bx = nx + BC + coul_offset_x
       by = ny + BC + coul_offset_y
@@ -379,12 +374,8 @@ contains
     do order=1,4
       call clean_fd_laplacian
       call initialize_fd_laplacian(order)
+      call set_coulomb_offsets
 
-      ! Geometry of the enlarged box, as in test_fd_polynomials
-      coul_offset_x = BC ; coul_offset_y = BC ; coul_offset_z = BC
-      if(reduX == 1) coul_offset_x = 0
-      if(reduY == 1) coul_offset_y = 0
-      if(reduZ == 1) coul_offset_z = 0
       ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
       bx = nx + BC + ox ; by = ny + BC + oy ; bz = nz + BC + oz
 
@@ -482,10 +473,7 @@ contains
     call system_clock(tstop)
     t_init = real(tstop-tstart, KIND=dp)/real(trate, KIND=dp)
 
-    coul_offset_x = BC ; coul_offset_y = BC ; coul_offset_z = BC
-    if(reduX == 1) coul_offset_x = 0
-    if(reduY == 1) coul_offset_y = 0
-    if(reduZ == 1) coul_offset_z = 0
+    call set_coulomb_offsets
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
     bx = nx + BC + ox ; by = ny + BC + oy ; bz = nz + BC + oz
 

@@ -45,7 +45,7 @@ module Coulombmod
  !   (2) => Only direct
  !==============================================================================
 
- use geninfo,          only: nx, ny, nz, dx, dp, stp
+ use geninfo,          only: nx, ny, nz, dp, stp
  use derivatives,      only: BC, coul_offset_x, coul_offset_y, coul_offset_z, &
  &                           initialize_fd_laplacian, coulomb_laplacian, &
  &                           coulomb_inv_laplacian, coulomb_boundary_fold, &
@@ -58,12 +58,10 @@ module Coulombmod
 
  public
  !------------------------------------------------------------------------------
- !Precision required of the Coulomb Solvers; gets dynamically set as a function
- ! of dx down below
- real(KIND=dp)              :: Prec
- ! The geometry of the enlarged Coulomb box: BC and the coul_offset_* offsets
- ! of the physical mesh, together with the finite-difference stencil that
- ! applies to it, are provided by the derivatives module.
+ ! Flag telling whether the enlarged-box geometry (the r grid and the
+ ! spherical-harmonics table) has been built; reset by clean_coulomb.
+ !------------------------------------------------------------------------------
+ logical :: geometry_initialised = .false.
  !------------------------------------------------------------------------------
  ! Arrays containing,
  ! 1) the values of the spherical harmonics on the extended mesh and
@@ -74,7 +72,6 @@ module Coulombmod
  !------------------------------------------------------------------------------
  ! Coordinates of the mesh in the enlarged coulomb box.
  real(KIND=dp), allocatable :: coulmeshx(:), coulmeshy(:), coulmeshz(:)
- real(KIND=dp), allocatable :: coulgrid(:,:)
  !------------------------------------------------------------------------------
  ! Maximum l of the multipole moments to use in the boundary conditions
  ! Currently hardcoded at 8: does not cost anything CPU-time wise and
@@ -264,15 +261,13 @@ contains
     ! enlarged Coulomb box.
     call initialize_fd_laplacian(coulorder)
 
-
-    ! Determine the offsets of the original mesh inside the larger Coulomb mesh
-    coul_offset_x = BC ; coul_offset_Y = BC ; coul_offset_z = BC
-
-    ! If any given axis is not actually represented in computer memory, the
-    ! offset of the mesh in that direction is zero.
-$REDUX  coul_offset_x = 0
-$REDUY  coul_offset_y = 0
-$REDUZ  coul_offset_z = 0
+    !---------------------------------------------------------------------------
+    ! Early return if possible
+    if(coultreatment.eq.0) then
+       call stop_timer(T_coulomb)
+       return
+    endif
+    !---------------------------------------------------------------------------
 
     if(.not.allocated(Source)) then
         allocate(Source(nx+BC+coul_offset_x, &
@@ -281,12 +276,6 @@ $REDUZ  coul_offset_z = 0
         Source = 0.0_dp
     endif
 
-    !---------------------------------------------------------------------------
-    ! Early return if possible
-    if(coultreatment.eq.0) then
-       call stop_timer(T_coulomb)
-       return
-    endif
     !---------------------------------------------------------------------------
     ! Set up the source term: - 4 * pi * charge_density
     ! Note that this is set up in the middle of the box, i.e. no source density
@@ -419,19 +408,15 @@ $REDUZ  coul_offset_z = 0
     use geninfo,            only: inimesh
     use sphericalharmonics, only: generate_spherical_harmonics
     use moments,            only: QuantisationAxis, SecondaryAxis
-    use densities,          only: sx_rho, sy_rho, sz_rho
 
     type(PotentialVector), intent(inout) :: F
     integer       :: i,j,k, ox, oy, oz
+    real(KIND=dp), allocatable :: coulgrid(:,:)  ! inimesh coordinate table; unused here
 
-    ! Determine the offsets of the original mesh inside the larger Coulomb mesh
-    coul_offset_x = BC ; coul_offset_Y = BC ; coul_offset_z = BC
-
-    ! If any given axis is not represented, the offset of the mesh in that
-    ! direction is zero.
-$REDUX  coul_offset_x = 0
-$REDUY  coul_offset_y = 0
-$REDUZ  coul_offset_z = 0
+    ! Build the finite-difference stencil for the requested discretisation
+    ! order (no-op when already built); this fixes BC and the offsets of the
+    ! physical mesh inside the enlarged Coulomb box.
+    call initialize_fd_laplacian(coulorder)
 
     ox = nx+BC+coul_offset_x
     oy = ny+BC+coul_offset_y
@@ -447,17 +432,9 @@ $REDUZ  coul_offset_z = 0
     F%CoulombPotential = 0.0_dp
     F%ExchangePotential = 0.0_dp
     !---------------------------------------------------------------------------
-    ! Precision desired of the Coulomb solver
-#if( $FAM == 1 )
-    prec = 1.d-30/(dx**3)  ! The precision of the coulomb solver is the determining
-                           ! factor in the 'linearity' of the FAM iteration
-#else
-    prec = 1.d-12/(dx**3)  ! precision for the solver is not important when doing mean-field calculations
-#endif
-    !---------------------------------------------------------------------------
     ! Set-up the value of r on the Coulomb mesh.
 #if(USE_Periodic == 0)
-    if(.not. allocated(r)) then
+    if(.not. geometry_initialised) then
       call inimesh(coulmeshx,coulmeshy,coulmeshz,nx+BC+coul_offset_x, &
       &                                          ny+BC+coul_offset_y, &
       &                                          nz+BC+coul_offset_z, &
@@ -478,6 +455,8 @@ $REDUZ  coul_offset_z = 0
       call generate_spherical_harmonics(max_moment_coulomb,ox,oy,oz,                         &
       &                          coulmeshx,coulmeshy, coulmeshz,spherical_harmonics_coulomb, &
       &                          QuantisationAxis,SecondaryAxis)
+
+      geometry_initialised = .true.
     endif
 #endif
 
@@ -537,7 +516,14 @@ $REDUZ  coul_offset_z = 0
     !
     ! where I used that Im (Y_00) = 0.
     !
-    ! TODO: document normalisation!
+    ! Normalisation: the moments accumulated below are
+    !
+    !   Qlm = - (dv/(2l+1)) sum source(r') Y^m_l(r')
+    !
+    ! i.e. they carry both the -4*pi*e2 factor of the source term and the
+    ! 1/(2l+1) of the solid-harmonics normalisation N = sqrt(4*pi/(2l+1)),
+    ! which is why the boundary values are fac*Qlm*Y^m_l / r^(2l+1) with
+    ! fac = 2 - delta_{m0}.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Input:
     !   source    : source charge density to compute boundary conditions for
@@ -546,9 +532,6 @@ $REDUZ  coul_offset_z = 0
     ! Output:
     !   coulomb_potential : the potential with boundary conditions applied.
     !---------------------------------------------------------------------------
-    use folding
-    use vectors, only: DensityVector, PotentialVector
-    use sphericalharmonics, only : generate_spherical_harmonics
     use moments,            only : QuantisationAxis, SecondaryAxis
     use moments,            only : figure_out_multipole_moments
 
@@ -620,12 +603,10 @@ $FULLZ     if(k.gt.nz+BC) condition =.true.
           enddo
 
           Qlm = Qlm * dv/(2*l+1) ! volume element and normalisation
-          !print *, 'Multipole moment in Coulomb', l, m, im, ' = ', Qlm, sx, sy, sz
 
           ! The prefactor +/-(2 - \delta_{m 0})
           fac = 1
           if(m  .ne. 0) fac =    2 ! Real parts of Q_lm and Q_l(-m) are identical
-          !if(im .eq. 1) fac = -fac ! Imaginary parts obtain a minus sign
 
           do k=1,oz
             do j=1,oy
@@ -657,28 +638,12 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
  end subroutine coulomb_bound
 
  function coulomb_energy_direct(R, F) result(CEnergy)
-    !---------------------------------------------------------------------------
-    ! Calculate the (direct) electrostatic energy of the system.
-    !
-    ! Input:
-    !     R: Densityvector (which contains the charge density)
-    !     F: Potentialvector (which contains the Coulomb potential)
-    !
-    ! Output:
-    !     CEnergy: the direct Coulomb energy of the nucleus
-    !---------------------------------------------------------------------------
-    use vectors, only: DensityVector, PotentialVector
-
     type(DensityVector), intent(in)   :: R
     type(PotentialVector), intent(in) :: F
     real(KIND=dp) :: CEnergy
     integer       :: i,j,k, ox, oy, oz
 
-    ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
-
     CEnergy = 0.0_dp
-    ! The call to DBLE is superfluous for mean-field calculations but
-    ! makes the conversion to real numbers explicit for FAM calculations.
     do k=1,nz
         do j=1,ny
             do i=1,nx
@@ -689,28 +654,6 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
     enddo
     CEnergy = CEnergy * dv * 0.5_dp
  end function coulomb_energy_direct
-
- function coulomb_energy_exchange(R) result(CEnergy)
-    !---------------------------------------------------------------------------
-    ! Calculate the (exchange) electrostatic energy of the system in the Slater
-    ! approximation.
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !    R :  a set of mean-field densities
-    !---------------------------------------------------------------------------
-    use vectors, only: DensityVector
-
-    type(DensityVector), intent(in) ::R
-    real(KIND=dp) :: factor, Cenergy
-
-    Cenergy = 0.0_dp
-    if(coultreatment.ne.1) return
-
-    factor  = -0.75d0*(3.0d0/pi)**(1.0d0/3.0d0)*e2*dv
-    ! The call to DBLE is superfluous for mean-field calculations but
-    ! takes care of FAM calculations.
-    Cenergy = factor*sum(DBLE(R%chargedensity**(4.0d0/3.0d0)))
- end function coulomb_energy_exchange
 
  subroutine solve_coulomb_direct(Solution, SourceTerm, sx, sy, sz)
     !---------------------------------------------------------------------------
@@ -753,9 +696,11 @@ $FULLZ          if(k.gt.nz+BC) condition =.true.
 
   subroutine clean_coulomb()
 
-    if(allocated(r))                 deallocate(r)
+    if(allocated(r))                           deallocate(r)
+    if(allocated(spherical_harmonics_coulomb)) deallocate(spherical_harmonics_coulomb)
     call clean_fd_laplacian()
     if(allocated(coulmeshx))         deallocate(coulmeshx, coulmeshy, coulmeshz)
+    geometry_initialised = .false.
 
   end subroutine clean_coulomb
 
