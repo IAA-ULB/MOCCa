@@ -1268,7 +1268,6 @@ $N3ALL end subroutine Derive_tot_1D
     integer, intent(in)        :: px(4)
     integer                    :: m
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     do m=1,2
      call Derive_X_1D_periodic(f(:,2*m-1:2*m), px(2*m-1:2*m), fx(:,2*m-1:2*m))
@@ -1278,7 +1277,6 @@ $N3ALL end subroutine Derive_tot_1D
      call Derive_X_single_1D(f(:,m), px(m), fx(:,m))
     enddo
 #endif
-    call stop_timer(T_der_kernel)
  end subroutine Derive_X_spwf
 
  subroutine Derive_X_spwf_acc(f, px, fx, coef)
@@ -1297,7 +1295,6 @@ $N3ALL end subroutine Derive_tot_1D
     integer                      :: m, s1, s2
     real(KIND=dp), pointer, contiguous :: f2(:,:), x2(:,:), fr(:,:), fi(:,:), gr(:,:), gi(:,:)
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     ! Component pairs (2m-1,2m) form one complex function each; real and
     ! imaginary parts live in separate contiguous blocks (zero-copy views).
@@ -1321,7 +1318,6 @@ $N3ALL end subroutine Derive_tot_1D
      call dgemm('N','N',nx,ny*nz,nx, coef, derX(1,1,s1),nx, f2,nx, 1.0d0,x2,nx)
     enddo
 #endif
-    call stop_timer(T_der_kernel)
  end subroutine Derive_X_spwf_acc
 
   subroutine Derive_Y_single_3D(f, py, fy)
@@ -1474,7 +1470,6 @@ $N3ALL end subroutine Derive_tot_1D
     integer, intent(in)                :: py(4)
     integer                            :: m
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     do m=1,2
      call Derive_Y_1D_periodic(f(:,2*m-1:2*m), py(2*m-1:2*m), fy(:,2*m-1:2*m))
@@ -1484,7 +1479,6 @@ $N3ALL end subroutine Derive_tot_1D
      call Derive_Y_single_1D(f(:,m), py(m), fy(:,m))
     enddo
 #endif
-    call stop_timer(T_der_kernel)
 
  end subroutine Derive_Y_spwf
 
@@ -1507,7 +1501,6 @@ $N3ALL end subroutine Derive_tot_1D
     real(KIND=dp), pointer, contiguous :: fyp(:,:), cyp(:,:)
     real(KIND=dp), pointer, contiguous :: fr(:,:), fi(:,:), gr(:,:), gi(:,:)
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     ! Component pairs (2m-1,2m) form one complex function each; one
     ! accumulating product quadruple per z-plane, as in Derive_Y_spwf.
@@ -1539,7 +1532,6 @@ $N3ALL end subroutine Derive_tot_1D
      enddo
     enddo
 #endif
-    call stop_timer(T_der_kernel)
  end subroutine Derive_Y_spwf_acc
 
   subroutine Derive_Z_single_3D(f, pz, fz)
@@ -1680,7 +1672,6 @@ $N3ALL end subroutine Derive_tot_1D
     integer, intent(in)        :: pz(4)
     integer                    :: m
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     do m=1,2
      call Derive_Z_1D_periodic(f(:,2*m-1:2*m), pz(2*m-1:2*m), fz(:,2*m-1:2*m))
@@ -1690,7 +1681,6 @@ $N3ALL end subroutine Derive_tot_1D
      call Derive_Z_single_1D(f(:,m), pz(m), fz(:,m))
     enddo
 #endif
-    call stop_timer(T_der_kernel)
  end subroutine Derive_Z_spwf
 
  subroutine Derive_Z_spwf_acc(f, pz, fz, coef)
@@ -1710,7 +1700,6 @@ $N3ALL end subroutine Derive_tot_1D
     real(KIND=dp), pointer, contiguous :: f2(:,:), x2(:,:)
     real(KIND=dp), pointer, contiguous :: fr(:,:), fi(:,:)
 
-    call start_timer(T_der_kernel)
 #if(USE_Periodic>0)
     ! Component pairs (2m-1,2m) form one complex function each; the box is
     ! viewed as (nx*ny,nz), one accumulating product quadruple per pair.
@@ -1734,7 +1723,6 @@ $N3ALL end subroutine Derive_tot_1D
      call dgemm('N','T',nx*ny,nz,nz, coef, f2,nx*ny, derZ(1,1,s1),nz, 1.0d0,x2,nx*ny)
     enddo
 #endif
-    call stop_timer(T_der_kernel)
  end subroutine Derive_Z_spwf_acc
 
  subroutine Derive_lap_3D(f, px, py, pz, df)
@@ -1848,12 +1836,10 @@ $N3ALL end subroutine Derive_tot_1D
     integer, intent(in)        :: px,py,pz
     real(KIND=dp), pointer, contiguous :: f3(:,:,:), df3(:,:,:)
 
-    call start_timer(T_der_kernel)
     f3(1:nx,1:ny,1:nz)   => f
     df3(1:nx,1:ny,1:nz)  => df
 
     call Derive_lap_3d(f3, px,py,pz,df3)
-    call stop_timer(T_der_kernel)
 
  end subroutine Derive_lap_1d
  
@@ -1879,12 +1865,10 @@ $N3ALL end subroutine Derive_tot_1D
     integer, intent(in)        :: px,py,pz
     complex(KIND=dp), pointer     :: f3(:,:,:), df3(:,:,:)
 
-    call start_timer(T_der_kernel)
     f3(1:nx,1:ny,1:nz)   => f
     df3(1:nx,1:ny,1:nz)  => df
 
     call Derive_lap_3d_complex(f3, px,py,pz,df3)
-    call stop_timer(T_der_kernel)
 
  end subroutine Derive_lap_1d_complex
 
@@ -1991,12 +1975,10 @@ $N3ALL end subroutine Derive_tot_1D
     real(KIND=dp), intent(in), optional :: shift
     real(KIND=dp), pointer, contiguous :: f3(:,:,:), df3(:,:,:)
 
-    call start_timer(T_der_kernel)
     f3(1:nx,1:ny,1:nz)   => f
     df3(1:nx,1:ny,1:nz)  => df
 
     call Derive_inv_lap_3d(f3, px,py,pz,df3, shift)
-    call stop_timer(T_der_kernel)
 
  end subroutine Derive_inv_lap_1d
 
