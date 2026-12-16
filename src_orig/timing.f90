@@ -423,7 +423,7 @@ contains
        t => timers(id)
        do ic=1,size(t%contexts)
           c => t%contexts(ic)
-          if (all(c%key == 0)) total = total + c%tsum
+          if (c%in_use .and. all(c%key == 0)) total = total + c%tsum
        end do
     end do
   end subroutine calc_total_time
@@ -506,7 +506,7 @@ contains
        t => timers(id)
        do ic=1,size(t%contexts)
           c => t%contexts(ic)
-          if (all(c%key == icontext)) then
+          if (c%in_use .and. all(c%key == icontext)) then
              nsub = nsub + 1
              tsub = tsub + c%tsum
              isubcontext = icontext
