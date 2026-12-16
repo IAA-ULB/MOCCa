@@ -13,7 +13,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | Module | File | Procedures | Uses |
 |---|---|---|---|
 | BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration, BCSQPEnergies, ... +5 more | pairingcutoffs, vectors, wavefunctions |
-| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +8 more | derivatives, geninfo |
+| Coulombmod | `coulomb.f90` | get_coulomb_offsets, solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_complex, coulomb_solver, obtain_folded_potentials, ... +5 more | derivatives, geninfo |
 | GenInfo | `geninfo.f90` | ReadGenInfo, setup_mesh, vector_product, inimesh, find_nml_error, stp, ... +5 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
 | HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +13 more | HFB_direct, HFB_gradient, geninfo, pairingcutoffs, vectors, wavefunctions |
@@ -29,6 +29,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | compilation | `compilation.f90` |  | - |
 | constants | `constants.f90` |  | compilation |
 | convergence | `convergence.f90` | Converged | geninfo |
+| coulomb_kernels | `coulomb_kernels.f90` | coulomb_exchange_potential, coulomb_exchange_linear_response, direct_coulomb_energy_real, direct_coulomb_energy_cplx, exchange_coulomb_energy_real, exchange_coulomb_energy_cplx, ... +2 more | compilation |
 | cranking | `cranking.f90` | check_cranking, readcranking, updateAM, printcranking_init, PrintCranking, crank_spin_potential, ... +2 more | compilation, densities, derivatives, geninfo, nil8, pairing, wavefunctions |
 | densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo |
 | derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | geninfo |
@@ -97,3 +98,16 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.
+- `get_coulomb_offsets` (coulomb.f90) is the single owner of the
+  mesh-in-Coulomb-box geometry: it computes the per-axis offsets from the
+  `$REDU*` markers AND writes them to the `coul_offset_*` variables of the
+  derivatives module, which the FD machinery, the potential IO (IO.f90,
+  functional_io.f90) and IO_aux read. Any routine touching the offsets
+  must go through it, never reassign them from the markers inline.
+- The pure Coulomb kernels (exchange potential and linear response,
+  energies, multipole boundary values, complex split) live in the
+  marker-free `coulomb_kernels.f90`: they take geometry and constants as
+  explicit arguments, compile standalone against `compilation.f90` and are
+  tested by `testing/unit/coulomb_unit_tests.sh` (no configuration, no
+  Hephaestos pass). New numerics belong there; only build-variant
+  orchestration belongs in `Coulombmod`.
