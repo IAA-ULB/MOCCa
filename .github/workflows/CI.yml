@@ -764,6 +764,30 @@ jobs:
             testing/unit/logs/fam_unit_tests.${{ env.SUFFIX }}.fam.out
           retention-days: 2
 
+  coulomb_unit_tests:
+    # Standalone kernels: no Hephaestos pass and no executables needed
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'coulomb_unit_tests'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Run coulomb_unit_tests
+        run: |
+          cd testing/unit/
+          bash coulomb_unit_tests.sh
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coulomb_unit_tests.logs
+          path: |
+            testing/unit/logs/coulomb_unit_tests.out
+          retention-days: 2
+
   fam_t0t3:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_t0t3'
