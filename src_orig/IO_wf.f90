@@ -985,7 +985,7 @@ module IO_wf
     !------------------------------------------------------------------------------------
     use HDF5
     use HDF5_auxiliary, only : hdf5_write_attr_double_1d, hdf5_write_dataset_1d
-    use HDF5_auxiliary, only : hdf5_write_dataset_2d
+    use HDF5_auxiliary, only : hdf5_write_dataset_nd
     use wavefunctions,  only : HFPsi, nwt, dispersions, spenergies, sphamil, HFtransfo
     use pairing,        only : rho_can, Bogoliubov, cantransfo, configmatrix
     use pairing,        only : rho_pairing, kappa_pairing
@@ -1032,24 +1032,24 @@ module IO_wf
     if(MPI_Rank.eq.0) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! Information on the computational basis
-      call hdf5_write_dataset_2d(file_id,'sphamil'      , sphamil, nwt, nwt, 'wavefunctions/compbasis/')
+      call hdf5_write_dataset_nd(file_id,'sphamil'      , sphamil, [nwt,nwt], 'wavefunctions/compbasis/')
       select case(PairingType)
       case(0) ! HF
         ! Nothing to write for now
       case(1) ! BCS
         call hdf5_write_dataset_1d(file_id,'BCSgaps'  , BCSgaps,nwt,     'wavefunctions/compbasis/')
       case(2) ! HFB 
-        call hdf5_write_dataset_2d(file_id,'HFBgaps'  , HFBgaps,nwt, nwt,'wavefunctions/compbasis/')
+        call hdf5_write_dataset_nd(file_id,'HFBgaps'  , HFBgaps,[nwt,nwt],'wavefunctions/compbasis/')
         call hdf5_write_dataset_1d(file_id,'configmatrix' , configmatrix,nwt,'wavefunctions/compbasis/')
-        call hdf5_write_dataset_2d(file_id,'rho_pairing'  , rho_pairing, nwt, nwt, 'wavefunctions/compbasis/')
-        call hdf5_write_dataset_2d(file_id,'kappa_pairing', kappa_pairing, nwt, nwt, 'wavefunctions/compbasis/')
-        call hdf5_write_dataset_2d(file_id,'Bogoliubov'   , Bogoliubov , nwt, nwt, 'wavefunctions/compbasis/')
+        call hdf5_write_dataset_nd(file_id,'rho_pairing'  , rho_pairing, [nwt,nwt], 'wavefunctions/compbasis/')
+        call hdf5_write_dataset_nd(file_id,'kappa_pairing', kappa_pairing, [nwt,nwt], 'wavefunctions/compbasis/')
+        call hdf5_write_dataset_nd(file_id,'Bogoliubov'   , Bogoliubov , [nwt,nwt], 'wavefunctions/compbasis/')
       end select
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! Information on the HF basis
       call hdf5_write_dataset_1d(file_id,'spenergies' , spenergies  ,nwt,'wavefunctions/hfbasis/')
       call hdf5_write_dataset_1d(file_id,'dispersions', dispersions ,nwt,'wavefunctions/hfbasis/')
-      call hdf5_write_dataset_2d(file_id,'HFtransfo'  , HFtransfo   ,nwt, nwt, 'wavefunctions/hfbasis/')
+      call hdf5_write_dataset_nd(file_id,'HFtransfo'  , HFtransfo   ,[nwt,nwt], 'wavefunctions/hfbasis/')
       
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! Information on the canonical basis
