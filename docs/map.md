@@ -64,6 +64,20 @@ hand-maintained contracts and gotchas. Regenerate the index with
   pointer dispatched by `Strategy`) must set `gradientnorm` and `d2h` and
   update `hfpsi`, `spenergies`, `dispersions`; `deriveHF` after the call
   re-derives the HF derivative arrays.
+- With `store_derivatives = .true.` the derivative arrays `HFdPsi`/`HFddPsi`
+  hold one slot per locally-stored spwf and are filled once by `deriveHF`.
+  With `store_derivatives = .false.` they shrink to a ONE-SLOT SCRATCH
+  (last dim 1) whose contents are transient: the on-the-fly matrix-element
+  routines (`calc_sphamil_me_sym/_antisym`, `densit_offdiag_ph_*`) re-derive
+  derivatives into module-level twin arrays (`DendPsiI/J`, `DenddPsiI/J`)
+  rather than into `HFdPsi`, and nothing may read `HFdPsi` expecting stored
+  values. `calc_delta_me` still requires stored derivatives; the FAM driver
+  (`run_FAM`, fam_run.f90) stops when (Q)FAM with pairing is combined with
+  `store_derivatives = .false.`, and N2/N3LO delta expressions are not
+  treated in the on-the-fly path either.
+- `apply_sphamil_prec` with `onthefly = .true.` WRITES the freshly derived
+  derivatives into its `dpsi`/`ddpsi` arguments (`intent(inout)`); never pass
+  shared storage (e.g. an `HFdPsi` slot) that must retain its contents.
 - `apply_sphamil` (functional.f90) combines the potentials itself;
   `apply_sphamil_prec` expects pre-combined potentials (call
   `combine_potentials` first). `apply_sphamil_block` combines once for the

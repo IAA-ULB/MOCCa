@@ -974,6 +974,60 @@ jobs:
             testing/integration/logs/fam_strength_symmetry.HFB.om=10.eta=0.1.${{ env.SUFFIX }}.${{ matrix.PARAM }}.fam.omega=-.-.out
           retention-days: 2
 
+  fam_store_derivatives:
+    needs: [compile-mf-nuclei, compile-fam-nuclei]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_store_derivatives'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [LO, NLO]
+        COMPILER: [gfortran]
+        include:
+          - CONFIG: LO
+            PARAM: t0t3
+          - CONFIG: NLO
+            PARAM: SLy4
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download MF executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Download FAM executable
+        uses: actions/download-artifact@v7
+        with:
+          name: fam.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executables
+        run: |
+          chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+          chmod +x exec/fam.${{ env.SUFFIX }}.exe
+
+      - name: Run fam_store_derivatives test
+        run: |
+          cd testing/integration/
+          bash fam_store_derivatives.sh -p ${{ matrix.PARAM }} -e ${{ matrix.CONFIG }} --verbose
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fam_store_derivatives.${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/fam_store_derivatives=*.out
+            testing/integration/logs/fam_store_derivatives=*.out.bis
+            testing/integration/logs/fam_store_derivatives=*.fam.out
+          retention-days: 2
+
   fam_sc_symmetry:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_sc_symmetry'
