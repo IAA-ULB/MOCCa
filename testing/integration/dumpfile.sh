@@ -7,10 +7,12 @@
 #
 # Useage
 # ------
-#   bash dumpfile.sh [EXESUFFIX]
+#   bash dumpfile.sh [EXESUFFIX] [PARAM]
 #
 # where EXESUFFIX specifies the suffix of the executable to be used
 #            Example: "NLO" for "MOCCa.NLO.exe".
+# and   PARAM    specifies the parameterization to run with (default: SLy4).
+#            The nucleus is always O16, so N=Z=8 regardless of PARAM.
 #
 # Dependencies: minimal.sh input; python3 with h5py for the dataset checks.
 #-------------------------------------------------------------------------------
@@ -20,8 +22,11 @@ set -e
 # Basic starting point of all testing scripts
 source ../functions.sh
 
+# Parameterization: second argument, SLy4 by default
+param=${2:-SLy4}
+
 # Set up
-setup_test_env "dumpfile" "$1" "SLy4"
+setup_test_env "dumpfile" "$1" "$param"
 
 # Create runtime data: the minimal O16 calculation, with the dumpfile switched on
 cat << EOF > mocca.data
@@ -33,7 +38,7 @@ writedumpfile=.true.
 nx=12, ny=12, nz=12, dx=1.0
 /
 &func
-name_param='SLy4'
+name_param='$param'
 /
 &pairing
 /
