@@ -51,14 +51,14 @@ $WRITEPOTENTIALS
     integer(hid_t), intent(in)        :: file_id
     real(KIND=dp)                        :: pot(mv,4)
 
-    ! Hephaestos fills in a call to hdf5_write_dataset_Nd for every Skyrme potential
+    ! Hephaestos fills in a call to hdf5_write_dataset_nd for every Skyrme potential
 $WRITEPOTENTIALS_HDF5
 
     ! a little bit of extra work since the Coulomb potential is potentially
     ! defined on a bigger mesh
     pot = transfer_coulomb_mesh(F, .false.) 
-    call hdf5_write_dataset_2d(file_id, 'coulomb_potential', pot, &
-    &                     mv, 4, groupname='fields/potentials')
+    call hdf5_write_dataset_nd(file_id, 'coulomb_potential', pot, &
+    &                     [mv, 4], groupname='fields/potentials')
 
   end subroutine write_hdf5_potentials
 #endif

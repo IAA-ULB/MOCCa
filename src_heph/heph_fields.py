@@ -528,7 +528,6 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
 
         # HDF5 write: the mesh stays a single flat leading axis (x fastest, see
         # meshindex); tensor and isospin axes are written as real dataset dims
-        dic["WRITE_RANK"] = 2 + OrderOfDen(den)
 
         if fam_active:
             declaration = declaration + ts.field_decl_complex.substitute(dic)

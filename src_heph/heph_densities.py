@@ -907,7 +907,6 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
     # HDF5 write: the mesh stays a single flat leading axis (x fastest, see
     # meshindex); tensor and isospin axes are written as real dataset dims
     dic['DIM_COMP']  = dim + ',' + str(dic['ISOSIZE'])
-    dic['HDF5RANK'] = 2 + ndim
 
     #---------------------------------------------------------------------------
     # Get the declaration of the density and its derivatives right

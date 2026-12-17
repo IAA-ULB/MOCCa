@@ -456,15 +456,16 @@ contains
     if (error/=0) call report_hdf5_error(id, name, 'writing')
   end subroutine hdf5_write_dataset_2d
 
-  subroutine hdf5_write_dataset_3d(id, name, dset, n1, n2, n3, groupname)
+  subroutine hdf5_write_dataset_nd(id, name, dset, dims, groupname)
     !----------------------------------------------------------------------------
-    ! writes double precision dataset array dset(n1,n2,n3) to the hdf5 file
+    ! writes a double precision array of any rank to the hdf5 file, with the
+    ! dataspace given by dims. dset must be contiguous and of shape dims.
     !
     ! Input:
     ! id        : hid_t,  identifier of the hdf5 object (file, group)
     ! name      : string, name of the dataset; will get trimmed for superfluous spaces
     ! dset      : double precision array, value of the dataset
-    ! n1,n2,n3  : integer, dimensions of the array
+    ! dims      : integer, dimensions of the array (and of the dataspace)
     ! groupname : optional string, name of the group to write the dataset in
     !
     ! Output:
@@ -473,20 +474,19 @@ contains
     character(len=*), intent(in) :: name
     character(len=*), intent(in), optional :: groupname
     integer(hid_t), intent(in) :: id
-    integer,        intent(in) :: n1,n2,n3
-    real(kind=dp),  intent(in) :: dset(n1,n2,n3)
+    integer,        intent(in) :: dims(:)
+    real(kind=dp),  intent(in) :: dset(..)
     integer(hid_t)             :: space_id, dset_id, plist_id !identifiers
     integer                    :: error
-    integer(hsize_t), dimension(3) :: dims,data_dims
+    integer(hsize_t), dimension(size(dims)) :: dims_h
 
-    dims=[n1, n2, n3]
-    data_dims=[n1, n2, n3]
+    dims_h = int(dims, kind=hsize_t)
     ! Create dataspace for data_set
-    call h5screate_simple_f(3, dims, space_id, error)
-    if(error/=0) call stp('ERROR: h5screate_simple_f failed in hdf5_write_dataset_3d')
+    call h5screate_simple_f(size(dims), dims_h, space_id, error)
+    if(error/=0) call stp('ERROR: h5screate_simple_f failed in hdf5_write_dataset_nd')
     ! create property list
     call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, error)
-    if(error/=0) call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_3d')
+    if(error/=0) call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_nd')
     ! Create dataset with default properties "dset_id" is returned
     if(present(groupname)) then
       call h5dcreate_f(id, &
@@ -494,10 +494,16 @@ contains
     else
       call h5dcreate_f(id,trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
     endif
-    if(error/=0) call stp('ERROR: h5dcreate_f failed in hdf5_write_dataset_3d')
+    if(error/=0) call stp('ERROR: h5dcreate_f failed in hdf5_write_dataset_nd')
     ! Write dataset
-    call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, data_dims, error)
-    if(error/=0) call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_3d')
+    select rank (dset)
+    rank (1); call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, dims_h, error)
+    rank (2); call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, dims_h, error)
+    rank (3); call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, dims_h, error)
+    rank (4); call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, dims_h, error)
+    rank default; call stp('ERROR: rank > 4 not supported in hdf5_write_dataset_nd for name='//trim(name))
+    end select
+    if(error/=0) call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_nd for name='//trim(name))
     ! Close access to dataset
     call h5dclose_f(dset_id, error)
     ! Close access to data space
@@ -506,59 +512,7 @@ contains
     call h5pclose_f(plist_id, error)
 
     if (error/=0) call report_hdf5_error(id, name, 'writing')
-  end subroutine hdf5_write_dataset_3d
-
-  subroutine hdf5_write_dataset_4d(id, name, dset, n1, n2, n3, n4, groupname)
-    !----------------------------------------------------------------------------
-    ! writes double precision dataset array dset(n1,n2,n3,n4) to the hdf5 file
-    !
-    ! Input:
-    ! id        : hid_t,  identifier of the hdf5 object (file, group)
-    ! name      : string, name of the dataset; will get trimmed for superfluous spaces
-    ! dset      : double precision array, value of the dataset
-    ! n1..n4    : integer, dimensions of the array
-    ! groupname : optional string, name of the group to write the dataset in
-    !
-    ! Output:
-    ! none
-    !----------------------------------------------------------------------------
-    character(len=*), intent(in) :: name
-    character(len=*), intent(in), optional :: groupname
-    integer(hid_t), intent(in) :: id
-    integer,        intent(in) :: n1,n2,n3,n4
-    real(kind=dp),  intent(in) :: dset(n1,n2,n3,n4)
-    integer(hid_t)             :: space_id, dset_id, plist_id !identifiers
-    integer                    :: error
-    integer(hsize_t), dimension(4) :: dims,data_dims
-
-    dims=[n1, n2, n3, n4]
-    data_dims=[n1, n2, n3, n4]
-    ! Create dataspace for data_set
-    call h5screate_simple_f(4, dims, space_id, error)
-    if(error/=0) call stp('ERROR: h5screate_simple_f failed in hdf5_write_dataset_4d')
-    ! create property list
-    call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, error)
-    if(error/=0) call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_4d')
-    ! Create dataset with default properties "dset_id" is returned
-    if(present(groupname)) then
-      call h5dcreate_f(id, &
-           & groupname//'/'//trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
-    else
-      call h5dcreate_f(id,trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
-    endif
-    if(error/=0) call stp('ERROR: h5dcreate_f failed in hdf5_write_dataset_4d')
-    ! Write dataset
-    call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, data_dims, error)
-    if(error/=0) call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_4d')
-    ! Close access to dataset
-    call h5dclose_f(dset_id, error)
-    ! Close access to data space
-    call h5sclose_f(space_id, error)
-    ! close access to plist
-    call h5pclose_f(plist_id, error)
-
-    if (error/=0) call report_hdf5_error(id, name, 'writing')
-  end subroutine hdf5_write_dataset_4d
+  end subroutine hdf5_write_dataset_nd
 
   subroutine hdf5_read_attr_char(id, name, attribute, n)
     !----------------------------------------------------------------------------

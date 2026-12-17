@@ -610,7 +610,7 @@ subroutine write_hdf5_densities(file_id, R)
   integer(HID_T), INTENT(IN) :: file_id 
   type(DensityVector), intent(in) :: R
 
-    ! Hephaestos fills in a call to hdf5_write_dataset_Nd for every density
+    ! Hephaestos fills in a call to hdf5_write_dataset_nd for every density
 $WRITEDENSITIES_HDF5
 
 end subroutine write_hdf5_densities
