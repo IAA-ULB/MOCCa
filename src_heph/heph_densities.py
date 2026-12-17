@@ -263,6 +263,10 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
 
     Expression_sph_sym     = ''
     Expression_sph_antisym = ''
+    Expression_sph_sym_otf     = ''
+    Expression_sph_antisym_otf = ''
+    Expression_offdiag_antisymmetric_otf = ''
+    Expression_offdiag_symmetric_otf = ''
     BCSExpression          = ''
     HFBExpression          = ''
 
@@ -325,10 +329,21 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         e_off_sym   = off_diag_tuple[0]
         der_sym     = off_diag_tuple[4]
         iso_off_sym = off_diag_tuple[5]
+        # On-the-fly variant: the derivative spwfs of the outer (wave_i, slot 1)
+        # and inner (wave_j, slot 2) summation wavefunctions are read from
+        # scratch arrays; used when store_derivatives = .false.
+        off_diag_tuple = \
+        GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                                'wave_j'     , 'wave_i',                                   \
+                                '2', '1',so,fam_active,density_spwf_summation,
+                                complex_component=+1,weight='weight_sym', silent=True,
+                                left_der_suffix='J', right_der_suffix='I')
+        e_off_sym_otf = off_diag_tuple[0]
       else:
         e_off_sym   = ''
         der_sym     = ''
         iso_off_sym = ''
+        e_off_sym_otf = ''
 
       # (b) antisymmetric part
       if((not so.timelike) or TimeDen(Densities_needed[i])==-1):
@@ -342,16 +357,29 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         e_off_asym   = off_diag_tuple[0]
         der_asym     = off_diag_tuple[4]
         iso_off_asym = off_diag_tuple[5]
+        # On-the-fly variant: the derivative spwfs of the outer (wave_i, slot 1)
+        # and inner (wave_j, slot 2) summation wavefunctions are read from
+        # scratch arrays; used when store_derivatives = .false.
+        off_diag_tuple = \
+        GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                            'wave_j'     , 'wave_i',                                   \
+                            '2', '1',so,fam_active,density_spwf_summation,
+                             complex_component=-1,weight='weight_asym', silent=True,
+                             left_der_suffix='J', right_der_suffix='I')
+        e_off_asym_otf = off_diag_tuple[0]
       else:
         e_off_asym   = ''
         der_asym     = ''
         iso_off_asym = ''
+        e_off_asym_otf = ''
 
       # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       # Expressions required to evaluate the matrix elements of the single-particle
       # hamiltonian and pairing matrix Delta based on density-like expressions
       e_sph_sym     = ''
       e_sph_antisym = ''
+      e_sph_sym_otf     = ''
+      e_sph_antisym_otf = ''
       (t,t,left,right,t,t) = ParseOperators(Densities_needed[i], so.timelike)
       # TODO:  - [ ] write documentation!
       #        - [X] refactor this thing with loops
@@ -377,6 +405,13 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                                     'wave_j', 'wave_i',so,fam_active,density_spwf_summation,
                                     complex_component=+1, weight='potential', symmetrize=symsign, silent=True)
                 e_sph_sym += sph_tuple[0]
+                sph_tuple = \
+                GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                                    'wave_j', 'wave_i',                                     \
+                                    '1', '1',so,fam_active,density_spwf_summation,
+                                    complex_component=+1, weight='potential', symmetrize=symsign, silent=True,
+                                    left_der_suffix='J', right_der_suffix='I')
+                e_sph_sym_otf += sph_tuple[0]
             if(not(so.timelike) or TimeDen(Densities_needed[i])==-1 or 'P' in den):
                 # Antisymmetric parts of the perturbation of time-even mean-field densities are time-odd
                 # Antisymmetric parts of the perturbation of time-odd  mean-field densities are time-even
@@ -385,7 +420,14 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                                     'wave_j', 'wave_i',                                     \
                                     'wave_j', 'wave_i',so,fam_active,density_spwf_summation,
                                     complex_component=-1, weight='potential', symmetrize=symsign, silent=True)
-                e_sph_antisym += sph_tuple[0]       
+                e_sph_antisym += sph_tuple[0]
+                sph_tuple = \
+                GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                                    'wave_j', 'wave_i',                                     \
+                                    '1', '1',so,fam_active,density_spwf_summation,
+                                    complex_component=-1, weight='potential', symmetrize=symsign, silent=True,
+                                    left_der_suffix='J', right_der_suffix='I')
+                e_sph_antisym_otf += sph_tuple[0]
       else:
         # No explicit symmetrisation needed
         if((not so.timelike) or TimeDen(Densities_needed[i]) == 1):
@@ -395,6 +437,13 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                                 'wave_j', 'wave_i',so,fam_active,density_spwf_summation,
                                 complex_component=+1, weight='potential', symmetrize=0, silent=True)
             e_sph_sym += sph_tuple[0]
+            sph_tuple = \
+            GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                                'wave_j', 'wave_i',                                     \
+                                '1', '1',so,fam_active,density_spwf_summation,
+                                complex_component=+1, weight='potential', symmetrize=0, silent=True,
+                                left_der_suffix='J', right_der_suffix='I')
+            e_sph_sym_otf += sph_tuple[0]
         if((not so.timelike) or TimeDen(Densities_needed[i])==-1):
             sph_tuple = \
             GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
@@ -402,6 +451,13 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                                 'wave_j', 'wave_i',so,fam_active,density_spwf_summation,
                                 complex_component=-1, weight='potential', symmetrize=0, silent=True)
             e_sph_antisym += sph_tuple[0] # we only need the calculation of this density
+            sph_tuple = \
+            GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
+                                'wave_j', 'wave_i',                                     \
+                                '1', '1',so,fam_active,density_spwf_summation,
+                                complex_component=-1, weight='potential', symmetrize=0, silent=True,
+                                left_der_suffix='J', right_der_suffix='I')
+            e_sph_antisym_otf += sph_tuple[0] # we only need the calculation of this density
       if(verbose):
           print (' - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -')
 
@@ -439,13 +495,16 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         Expression                       = Expression                       + '\n' + e
         Expression_offdiag_symmetric     = Expression_offdiag_symmetric     + '\n' + e_off_sym
         Expression_offdiag_antisymmetric = Expression_offdiag_antisymmetric + '\n' + e_off_asym
+        Expression_offdiag_symmetric_otf = Expression_offdiag_symmetric_otf + '\n' + e_off_sym_otf
 
         Derivation                       = Derivation                       + der
         Derivation_offdiag_symmetric     = Derivation_offdiag_symmetric     + der_sym
         Derivation_offdiag_antisymmetric = Derivation_offdiag_antisymmetric + der_asym
         Expression_sph_sym               = Expression_sph_sym               + '\n' + e_sph_sym
         Expression_sph_antisym           = Expression_sph_antisym           + '\n' + e_sph_antisym
-
+        Expression_sph_sym_otf           = Expression_sph_sym_otf           + '\n' + e_sph_sym_otf
+        Expression_sph_antisym_otf       = Expression_sph_antisym_otf       + '\n' + e_sph_antisym_otf
+        Expression_offdiag_antisymmetric_otf = Expression_offdiag_antisymmetric_otf + '\n' + e_off_asym_otf
       if( not intermediate_status[i]):
         Initialisation = Initialisation + '\n' + ini
 
@@ -493,6 +552,10 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
 
     dic['EXPRESSION_SPH_SYM']     = Expression_sph_sym         # expression for the density-like calculation of the matrix elements of sph
     dic['EXPRESSION_SPH_ANTISYM'] = Expression_sph_antisym     # expression for the density-like calculation of the matrix elements of sph
+    dic['EXPRESSION_SPH_SYM_OTF']     = Expression_sph_sym_otf     # on-the-fly variants, derivatives read from scratch slots
+    dic['EXPRESSION_SPH_ANTISYM_OTF'] = Expression_sph_antisym_otf
+    dic['EXPRESSION_OFFDIAG_ANTISYMMETRIC_OTF'] = Expression_offdiag_antisymmetric_otf
+    dic['EXPRESSION_OFFDIAG_SYMMETRIC_OTF'] = Expression_offdiag_symmetric_otf
     # b) particle-particle densities in the BCS case
     dic['BCSEXPRESSION'   ] = BCSExpression            # single summation for mean-field calculations
     # c) particle-particle densities in the BCS case
@@ -715,7 +778,8 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
                          left_der_wave, right_der_wave, so,
                          fam_active, density_spwf_summation,  
                          complex_component=0, weight = 'weight',
-                         silent=False, symmetrize=0):
+                         silent=False, symmetrize=0,
+                         left_der_suffix=None, right_der_suffix=None):
     """
       Generate all the necessary strings to plug into FORTRAN source code 
       template Densities.f90.
@@ -752,6 +816,12 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
                                              reflection symmetries of the 
                                              generated density
       * symmetrize             : TODO document
+     * left/right_der_suffix : suffix appended to the derivative spwf array
+                               names (DendPsi etc.) of the left/right side.
+                               Used to generate the "on the fly" variants of
+                               the sphamil/off-diagonal expressions, where
+                               the derivatives are read from scratch arrays
+                               instead of the stored ones.
       - - - - - -- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       Output :
       
@@ -852,6 +922,15 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
 
     dic['LEFTWF']    = ArrayNames[ LeftOperator.derorder]
     dic['RIGHTWF']   = ArrayNames[RightOperator.derorder]
+    # A suffix redirects the derivative spwf references of this side to a
+    # scratch array (e.g. DendPsi -> DendPsiJ) for the "on the fly" variants
+    # of the matrix-element/off-diagonal expressions. The undifferentiated
+    # spwf references keep the standard names: the wavefunctions themselves
+    # are always stored.
+    if(left_der_suffix is not None and LeftOperator.derorder > 0):
+        dic['LEFTWF']  = dic['LEFTWF'] + left_der_suffix
+    if(right_der_suffix is not None and RightOperator.derorder > 0):
+        dic['RIGHTWF'] = dic['RIGHTWF'] + right_der_suffix
     if(LeftOperator.derorder == 0) :
         dic['LEFTWAVE']  = leftwave
     else:

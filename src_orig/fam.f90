@@ -721,9 +721,9 @@ contains
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! (6) calculate perturbed hamiltonian and pairing in the HF basis
     if (pairingtype==0) then ! FAM
-      
+
       ! construct the sp hamiltonian in HF basis
-      dHsp(:,:,1) = calc_sphamil_me( HFpsi, HFdpsi, HFddpsi,dFs, dFa, .false.)
+      dHsp(:,:,1) = calc_sphamil_me( HFpsi, HFdpsi, HFddpsi,dFs, dFa, .not. store_derivatives)
 
       if (fam_verbose > 0) print 12,  sum(abs(dHsp(:,:,1))**2), 0.0d0, 0.0d0
 
@@ -731,7 +731,7 @@ contains
       ! construct the sp hamiltonian + pairing fields in HF basis
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! \delta h, perturbation of the single-particle hamiltonian
-      dHsp(:,:,2) = calc_sphamil_me( HFpsi, HFdpsi, HFddpsi, dFs, dFa, .false.)
+      dHsp(:,:,2) = calc_sphamil_me( HFpsi, HFdpsi, HFddpsi, dFs, dFa, .not. store_derivatives)
 
       ! \delta \Delta^{+} -> stored 'as-is'
       dHsp(:,:,1) = calc_delta_me(   HFpsi, HFdpsi, HFddpsi, dF_pp_plus , .false.)
@@ -2513,6 +2513,5 @@ contains
     endif
 
   end subroutine print_all_fam_spmat
-
 
 end module fam
