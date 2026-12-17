@@ -1,171 +1,177 @@
-# Handoff — item 032: `store_derivatives=.false.` in the FAM executable
+# Handoff — item 032: `store_derivatives=.false.` in the FAM executable (v2)
 
 Repo: `/home/wouter/Codes/MOCCa`, branch `vibe/fam-store-derivatives-false`
-(off `development` @ 2fe2f14e). Org note:
-`/home/wouter/Nextcloud/org/mocca/spectrum/032_store_derivatives_false.org`
-(item 033 = constraints combination, explicitly out of scope for this session).
+(committed so far: only the first handoff doc, e51c0e91; all code changes are
+UNCOMMITTED working-tree changes). Org note:
+`/home/wouter/Nextcloud/org/mocca/spectrum/032_store_derivatives_false.org`.
+Item 033 (constraints) is explicitly out of scope.
 
-## Goal / success criterion
+## Goal
 
-Run an NLO FAM calculation with `store_derivatives=.false.` and get the same
-strength as with `.true.`. Benchmarking/optimisation is a LATER session.
-Constraints (item 033) are NOT to be handled.
+Run an NLO FAM calculation with `store_derivatives=.false.` giving the same
+strength as `.true.`. Benchmarking/optimisation later.
 
-## Diagnosis (complete — trust this)
+## MAJOR NEW FINDING SINCE HANDOFF v1 (read this first)
 
-In the NLO FAM path the stored `HFdPsi/HFddPsi` are consumed by exactly four
-places:
+The factor-2 bug from v1 is FIXED (double accumulation of
+`Expression_offdiag_antisymmetric_otf` in `heph_densities.py` removed).
+After that fix, a systematic A/B (O16 HF SLy4, 8^3 box dx=0.8, Q_20 @ 25 MeV)
+still gave different converged strengths: true 6.811335E-01 vs false
+6.744267E-01 (~1%), while the free response (`S_free` = 0.62468634895854303)
+and all symmetric perturbed densities are bit-identical.
 
-1. `calc_sphamil_me_sym/_antisym` (`src_orig/densities_sphamil.f90`) — called
-   from `fam.f90` `FAM_XY_to_dh` (~lines 726/734), `onthefly` dummy arg was
-   "[NOT IMPLEMENTED YET]".
-2. `densit_offdiag_ph_symmetric` — lives in `src_orig/densities_perturbed.f90`
-   (easy to miss; NOT in densities_offdiag.f90). Uses module pointers
-   `DenPsi/DendPsi/DenddPsi` (case-insensitive Fortran: `DenDPsi` == `DendPsi`)
-   with `der_index_i/j` wave slots.
-3. `densit_offdiag_ph_antisymmetric` (`src_orig/densities_offdiag.f90`), same
-   pointer/slot scheme.
-4. `calculate_spwf_dispersions` (`src_orig/evolution.f90` ~1560) — passes
-   `hfdpsi(:,:,:,wave)` slices to `apply_sphamil_prec` with `onthefly=.false.`.
+Extensive diagnostics (probe prints, all still in the working tree, tagged
+`DIAGPROBE/DIAGDH/DIAGME/DIAGARR/DIAGRHO/DIAGW/DIAGDERIVE/DIAGROUND`) traced
+the difference to **pre-existing corruption of the shared scratch slot 1 of
+`HFdPsi`**:
 
-With `store_derivatives=.false.`, `allocate_memory_derivatives`
-(`wavefunctions.f90:397`) allocates `HFdPsi/HFddPsi` with last dim 1 (a
-one-spwf scratch) — the arrays ARE allocated, just tiny. The pre-existing
-mean-field on-the-fly pattern is: `der_index = 1`, derive the current spwf
-into slot 1 with `Derive_tot(psi(:,k), sx(k,wave), sy(k,wave), sz(k,wave),
-dpsi(:,:,k), ddpsi(:,:,k))` before the mesh loop (see `densities_diag.f90`
-~line 90 and `calc_sphamil` in `evolution.f90` ~1230).
+- `HFdPsi/HFddPsi` are allocated with last dim 1 when
+  `store_derivatives=.false.` (one-spwf scratch), full `nwt_local` otherwise.
+- The probe sequence in the TRUE (stored) run:
+  - `after deriveHF`: wave-1 FIRST derivatives fresh (0.0); second-derivative
+    numbers are unreliable (see stale-slot note below).
+  - `FAMXY start`, `before densit`, `after densit`: first derivatives 0.0.
+  - `before calc_sphamil_me`: first derivatives CORRUPTED (8.63e-2, entry
+    HFdpsi(mesh=(1,1,3)), mu=3 (z), comp=1, wave 1).
+  - The corrupter is inside `calc_perturbed_potentials` (between the
+    `densit_offdiag` call and step (6) of `FAM_XY_to_dh` in `fam.f90`).
+- Probes were added inside `src_orig/functional_potentials.f90`
+  `calc_perturbed_potentials` (pot-enter / after-skyme / after-coulomb) BUT
+  THEY NEVER RAN: **the functional_* submodule regeneration trap** —
+  per-file regeneration of functional_*.f90 submodules is a silent no-op;
+  after editing them you must `touch src_orig/functional.f90` before
+  `make`. The rebuild with the touch was interrupted.
 
-Double-summation routines need TWO spwfs' derivatives simultaneously ⇒ two
-private scratch arrays, which the generated expressions cannot reference ⇒
-Hephaestos must emit on-the-fly (OTF) expression variants.
+**Interpretation (probable, not yet proven)**: something in the perturbed-
+potential chain (likely the generated `$CALCPOTENTIALS_PERTURBED` expressions
+in `functional_potentials.f90`/`functional_fields.f90`, or Coulomb linear
+response) uses the module pointer `DenDPsi => HFdPsi` slot 1 as on-the-fly
+derivative scratch and writes garbage there, corrupting wave 1's stored
+derivatives. In the STORED reference run this corrupts wave 1's matrix
+elements in `calc_sphamil_me` from the FIRST FAM iteration on — i.e. **the
+reference (`store_derivatives=.true.`) FAM strengths are themselves computed
+with corrupted wave-1 derivatives**. The OTF run computes wave 1's matrix
+elements with fresh correct derivatives, hence the difference. If this
+holds, the OTF result is the physically correct one and the discrepancy is a
+PRE-EXISTING bug of the stored path, not of the new OTF implementation.
 
-## What was implemented (all on the branch)
+### Corollary for closing out
 
-- `src_heph/heph_densities.py`:
-  - `GenDensityExpression` gained `left_der_suffix=None, right_der_suffix=None`;
-    when set and that side's operator has derorder>0, the derivative array name
-    gets the suffix appended (`DendPsi` → `DendPsiJ` etc.). Undifferentiated
-    `DenPsi` refs are untouched.
-  - OTF twin expressions generated and exported via new dic keys:
-    `EXPRESSION_SPH_SYM_OTF` (der waves '1','1'; suffixes 'J','I'),
-    `EXPRESSION_SPH_ANTISYM_OTF` (same), `EXPRESSION_OFFDIAG_SYMMETRIC_OTF`
-    (der waves '2','1'; suffixes 'J','I'), `EXPRESSION_OFFDIAG_ANTISYMMETRIC_OTF`
-    (same as symmetric).
-- `src_orig/densities_sphamil.f90`: `calc_sphamil_me_sym/_antisym` got an
-  `if(onthefly)` branch: separate OMP region, outer loop wave_j derived into
-  `DendPsiJ/DenddPsiJ` (slot 1), inner wave_i into `DendPsiI/DenddPsiI`
-  (slot 1 — the sph OTF expressions use slot '1' for BOTH sides; the two
-  sides are DIFFERENT arrays), then `$EXPRESSION_SPH_*_OTF`. Banners updated.
-- `src_orig/densities_perturbed.f90` and `src_orig/densities_offdiag.f90`:
-  `densit_offdiag_ph_symmetric/_antisymmetric` got `if(store_derivatives)`
-  branches (stored branch = unchanged COLLAPSE(2) code; OTF branch: outer
-  wave_i derived into `DendPsiI(:,:,:,1)`, inner wave_j into
-  `DendPsiJ(:,:,:,2)` — note the OFFDIAG convention is I=slot 1, J=slot 2,
-  matching the generator's '2','1' der waves).
-- `src_orig/evolution.f90`: dispersions now use the one-slot scratch +
-  `onthefly=.true.` when `.not. store_derivatives` (mirrors `calc_sphamil`).
-- `src_orig/fam.f90`: both `calc_sphamil_me` call sites pass
-  `onthefly = .not. store_derivatives`. `calc_delta_me` still gets `.false.`
-  (its NLO expressions contain no derivative references — verified; true only
-  for NLO, would need its own OTF treatment for N2/N3LO QFAM).
+Decide/verify which side is correct (the OTF side almost certainly), then
+either (a) fix the scratch clobbering in the perturbed-potential chain so
+BOTH modes agree, or (b) document the pre-existing bug and accept the OTF
+numbers as reference. To find the exact writer: run the probes in
+`functional_potentials.f90` (already inserted) after
+`touch src_orig/functional.f90 && make CONFIG=NLO fam`, which will localise
+the corruption to `calc_perturbed_potentials_oneoff` (Skyme part) vs
+`solve_coulomb_linear_response`. Then grep the generated
+`build/NLO/src_fam/functional_*.f90` for writes through `DenDPsi`/`DendPsi`
+or `dpsi(:,:,:,1)`-style scratch usage.
 
-Both `make CONFIG=NLO fam` and `make mf` (default) compile cleanly.
+### Stale-slot note (explains weird diagnostic numbers)
 
-## Current status — ONE KNOWN BUG LEFT
+`Derive_tot_3D` (`src_orig/derivatives.f90:746`) fills only the DIAGONAL
+second-derivative slots 1 (xx), 4 (yy), 6 (zz) in this build; the
+off-diagonal block is gated by `$N2ALL` and is COMMENTED OUT in the NLO
+generated code (checked in `build/NLO/src_fam/derivatives.f90:811`). With
+`intent(out)` gfortran does not zero them ⇒ any comparison involving
+second-derivative slots 2/3/5 against fresh locals compares UNINITIALIZED
+memory (the 7e307 / 5.9e-2 / 0.55 / 125.4 DIAGPROBE second numbers are this
+artifact). The NLO sphamil/offdiag/density EXPRESSIONS never reference
+`DenddPsi` at all (verified by grep of the generated files), so this staleness
+is harmless for NLO physics. Do not chase the second-derivative "deviations".
 
-Test setup (files kept in `testing/integration/work/`):
-`MOCCa.NLO.exe`, `fam.NLO.exe`, `SLy4.param`; `mf.data` (O16 HF, SLy4,
-8^3 box dx=0.8, output mf.wf, freezeiter run) → `fam_true.data` /
-`fam_false.data` (differ only in `store_derivatives` and famfile name;
-Q_20 @ omega=25, smear=1, GMRES). Run from `testing/integration/work/`.
-NOTE: the sandbox command guard may require user approval for running the
-executables; run them as short separate `bash` calls (`cd ... && ./exe <
-input > out`), not compound commands.
+Also: `DIAGH` (apply_sphamil_prec stored vs otf) is a NO-OP test — with
+`onthefly=.true.` the routine recomputes derivatives and never reads the
+passed arrays, so it trivially returns 0. Do not trust it as a check of the
+stored arrays.
 
-Diagnostic prints still in `src_orig/fam.f90` (TEMPORARY, remove before
-commit): `DIAGRHO` after `densit_offdiag` in `FAM_XY_to_dh`, printing
-`sum(|drho|)`, `sum(|dRs%D_I_I|)`, `sum(|dRa%D_I_S|)`, `sum(|dRa%C_I_N|)`,
-`sum(|dRa%D_Nk_NkS|)`; plus a `DIAGH` block comparing `apply_sphamil_prec`
-stored vs OTF (prints `DIAGH max|d(stored) - d(otf)|`, exact 0 in both
-modes) and `DIAGW` weight prints inside the two offdiag templates
-(`densities_offdiag.f90`, print after the `$TR` doubling, in BOTH branches).
+## Implementation state (all uncommitted, on top of e51c0e91)
 
-Verified so far (clean mf.wf from the stored-derivative MF run):
-- Unperturbed stage: identical (spwf tables, EWSR, energies).
-- `DIAGH` = 0 in both modes: `apply_sphamil_prec` OTF is exact.
-- Free response: `drho` and `dRs` bit-identical between the two FAM runs;
-  `S_free` bit-identical (0.62468634895854303).
-- **REMAINING BUG**: at the free-response iterate, `dRa` (antisymmetric
-  perturbed densities) is EXACTLY 2x too large in the OTF run (all three
-  components D_I_S, C_I_N, D_Nk_NkS; e.g. 0.3235 -> 0.6470; squared norms
-  showed x4 earlier). Symmetric part is exact.
+- `src_heph/heph_densities.py`: `GenDensityExpression` gained
+  `left_der_suffix`/`right_der_suffix` (append to derivative array names when
+  that side's derorder>0); OTF twin expressions exported via dic keys
+  `EXPRESSION_SPH_SYM_OTF`, `EXPRESSION_SPH_ANTISYM_OTF` (der waves '1','1';
+  suffixes 'J','I'), `EXPRESSION_OFFDIAG_SYMMETRIC_OTF` and
+  `EXPRESSION_OFFDIAG_ANTISYMMETRIC_OTF` (der waves '2','1'; suffixes 'J','I').
+  NOTE THE SLOT CONVENTIONS DIFFER between the sphamil and offdiag variants —
+  the templates match them.
+- `src_orig/densities_sphamil.f90`: `calc_sphamil_me_sym/_antisym` have an
+  `if(onthefly)` branch: outer loop wave_j → `DendPsiJ/DenddPsiJ` (slot 1),
+  inner wave_i → `DendPsiI/DenddPsiI` (slot 1, separate arrays); separate OMP
+  region (stored branch untouched, keeps COLLAPSE(2)). Verified exact against
+  fresh full storage (DIAGME=0 in the false run).
+- `src_orig/densities_perturbed.f90` (`densit_offdiag_ph_symmetric`) and
+  `src_orig/densities_offdiag.f90` (`densit_offdiag_ph_antisymmetric`):
+  `if(store_derivatives)` branches; OTF: outer wave_i → `DendPsiI(:,:,:,1)`,
+  inner wave_j → `DendPsiJ(:,:,:,2)`. Symmetric part verified bit-exact
+  (DIAGRHO/DIAGDEN dRs identical); antisymmetric verified exact after the
+  double-accumulation fix.
+- `src_orig/evolution.f90`: `calculate_spwf_dispersions` uses the one-slot
+  scratch + `onthefly=.true.` when `.not. store_derivatives`.
+- `src_orig/fam.f90`: `calc_sphamil_me` calls pass
+  `onthefly = .not. store_derivatives`; `calc_delta_me` keeps `.false.`
+  (NLO delta expressions have no derivative references — true for NLO only;
+  QFAM/HFB out of scope).
+- `src_orig/fam_run.f90`: probe calls (`probe_wave1`, defined at the end of
+  module `fam` in `fam.f90`); `fam_run` imports it via `use fam`.
+- `src_orig/functional_potentials.f90`: three probe blocks inserted in
+  `calc_perturbed_potentials` (NOT YET COMPILED/RUN — needs the touch).
+- `src_orig/wavefunctions.f90`: `deriveHF` contains a DIAGDERIVE probe block;
+  `update_spwf_properties` contains a DIAGROUND probe block (revealed
+  `perform_transfo=.false.` in FAM runs — that routine is innocent).
 
-### Leading hypothesis for the x2 (NOT yet confirmed)
+## Test setup
 
-A factor-2 overcount in the OTF branch of `densit_offdiag_ph_antisymmetric`
-in `densities_offdiag.f90`. The weight lines (incl. the `$TR
-weight_asym = 2 * weight_asym`) appear once per branch in the generated code
-(lines ~498 stored / ~634 OTF of build/NLO/src_fam/densities_offdiag.f90) and
-the DIAGW weight sequences were identical up to the free response in the last
-clean-ish comparison (partly polluted runs, re-verify). An earlier bug of the
-same family was found and fixed: `Expression_offdiag_antisymmetric_otf` was
-accumulated TWICE per density in `heph_densities.py` (each density block twice
-in the marker expansion -> exactly the x2). That fix is applied but NOT yet
-rebuilt/tested — the session was interrupted by an approval timeout right at
-`make CONFIG=NLO fam` + rerun. FIRST ACTION: rebuild
-(`make CONFIG=NLO fam`), rerun `fam_true.data`/`fam_false.data`, compare the
-`DIAGRHO` lines — if dRa now matches, remove all DIAG prints, rerun, and
-expect `total strength` to agree bit-for-bit (last known good reference:
-`total strength` true = 6.811335E-01 with the clean mf.wf; `S_free`
-0.62468634895854303).
+`testing/integration/work/`: `MOCCa.NLO.exe`, `fam.NLO.exe`, `SLy4.param`,
+`mf.data` (O16 HF, output mf.wf, freezeiter), `fam_true.data`/`fam_false.data`
+(differ in `store_derivatives` and famfile; Q_20, omega=25, smear=1, GMRES).
+Run individually (`cd work && ./exe < input > out`); the sandbox command
+guard intermittently blocks compound commands and executables — split calls
+and let the user approve. `mf.wf` must be regenerated by the STORED-mode MF
+run (`mf.data`) before the A/B.
 
-### If the x2 persists after the double-accumulation fix
+## Known reference numbers (clean mf.wf, Q_20 @ 25 MeV, SLy4 NLO)
 
-Check, in order:
-1. Whether `$TR weight_asym = 2 * weight_asym` is somehow active twice in the
-   OTF branch (count occurrences in the generated OTF region between
-   `else` and `endif` of `densit_offdiag_ph_antisymmetric`).
-2. Whether the OTF loop structure visits pairs twice (compare a
-   per-(wave_i,wave_j) printout of `R%D_I_S` accumulation between branches).
-3. Whether `densit_offdiag` calls `ph_antisymmetric` more than once per FAM
-   loop in one mode vs the other (count `DIAGW 1 1` resets per run: expected
-   equal; observed 16 vs 13 in polluted runs).
+- `S_free` (bit-identical both modes): 0.62468634895854303
+- converged `total strength`: stored 6.811335E-01 / OTF 6.744267E-01
+  (differ due to the wave-1 corruption above — NOT an OTF implementation bug)
 
-## Verification checklist for "done"
+## Next steps, in order
 
-- `make CONFIG=NLO fam`, `make mf` build clean; also build one more marked
-  config (e.g. `NLO-T fam` or `NLO-TP`) since templates carry `$TR` lines and
-  generated expressions differ per build.
-- A/B run (recipe above): identical `S_free` AND identical converged
-  `total strength` (strengths printed twice per omega in the .out).
-- Remove DIAG prints; final clean A/B.
-- Then: integration test following `docs/user-guide/test-writing.md`
-  conventions (suggest extending `testing/integration/store_derivatives.sh`
-  or a new `fam_store_derivatives.sh`), add to the CI batch, update
-  `docs/map.md` if a contract changed (the `onthefly` argument of
-  `calc_sphamil_me*` is now implemented — banner promises in
-  `densities_sphamil.f90`), and update the org note 032
-  (`Remarks` + resolution) and possibly
-  `docs/derivatives-restructure-plan.md`.
-- Opened question for the user/session notes: `calc_delta_me` + QFAM
-  (pairingtype=2) with `store_derivatives=.false.` still relies on the NLO
-  delta expressions having no derivative references; HFB FAM (offdiag
-  pairing densities use `DenDPsi` with slot 1 only, HFB branch of
-  `densit_offdiag`) is NOT treated — decide whether to stp() on it.
+1. `cd /home/wouter/Codes/MOCCa && touch src_orig/functional.f90 && make
+   CONFIG=NLO fam` (picks up the functional_potentials probes).
+2. Rerun `fam_true.data`; read the pot-enter/after-skyme/after-coulomb
+   probes → localise the HFdPsi slot-1 writer.
+3. Inspect the identified generated code; fix the scratch clobber (e.g. give
+   the potential chain its own scratch instead of `DenDPsi` slot 1). Rerun
+   A/B: expect bit-identical converged strengths.
+4. Remove ALL diagnostic prints: fam.f90 (DIAGDH/DIAGME/DIAGRHO blocks +
+   probe_wave1), fam_run.f90 (probe calls + `use fam, only: probe_wave1`),
+   functional_potentials.f90 (3 blocks), wavefunctions.f90 (DIAGDERIVE in
+   deriveHF, DIAGROUND in update_spwf_properties), densities_offdiag.f90 and
+   densities_perturbed.f90 (DIAGW prints in both branches).
+5. Final clean A/B (both strengths + S_free identical), then also run one
+   more marked config (`NLO-T fam`) to cover `$TR` variants.
+6. Follow-up work: integration test per `docs/user-guide/test-writing.md`
+   (extend `store_derivatives.sh` or new `fam_store_derivatives.sh`), add to
+   CI batch, `docs/map.md` contract updates (`onthefly` now implemented in
+   calc_sphamil_me*), org-note 032 update, and consider stp() guards for
+   QFAM/HFB with `store_derivatives=.false.` (HFB offdiag pairing densities
+   and N2/N3LO delta_me are NOT treated).
+7. Commit (subject ≤60 chars, imperative; body ≤5 lines, why only).
 
-## Environment notes
+## Traps encountered (do not rediscover)
 
-- `make.inc` was temporarily modified during debugging (OPTFLAGS
-  `-O2 -g -fbacktrace -ffpe-trap=...`); it was restored to `OPTFLAGS = -O3`.
-  Double-check `git diff make.inc` is empty (file is gitignored, but restore
-  anyway). `-ffpe-trap` is NOT usable for this code: `inilag`
-  (derivatives.f90 ~378, benign i==j division) and the Coulomb exchange `pow`
-  trap identically in healthy runs.
-- Scratchpad of this session: this file. Working files in
-  `testing/integration/work/` (gitignored, transient).
-- Hephaestos gotcha: `$MARKER`-looking strings in template COMMENTS get
-  substituted (twice bitten: banner comments in densities_sphamil.f90 and
-  densities_offdiag.f90 had to be reworded to avoid literal marker names).
-- After generator changes, the Makefile regenerates automatically on rebuild;
-  no touch needed (unlike functional_* submodule edits).
+- `$MARKER`-like strings in template COMMENTS get substituted by Hephaestos —
+  never write literal marker names in comments (bit twice).
+- functional_* submodule edits are silently not regenerated unless
+  `touch src_orig/functional.f90`.
+- The sandbox command guard: run executables as short standalone bash calls;
+  compound commands with heredocs/`&&` chains may be blocked or need user
+  approval (timeouts auto-deny; wait for the user).
+- `-ffpe-trap` unusable on this code (benign traps in `inilag` and Coulomb
+  `pow` in healthy runs).
+- Derive_tot leaves second-derivative off-diagonal slots unwritten in NLO
+  builds ($N2ALL commented) — never compare full dd arrays against fresh
+  locals.
