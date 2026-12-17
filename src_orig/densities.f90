@@ -595,7 +595,11 @@ end subroutine print_boxsize_check
 ! There is no need to write densities to file in a FAM code
 subroutine write_hdf5_densities(file_id, R)
   !---------------------------------------------------------------------------
-  ! Write the densities to a HDF5 file 
+  ! Write the densities to a HDF5 file
+  !
+  ! Every density is written with the mesh compacted into a single flat
+  ! leading axis of size mv (x fastest, see meshindex); tensor and isospin
+  ! axes are real dataset dimensions, e.g. (mv,3,4) for a vector density.
   !
   ! Input:
   !   file_id : HDF5 file identifier
@@ -606,7 +610,7 @@ subroutine write_hdf5_densities(file_id, R)
   integer(HID_T), INTENT(IN) :: file_id 
   type(DensityVector), intent(in) :: R
 
-    ! Hephaestos fills in a call to hdf5_write_dataset_1d for every density
+    ! Hephaestos fills in a call to hdf5_write_dataset_Nd for every density
 $WRITEDENSITIES_HDF5
 
 end subroutine write_hdf5_densities

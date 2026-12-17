@@ -10,7 +10,7 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     # a) expected datasets present, with the expected shapes
     expected = {'wavefunctions/states': 3, 'wavefunctions/hpsi': 3,
                 'wavefunctions/dpsi': 4, 'wavefunctions/ddpsi': 4,
-                'fields/densities/D_I_I': 1, 'fields/potentials/F_I_I': 1}
+                'fields/densities/D_I_I': 2, 'fields/potentials/F_I_I': 2}
     for name, ndim in expected.items():
         if name not in d:
             raise SystemExit(f'dumpfile: missing dataset {name}')
@@ -19,11 +19,12 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     nx = d.attrs['nx']; ny = d.attrs['ny']; nz = d.attrs['nz']
     mv = nx * ny * nz
     for name in expected:
-        # densities/potentials are stored as flat 1d arrays of size
-        # (mesh points) x (number of components)
-        if d[name].size % mv != 0:
-            raise SystemExit(f'dumpfile: dataset {name} of size {d[name].size} '
-                             f'is not a multiple of the mesh size {mv}')
+        # densities/potentials carry the mesh compacted into the last axis
+        # (C readers see the Fortran (mv,components) transposed)
+        if d[name].size % mv != 0 or (name.startswith('fields/')
+                                      and d[name].shape[-1] != mv):
+            raise SystemExit(f'dumpfile: dataset {name} of shape {d[name].shape} '
+                             f'does not carry the mesh size {mv} as last axis')
 
     # b) <psi|h|psi> from the stored hpsi matches the spenergies of the
     #    converged run for a few spwfs. The mesh volume element
@@ -51,5 +52,15 @@ with h5py.File(dump_fn, 'r') as d, h5py.File(wf_fn, 'r') as w:
     if abs(dv - dx**3 * 2**nsym) > 1e-5 * dv or not 0 <= nsym <= 3:
         raise SystemExit(f'dumpfile: <psi|h|psi> normalisation {dv} is not '
                          f'dx^3 * 2^nsym with 0 <= nsym <= 3 (dx={dx})')
+
+    # c) the densities carry their components as real dataset axes behind the
+    #    compacted mesh axis: integrating the neutron/proton components of
+    #    D_I_I over the mesh must give N and Z.
+    rho = d['fields/densities/D_I_I'][:]
+    npart = np.sum(rho[0, :]) * dv
+    zpart = np.sum(rho[1, :]) * dv
+    if abs(npart - 8) > 1e-3 or abs(zpart - 8) > 1e-3:
+        raise SystemExit(f'dumpfile: integrating D_I_I over the mesh gives '
+                         f'N={npart:.4f}, Z={zpart:.4f}, expected 8 and 8')
 
 print('Dumpfile check OK: all datasets present, <psi|h|psi> matches spenergies.')
