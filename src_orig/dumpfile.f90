@@ -9,10 +9,8 @@
 !   /wavefunctions/hpsi     action of h on every spwf, (mv,4,nwt)
 !   /wavefunctions/dpsi     first derivatives, (mv,3,4,nwt)
 !   /wavefunctions/ddpsi    second derivatives, (mv,6,4,nwt)
-!   /fields/densities       mean-field densities via write_hdf5_densities,
-!                           datasets shaped (nx,ny,nz,...)
-!   /fields/potentials      mean-field potentials via write_hdf5_potentials,
-!                           datasets shaped (nx,ny,nz,...)
+!   /fields/densities       mean-field densities via write_hdf5_densities
+!   /fields/potentials      mean-field potentials via write_hdf5_potentials
 !
 ! Derivatives are recomputed on the fly with apply_sphamil(onthefly=.true.);
 ! store_derivatives=.true. is not required in the input. Serial HDF5 only.
