@@ -337,6 +337,41 @@ module derivatives
     ! Release the stencil of the finite-difference Laplacian.
     module subroutine clean_fd_laplacian()
     end subroutine clean_fd_laplacian
+
+    !---------------------------------------------------------------------------
+    ! Band-limited (spectral) extension of mesh functions to the mesh with
+    ! half the spacing, and the adjoint restriction back onto the physical
+    ! mesh. The pair implements the exact band-limited (Nyquist) projection:
+    ! for a function assembled on the fine mesh from band-limited inputs,
+    ! restrict_3D returns its band-limited representative on the physical
+    ! mesh, which is the variational (Galerkin) density the collocation
+    ! scheme should carry.
+    !
+    ! initialize_extension builds the per-axis operators once (repeated
+    ! calls are no-ops); extend_3D maps (nx,ny,nz) -> (2nx,2ny,2nz),
+    ! restrict_3D is its adjoint w.r.t. the uniform mesh inner products;
+    ! the composition restrict_3D(extend_3D(f)) reproduces f to machine
+    ! precision. sx/sy/sz are the reflection sectors of the input on
+    ! symmetry-reduced axes (+1 even / -1 odd), exactly as passed to
+    ! Derive_tot; on full axes the signs are ignored.
+    !---------------------------------------------------------------------------
+    module subroutine initialize_extension()
+    end subroutine initialize_extension
+
+    module function extend_3D(f, sx, sy, sz) result(ff)
+      real(KIND=dp), intent(in)  :: f(nx,ny,nz)
+      integer, intent(in)        :: sx, sy, sz
+      real(KIND=dp)              :: ff(2*nx,2*ny,2*nz)
+    end function extend_3D
+
+    module function restrict_3D(ff, sx, sy, sz) result(f)
+      real(KIND=dp), intent(in)  :: ff(2*nx,2*ny,2*nz)
+      integer, intent(in)        :: sx, sy, sz
+      real(KIND=dp)              :: f(nx,ny,nz)
+    end function restrict_3D
+
+    module subroutine clean_extension()
+    end subroutine clean_extension
  end interface
 
 contains
@@ -2080,6 +2115,8 @@ $N3ALL end subroutine Derive_tot_1D
       if (allocated(laplaZc)) then
         deallocate(laplaZc)
       end if
+
+      call clean_extension()
 
  end subroutine clean_derivatives
 end module derivatives

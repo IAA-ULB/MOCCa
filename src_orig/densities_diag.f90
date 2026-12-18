@@ -56,6 +56,26 @@ $INITIALIZATION
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Zero the current density
+    ! Band-limited density assembly: runtime flag and build support check
+    !---------------------------------------------------------------------------
+    if(spectral_extension) then
+      if(.not. spectral_ext_build_ok) then
+        call stp('spectral_extension=.true. is not supported for this build: '// &
+        &        'the particle-hole densities of this functional are not the '//  &
+        &        'standard set (D_I_I, D_Nm_Nm, C_I_NS), or the build uses FAM '//&
+        &        'or density summation (DENSUM=1).')
+      endif
+#if(USE_Periodic>0)
+      call stp('spectral_extension is not implemented for periodic boundary conditions.')
+#endif
+      if(.not. allocated(fine_D_I_I)) then
+        allocate(fine_D_I_I(2*nx,2*ny,2*nz,2), fine_D_Nm_Nm(2*nx,2*ny,2*nz,2),&
+        &        fine_C_I_NS(2*nx,2*ny,2*nz,3,3,2),                          &
+        &        fine_psi(2*nx,2*ny,2*nz,4), fine_dpsi(2*nx,2*ny,2*nz,3,4))
+      endif
+      fine_D_I_I = 0.0_dp ; fine_D_Nm_Nm = 0.0_dp ; fine_C_I_NS = 0.0_dp
+      call initialize_extension()
+    endif
 $ZEROING
     R%divJ = 0.0d0
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -124,10 +144,18 @@ $ZEROING
         !---------------------------------------------------------------------------
 
         call start_timer(T_den_expr)
-        do i=1,mv
+        if(spectral_extension) then
+          ! Band-limited (Galerkin) density assembly: this state's spwf and
+          ! its gradient are extended onto the half-spaced mesh, where the
+          ! quadratic products of the densities are exactly representable,
+          ! and accumulated in the fine working arrays.
+          call add_ph_densities_fine(wave, der_index, weight, it)
+        else
+          do i=1,mv
 $EXPRESSION
 $DERIVATION_SUM_SPWF_PH
-        enddo
+          enddo
+        endif
         call stop_timer(T_den_expr)
 
         ! Separate expression for the sum of divJ - see comments in that function
@@ -136,6 +164,14 @@ $DERIVATION_SUM_SPWF_PH
         call stop_timer(T_den_divJ)
     enddo
     call stop_timer(T_den_ph)
+
+    !---------------------------------------------------------------------------
+    ! Band-limited density assembly: restrict the fine-mesh particle-hole
+    ! densities onto the physical mesh. Restriction is linear, so per-rank
+    ! restricted partials can still be summed by the standard MPI reduction
+    ! of the density vectors further down.
+    !---------------------------------------------------------------------------
+    if(spectral_extension) call project_ph_densities(R)
 
     call start_timer(T_den_pp)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -348,6 +384,151 @@ $ISOSPINCOUPL
 
     call stop_timer(T_densities)
 end function densit
+
+
+subroutine add_ph_densities_fine(wave, der_index, weight, it)
+    !---------------------------------------------------------------------------
+    ! Band-limited (Galerkin) assembly of the particle-hole densities
+    ! D_I_I, D_Nm_Nm and C_I_NS for one state: the spwf and its gradient are
+    ! extended onto the half-spaced mesh (where their quadratic products are
+    ! exactly representable, i.e. alias-free), the densities are evaluated
+    ! there with the same pointwise expressions as the standard path, and
+    ! accumulated in the fine working arrays. project_ph_densities
+    ! restricts them onto the physical mesh after the state summation.
+    !
+    ! The per-state reflection sectors sx/sy/sz select the sector slots of
+    ! the extension, exactly as for Derive_tot; the products of sector
+    ! functions are even, so the fine densities are restricted with the
+    ! even-sector (+1) operators.
+    !---------------------------------------------------------------------------
+    integer, intent(in)       :: wave, der_index, it
+    real(KIND=dp), intent(in) :: weight
+
+    integer       :: k, d, s, i2, j2, k3
+    real(KIND=dp) :: c1, c2, c3, c4
+
+    do k=1,4
+      fine_psi(:,:,:,k) = extend_3D(DenPsi(:,k,wave), sx(k,wave), sy(k,wave), &
+      &                             sz(k,wave))
+    enddo
+    do d=1,3
+      do k=1,4
+        ! The derivative DendPsi(:,d,k) has the opposite reflection parity
+        ! of the spwf on its own derivative axis (and unchanged parity on
+        ! the two other axes), so its extension must use the flipped sector
+        ! there: d/dx of a sector-s function is a sector-(minus s) function.
+        fine_dpsi(:,:,:,d,k) = extend_3D(DendPsi(:,d,k,der_index),           &
+        &                                merge(-sx(k,wave), sx(k,wave), d==1),&
+        &                                merge(-sy(k,wave), sy(k,wave), d==2),&
+        &                                merge(-sz(k,wave), sz(k,wave), d==3))
+      enddo
+    enddo
+
+    do k3=1,2*nz
+      do j2=1,2*ny
+        do i2=1,2*nx
+          c1 = fine_psi(i2,j2,k3,1)
+          c2 = fine_psi(i2,j2,k3,2)
+          c3 = fine_psi(i2,j2,k3,3)
+          c4 = fine_psi(i2,j2,k3,4)
+
+          fine_D_I_I(i2,j2,k3,it) = fine_D_I_I(i2,j2,k3,it)                   &
+          &         + weight * ( c1*c1 + c2*c2 + c3*c3 + c4*c4 )
+
+          fine_D_Nm_Nm(i2,j2,k3,it) = fine_D_Nm_Nm(i2,j2,k3,it)               &
+          &         + weight * ( fine_dpsi(i2,j2,k3,1,1)**2 + fine_dpsi(i2,j2,k3,1,2)**2 &
+          &         + fine_dpsi(i2,j2,k3,1,3)**2 + fine_dpsi(i2,j2,k3,1,4)**2    &
+          &         + fine_dpsi(i2,j2,k3,2,1)**2 + fine_dpsi(i2,j2,k3,2,2)**2    &
+          &         + fine_dpsi(i2,j2,k3,2,3)**2 + fine_dpsi(i2,j2,k3,2,4)**2    &
+          &         + fine_dpsi(i2,j2,k3,3,1)**2 + fine_dpsi(i2,j2,k3,3,2)**2    &
+          &         + fine_dpsi(i2,j2,k3,3,3)**2 + fine_dpsi(i2,j2,k3,3,4)**2 )
+
+          do d=1,3
+            fine_C_I_NS(i2,j2,k3,d,1,it) = fine_C_I_NS(i2,j2,k3,d,1,it)       &
+            &     + weight * ( c1*fine_dpsi(i2,j2,k3,d,4)                     &
+            &                - c2*fine_dpsi(i2,j2,k3,d,3)                     &
+            &                + c3*fine_dpsi(i2,j2,k3,d,2)                     &
+            &                - c4*fine_dpsi(i2,j2,k3,d,1) )
+            fine_C_I_NS(i2,j2,k3,d,2,it) = fine_C_I_NS(i2,j2,k3,d,2,it)       &
+            &     + weight * ( - c1*fine_dpsi(i2,j2,k3,d,3)                   &
+            &                - c2*fine_dpsi(i2,j2,k3,d,4)                     &
+            &                + c3*fine_dpsi(i2,j2,k3,d,1)                     &
+            &                + c4*fine_dpsi(i2,j2,k3,d,2) )
+            fine_C_I_NS(i2,j2,k3,d,3,it) = fine_C_I_NS(i2,j2,k3,d,3,it)       &
+            &     + weight * ( c1*fine_dpsi(i2,j2,k3,d,2)                     &
+            &                - c2*fine_dpsi(i2,j2,k3,d,1)                     &
+            &                - c3*fine_dpsi(i2,j2,k3,d,4)                     &
+            &                + c4*fine_dpsi(i2,j2,k3,d,3) )
+          enddo
+        enddo
+      enddo
+    enddo
+
+  end subroutine add_ph_densities_fine
+
+
+subroutine project_ph_densities(R)
+    !---------------------------------------------------------------------------
+    ! Restrict the fine-mesh particle-hole densities onto the physical mesh:
+    ! the Galerkin projection onto the band-limited subspace, i.e. the
+    ! densities the collocation scheme carries are the band-limited
+    ! representatives of the assembled fine-mesh densities. Restriction is
+    ! linear, so per-rank restricted partials are summed by the standard MPI
+    ! reduction of the density vectors.
+    !
+    ! D_I_I and D_Nm_Nm are quadratic forms in the spwf components and
+    ! their gradients: products of two sector functions carry the product
+    ! of the parities, hence even under every reflection (+1,+1,+1). The
+    ! spin-orbit density C_I_NS(d,s) mixes the spwf components paired by
+    ! the spin matrix s; its reflection parities (read off the sector
+    ! arguments the standard path passes to Derive_X/Y/Z when
+    ! differentiating the accumulated C_I_NS) are (minus one) under every
+    ! reflection for d == s, and (minus one) only under the reflection of
+    ! the axis that is neither the derivative axis d nor the spin axis s
+    ! for d != s. Each component is restricted with its own sector
+    ! operator.
+    !---------------------------------------------------------------------------
+    type(DensityVector), intent(inout) :: R
+
+    integer                    :: it, d, s
+    integer                    :: scx, scy, scz
+
+    do it=1,2
+      R%D_I_I(:,it) = &
+      &   reshape(restrict_3D(fine_D_I_I(:,:,:,it), +1, +1, +1), (/mv/))
+      ! The Galerkin projection of the positive fine-mesh density is not
+      ! pointwise positive: the cardinal sidelobes let it undershoot below
+      ! zero at the (empty) box edges and in the low-density surface region,
+      ! at the Gibbs level of the projection. The density-dependent functional
+      ! terms carry fractional powers of D_I_I (sigma, beta, gamma exponents),
+      ! which are not defined for negative arguments, so the projected density
+      ! is clamped at zero. The clamping bias is second order in the
+      ! undershoot: the projection error is orthogonal to the band-limited
+      ! subspace the functional densities live in.
+      where(R%D_I_I(:,it) < 0.0_dp) R%D_I_I(:,it) = 0.0_dp
+
+      R%D_Nm_Nm(:,it) = &
+      &   reshape(restrict_3D(fine_D_Nm_Nm(:,:,:,it), +1, +1, +1), (/mv/))
+
+      if(allocated(R%C_I_NS)) then
+        do s=1,3
+          do d=1,3
+            scx = +1 ; scy = +1 ; scz = +1
+            if(d == s) then
+              scx = -1 ; scy = -1 ; scz = -1
+            else
+              if(d /= 1 .and. s /= 1) scx = -1
+              if(d /= 2 .and. s /= 2) scy = -1
+              if(d /= 3 .and. s /= 3) scz = -1
+            endif
+            R%C_I_NS(:,d,s,it) = &
+            &  reshape(restrict_3D(fine_C_I_NS(:,:,:,d,s,it), scx, scy, scz), (/mv/))
+          enddo
+        enddo
+      endif
+    enddo
+
+  end subroutine project_ph_densities
 
 
 end submodule densities_diag

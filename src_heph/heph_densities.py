@@ -467,6 +467,18 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
 
     # Substitute into the densities.f90 file.
     dic={}
+    # The band-limited (spectral_extension) density assembly hand-codes the
+    # particle-hole densities D_I_I, D_Nm_Nm and C_I_NS on the half-spaced
+    # mesh; flag builds whose stored (non-intermediate) particle-hole density
+    # set differs, that use FAM, or that use density summation (DENSUM=1,
+    # which replaces the post-hoc derivation the fine path relies on).
+    ph_set = set(Densities_needed[i] for i in range(len(Densities_needed))
+                 if ('P' not in Densities_needed[i]) and (not intermediate_status[i]))
+    if( ph_set.issubset({'D_I_I','D_Nm_Nm','C_I_NS'}) and (not fam_active)
+        and (not density_spwf_summation) ):
+        dic['SPEXT_OK'] = '.true.'
+    else:
+        dic['SPEXT_OK'] = '.false.'
     dic['SPWF_DECLARATION'] = Spwf_Declaration
     dic['INITIALIZATION'  ] = Initialisation
 
