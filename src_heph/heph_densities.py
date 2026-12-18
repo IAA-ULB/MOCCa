@@ -329,13 +329,13 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         e_off_sym   = off_diag_tuple[0]
         der_sym     = off_diag_tuple[4]
         iso_off_sym = off_diag_tuple[5]
-        # On-the-fly variant: the derivative spwfs of the outer (wave_i, slot 1)
-        # and inner (wave_j, slot 2) summation wavefunctions are read from
-        # scratch arrays; used when store_derivatives = .false.
+        # On-the-fly variant: the J-side (wave_j) derivatives are read from a
+        # shared chunk cache (slot c = 1..KCACH), the I-side ones from a
+        # thread-private slot; used when store_derivatives = .false.
         off_diag_tuple = \
         GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                                 'wave_j'     , 'wave_i',                                   \
-                                '2', '1',so,fam_active,density_spwf_summation,
+                                'c', '1',so,fam_active,density_spwf_summation,
                                 complex_component=+1,weight='weight_sym', silent=True,
                                 left_der_suffix='J', right_der_suffix='I')
         e_off_sym_otf = off_diag_tuple[0]
@@ -357,13 +357,13 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         e_off_asym   = off_diag_tuple[0]
         der_asym     = off_diag_tuple[4]
         iso_off_asym = off_diag_tuple[5]
-        # On-the-fly variant: the derivative spwfs of the outer (wave_i, slot 1)
-        # and inner (wave_j, slot 2) summation wavefunctions are read from
-        # scratch arrays; used when store_derivatives = .false.
+        # On-the-fly variant: the J-side (wave_j) derivatives are read from a
+        # shared chunk cache (slot c = 1..KCACH), the I-side ones from a
+        # thread-private slot; used when store_derivatives = .false.
         off_diag_tuple = \
         GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                             'wave_j'     , 'wave_i',                                   \
-                            '2', '1',so,fam_active,density_spwf_summation,
+                            'c', '1',so,fam_active,density_spwf_summation,
                              complex_component=-1,weight='weight_asym', silent=True,
                              left_der_suffix='J', right_der_suffix='I')
         e_off_asym_otf = off_diag_tuple[0]
@@ -408,7 +408,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                 sph_tuple = \
                 GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                                     'wave_j', 'wave_i',                                     \
-                                    '1', '1',so,fam_active,density_spwf_summation,
+                                    'c', '1',so,fam_active,density_spwf_summation,
                                     complex_component=+1, weight='potential', symmetrize=symsign, silent=True,
                                     left_der_suffix='J', right_der_suffix='I')
                 e_sph_sym_otf += sph_tuple[0]
@@ -424,7 +424,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
                 sph_tuple = \
                 GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                                     'wave_j', 'wave_i',                                     \
-                                    '1', '1',so,fam_active,density_spwf_summation,
+                                    'c', '1',so,fam_active,density_spwf_summation,
                                     complex_component=-1, weight='potential', symmetrize=symsign, silent=True,
                                     left_der_suffix='J', right_der_suffix='I')
                 e_sph_antisym_otf += sph_tuple[0]
@@ -440,7 +440,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
             sph_tuple = \
             GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                                 'wave_j', 'wave_i',                                     \
-                                '1', '1',so,fam_active,density_spwf_summation,
+                                'c', '1',so,fam_active,density_spwf_summation,
                                 complex_component=+1, weight='potential', symmetrize=0, silent=True,
                                 left_der_suffix='J', right_der_suffix='I')
             e_sph_sym_otf += sph_tuple[0]
@@ -454,7 +454,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
             sph_tuple = \
             GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                                 'wave_j', 'wave_i',                                     \
-                                '1', '1',so,fam_active,density_spwf_summation,
+                                'c', '1',so,fam_active,density_spwf_summation,
                                 complex_component=-1, weight='potential', symmetrize=0, silent=True,
                                 left_der_suffix='J', right_der_suffix='I')
             e_sph_antisym_otf += sph_tuple[0] # we only need the calculation of this density

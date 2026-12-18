@@ -114,6 +114,14 @@ hand-maintained contracts and gotchas. Regenerate the index with
   `densit_offdiag_ph_*` routines) must be listed as `SHARED`, or every
   thread sees an uninitialized private copy - serial builds work and
   OpenMP builds crash regardless of the input.
+- `$`-markers must start in COLUMN 1 of the line. A marker written as
+  `!$TR ...` or `!$OMP_DENSITY_VARS` is not recognized: Hephaestos treats
+  the `$`-less line as source and the marker silently never fires (a `$TR`
+  factor-two becomes a commented-out line; a `$OMP_DENSITY_VARS` macro
+  loses its first private variable). Serial builds compile and only the
+  physics or the OMP semantics break. The `!$OMP`-prefixed lines that
+  Hephaestos emits are OUTPUT of the generator; in `src_orig/` write the
+  bare marker.
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.

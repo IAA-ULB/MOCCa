@@ -34,12 +34,12 @@ module function densit_offdiag_ph_symmetric(rho) result(R_total)
     integer                   :: it_i, it_j, it, der_index_i,der_index_j
     integer                   :: k
 
-    integer :: i
+    integer :: i, c, jc, nw
 
-    ! Scratch slots holding the derivatives of the outer (wave_i, slot 1) and
-    ! inner (wave_j, slot 2) spwf when store_derivatives = .false.; these are
-    ! the arrays referenced by the on-the-fly variant of the off-diagonal
-    ! symmetric expression. Private to each OpenMP thread.
+    ! On-the-fly scratch (store_derivatives = .false.): the I side (outer
+    ! wave) uses one thread-private slot, the J side the shared chunk
+    ! cache holding kcach wave sets. Both are referenced by the on-the-fly
+    ! variant of the off-diagonal expression.
     real(KIND=dp), allocatable :: DendPsiI(:,:,:,:), DenddPsiI(:,:,:,:)
     real(KIND=dp), allocatable :: DendPsiJ(:,:,:,:), DenddPsiJ(:,:,:,:)
 
@@ -69,24 +69,27 @@ $ZEROING
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! PARTICLE-HOLE DENSITIES
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    if(.not. store_derivatives) then
+      allocate(DendPsiJ(mv,3,4,kcach), DenddPsiJ(mv,6,4,kcach))
+    endif
 !$OMP PARALLEL PRIVATE(si, B, N, it,                &
 !$OMP                  wave_i       ,wave_j       , &
 !$OMP                  wave_global_i,wave_global_j, &
 !$OMP                  der_index_i  ,der_index_j,i, &
-!$OMP                  k, weight_sym,               &
+!$OMP                  k, weight_sym, c, jc, nw, &
 $OMP_DENSITY_VARS
 !$OMP                 )                             &
 !$OMP          FIRSTPRIVATE (R)                     &
 !$OMP          SHARED ( rho, HFBlocks, R_total,     &
 !$OMP                   spwf_map, denpsi, dendpsi,  &
 !$OMP                   sx, sy, sz,                 &
-!$OMP                   mv, denddpsi, store_derivatives) DEFAULT(PRIVATE)
+!$OMP                   mv, denddpsi, store_derivatives, &
+!$OMP                   DendPsiJ, DenddPsiJ) DEFAULT(PRIVATE)
     ! Note: R is FIRSTPRIVATE, to ensure it is correctly ZERO'd in EVERY
     !       thread.
 
     if(.not. store_derivatives) then
-      allocate(DendPsiI(mv,3,4,2), DenddPsiI(mv,6,4,2))
-      allocate(DendPsiJ(mv,3,4,2), DenddPsiJ(mv,6,4,2))
+      allocate(DendPsiI(mv,3,4,1), DenddPsiI(mv,6,4,1))
     endif
 
     do B=1,8
@@ -119,58 +122,70 @@ $EXPRESSION_OFFDIAG_SYMMETRIC
       enddo
 !$OMP END DO
       else
+        ! Chunked on-the-fly evaluation: cache the derivatives of kcach
+        ! inner (J-side) waves per chunk, then pair the cache against
+        ! every outer wave. O(n + n^2/kcach) Derive calls per block and
+        ! mat-vec instead of O(n^2). The accumulation order per mesh
+        ! point and thread is unchanged (STATIC schedule, ascending c).
+        do jc = si, si+N-1, kcach
+          nw = min(kcach, si+N-jc)
 !$OMP DO SCHEDULE(STATIC)
-      do wave_i=si+1,si+N                ! Loop over the local spwf index
-        ! Derivatives of the outer spwf, slot 1 (one Derive_tot call per spwf)
-        wave_global_i = spwf_map(wave_i)  ! Global spwf index
-        der_index_i = 1
+          do c = 1, nw
+            wave_j = jc + c
+            wave_global_j = spwf_map(wave_j)
 #if(USE_Periodic==0)
-        do k=1,4
-          call Derive_tot(denPsi(:,k,wave_i), sx(k,wave_i), sy(k,wave_i), sz(k,wave_i), &
-          &                DendPsiI(:,:,k,1), DenddPsiI(:,:,k,1))
-        enddo
+            do k=1,4
+              call Derive_tot(denPsi(:,k,wave_j), sx(k,wave_j), sy(k,wave_j), sz(k,wave_j), &
+             &                DendPsiJ(:,:,k,c), DenddPsiJ(:,:,k,c))
+            enddo
 #else
-        do k=1,2
-          call Derive_tot_periodic(denPsi(:,(2*k-1):2*k,wave_i),        &
-          &                sx((2*k-1):2*k,wave_i), sy((2*k-1):2*k,wave_i), &
-          &                sz((2*k-1):2*k,wave_i),                      &
-          &                DendPsiI(:,:,(2*k-1):2*k,1), DenddPsiI(:,:,(2*k-1):2*k,1))
-        enddo
+            do k=1,2
+              call Derive_tot_periodic(denPsi(:,(2*k-1):2*k,wave_j), &
+             &                sx((2*k-1):2*k,wave_j), sy((2*k-1):2*k,wave_j), &
+             &                sz((2*k-1):2*k,wave_j), &
+             &                DendPsiJ(:,:,(2*k-1):2*k,c), DenddPsiJ(:,:,(2*k-1):2*k,c))
+            enddo
 #endif
-        do wave_j=si+1,si+N
-          wave_global_j = spwf_map(wave_j)  ! Global spwf index
-          der_index_j = 2
-          !----------------------------------------------------------------------------
-          ! The summation weights for particle-hole densities
-          weight_sym = 0.5d0*( &
-          &      rho(wave_global_i, wave_global_j) + rho(wave_global_j, wave_global_i))
-$TR       weight_sym = 2 * weight_sym ! <------ factor two for time-reversal symmetry
-
-          ! Derivatives of the inner spwf, slot 2
-#if(USE_Periodic==0)
-          do k=1,4
-            call Derive_tot(denPsi(:,k,wave_j), sx(k,wave_j), sy(k,wave_j), sz(k,wave_j), &
-            &                DendPsiJ(:,:,k,2), DenddPsiJ(:,:,k,2))
           enddo
-#else
-          do k=1,2
-            call Derive_tot_periodic(denPsi(:,(2*k-1):2*k,wave_j),        &
-            &                sx((2*k-1):2*k,wave_j), sy((2*k-1):2*k,wave_j), &
-            &                sz((2*k-1):2*k,wave_j),                      &
-            &                DendPsiJ(:,:,(2*k-1):2*k,2), DenddPsiJ(:,:,(2*k-1):2*k,2))
-          enddo
-#endif
-          do i=1,mv
-$EXPRESSION_OFFDIAG_SYMMETRIC_OTF
-          enddo
-        enddo
-      enddo
 !$OMP END DO
-      endif
+          ! implicit barrier: the chunk cache is complete
+!$OMP DO SCHEDULE(STATIC)
+          do wave_i=si+1, si+N
+            wave_global_i = spwf_map(wave_i)
+#if(USE_Periodic==0)
+            do k=1,4
+              call Derive_tot(denPsi(:,k,wave_i), sx(k,wave_i), sy(k,wave_i), sz(k,wave_i), &
+             &                DendPsiI(:,:,k,1), DenddPsiI(:,:,k,1))
+            enddo
+#else
+            do k=1,2
+              call Derive_tot_periodic(denPsi(:,(2*k-1):2*k,wave_i), &
+             &                sx((2*k-1):2*k,wave_i), sy((2*k-1):2*k,wave_i), &
+             &                sz((2*k-1):2*k,wave_i), &
+             &                DendPsiI(:,:,(2*k-1):2*k,1), DenddPsiI(:,:,(2*k-1):2*k,1))
+            enddo
+#endif
+            do c = 1, nw
+              wave_j = jc + c
+              wave_global_j = spwf_map(wave_j)
+              !------------------------------------------------------------------
+              ! The summation weight for the particle-hole density
+              !------------------------------------------------------------------
+              weight_sym = 0.5d0*(rho(wave_global_i,wave_global_j) &
+                                + rho(wave_global_j,wave_global_i))
+$TR       weight_sym = 2 * weight_sym ! <------ factor two for TR symmetry
+              do i=1,mv
+$EXPRESSION_OFFDIAG_SYMMETRIC_OTF
+              enddo
+            enddo
+          enddo
+!$OMP END DO
+          enddo ! chunk loop
+        endif
     enddo
 
     if(.not. store_derivatives) then
-      deallocate(DendPsiI, DenddPsiI, DendPsiJ, DenddPsiJ)
+      deallocate(DendPsiI, DenddPsiI)
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Calculation of the 'derived' densities, densities obtainable by
