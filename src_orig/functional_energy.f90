@@ -277,6 +277,8 @@ $PRINT
     ! Note that the 1-body c.o.m. correction is not taken into account here!
     !---------------------------------------------------------------------------
     use Constants
+    use wavefunctions, only: sx, sy, sz
+    use derivatives,   only: Derive_tot
 
     integer          :: wave, it,k,i, wave_global
     real(KIND=dp)    :: Inproduct
@@ -286,7 +288,8 @@ $PRINT
 #endif
 #if($FAM==1)
     integer          :: wave_2, B, N, si
-#endif 
+    real(KIND=dp), allocatable :: DendPsiS(:,:,:), DenddPsiS(:,:,:)
+#endif
 
     Kinetic = 0.0_dp
 #if($FAM == 0)
@@ -312,26 +315,51 @@ $PRINT
 #else
     ! Nondiagonal sum for FAM
     si = 0
+    if(.not. store_derivatives) then
+      ! One-slot scratch: the Laplacian of each spwf is re-derived on the
+      ! fly (same contract as the matrix-element routines); the stored
+      ! HFddPsi shrink to a single slot when store_derivatives = .false.
+      allocate(DendPsiS(mv,3,4), DenddPsiS(mv,6,4))
+    endif
     do B=1,8
-      N = HFBLocks(B); if(N.eq.0) cycle 
+      N = HFBLocks(B); if(N.eq.0) cycle
 
       ! Isospin is neutron in the first half of blocks, proton in the rest
       it = 1
       if(B.ge.5) it = 2
 
-      do wave=si+1,si+N 
-        do wave_2=si+1,si+N
-          Inproduct = 0.0_dp
-          do k=1,4
-            do i=1,mv
-              Inproduct = Inproduct + HFPsi(i,k,wave_2) *  &
-              &  ( HFddPsi(i,1,k,wave) + &
-              &    HFddPsi(i,4,k,wave) + &
-              &    HFddPsi(i,6,k,wave))
+      do wave=si+1,si+N
+        if(store_derivatives) then
+          do wave_2=si+1,si+N
+            Inproduct = 0.0_dp
+            do k=1,4
+              do i=1,mv
+                Inproduct = Inproduct + HFPsi(i,k,wave_2) *  &
+                &  ( HFddPsi(i,1,k,wave) + &
+                &    HFddPsi(i,4,k,wave) + &
+                &    HFddPsi(i,6,k,wave))
+              enddo
             enddo
-          enddo          
-          Kinetic(it)= Kinetic(it) + rho_pairing(wave, wave_2)*Inproduct
-        enddo
+            Kinetic(it)= Kinetic(it) + rho_pairing(wave, wave_2)*Inproduct
+          enddo
+        else
+          ! Derive the spwf's second derivatives into the one-slot
+          ! scratch; the Laplacian components (1,4,6) enter the sum.
+          do k=1,4
+            call Derive_tot(HFPsi(:,k,wave), sx(k,wave), sy(k,wave), sz(k,wave), &
+            &                DendPsiS(:,:,k), DenddPsiS(:,:,k))
+          enddo
+          do wave_2=si+1,si+N
+            Inproduct = 0.0_dp
+            do k=1,4
+              do i=1,mv
+                Inproduct = Inproduct + HFPsi(i,k,wave_2) * &
+                &  ( DenddPsiS(i,1,k) + DenddPsiS(i,4,k) + DenddPsiS(i,6,k) )
+              enddo
+            enddo
+            Kinetic(it)= Kinetic(it) + rho_pairing(wave, wave_2)*Inproduct
+          enddo
+        endif
       enddo
       si = si + N
     enddo

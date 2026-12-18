@@ -77,6 +77,7 @@ When adding a test, follow `docs/user-guide/test-writing.md` for the script conv
 
 - Editing tracked docs with string-replacement tools: old_strings containing the section sign or Fortran backslash sequences (`\nabla`) fail to match on a byte-encoding mismatch, not a bad anchor. Anchor the edit on a nearby line without those characters, or use `sed -i`; keep the same characters out of the sed pattern too by matching surrounding words.
 - Long builds and test runs: start them as background processes, single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C` config loop once silently no-op'd), logging to `/tmp` files.
+- Hephaestos regenerates the four `functional_{energy,potentials,fields,io,coefs}.f90` submodules only when the recipe is invoked for `functional.f90`; a build triggered by a change in one of the others runs Hephaestos on that file alone, which matches no dispatch entry and silently leaves the generated file stale. Regenerate with `python3 Hephaestos.py <CONFIG> mf|fam <DENSUM> build/<CONFIG>/src_mf|src_fam src_orig/functional.f90` or touch `src_orig/functional.f90`.
 - Environment-specific tooling notes (the remote sandbox's network asymmetry, its command guard, and the gfortran bootstrap recipe) live in `docs/agents-environment.md` — consult it when working in that environment, not here.
 
 ## Style
