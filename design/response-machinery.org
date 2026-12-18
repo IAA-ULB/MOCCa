@@ -1,0 +1,210 @@
+#+TITLE: Design note: Low-memory response machinery for perturbative corrections and QRPA response
+#+SUBTITLE: Moments of inertia, static response, FAM conditioning, and ROM integration
+#+OPTIONS: ^:nil
+
+* Problem statement
+
+The perturbative corrections to the total energy are built from collective inertias:
+the rotational correction ~calc_rotational_correction~ (src_orig/functional_energy.f90:734)
+uses the Belyaev moment of inertia with the stabilization factor ~f_rot = b·tanh(c·B)~
+(functional_energy.f90:776-781), B being the Belyaev-over-classical inertia ratio. Both
+this and the vibrational correction require sums over the *full*
+canonical/quasiparticle spectrum:
+
+- ~calcJ2andBelyaev~ (src_orig/momentsofinertia.f90) builds full nwt×nwt angular-momentum
+  matrices in the HF basis, transforms to the canonical basis, and sums over all
+  quasiparticle pairs.
+- Consequently every virtual orbital must be stored *and kept converged* throughout the
+  SCF evolution (~calc_expensive~ is forced every iteration for cranking-related runs,
+  src_orig/mocca.f90:479-483; ~CalcEnergy~, implemented in src_orig/functional_energy.f90,
+  calls ~calcJ2andBelyaev~ at functional_energy.f90:122).
+
+This dominates the memory footprint and a large fraction of the iteration cost of
+large-scale runs, although the perturbative corrections are not needed for the mean-field
+evolution itself.
+
+* Core observations
+
+** The MOI is a zero-frequency linear response
+
+- I_Belyaev(μ) = the *free* (residual-interaction-free) static response to a cranking
+  field −ω J_μ.
+- I_TV (Thouless–Valatin, self-consistent) = the same static response *with* the residual
+  interaction; equivalently I = ⟨J_μ⟩/ω from a converged infinitesimal-cranking run.
+
+Both are single static quantities; neither requires enumerating the virtual spectrum.
+
+** The spectral (resolvent) trick, HF/BCS case
+
+For fixed occupied orbital a, the weight in the Belyaev sum is a *scalar function of the
+HF eigenvalue only*, g_a(ε) = 1/(E_a + E(ε)) with E(ε) = sqrt((ε−λ)² + Δ²). By the
+spectral theorem (h Hermitian, eigenstates = HF orbitals):
+
+  Σ_b |⟨a|J_μ|b⟩|² g_a(ε_b)  =  ⟨a| J_μ g_a(h) J_μ |a⟩  =  ⟨v_a| g_a(h) |v_a⟩,  v_a = J_μ|a⟩.
+
+- Only the *action* of h on a vector is needed (the same kernel used every MF iteration);
+  no virtual orbitals, no canonical transform, no n×n matrices.
+- Analytic structure is friendly: the would-be real-axis poles of 1/(E_a+E(ε)) cancel
+  against zeros of the rationalized numerator; nearest singularities are the branch points
+  λ ± iΔ. Chebyshev or pole (shifted-Krylov) expansions converge geometrically.
+- Pairing/rotational cutoffs (~rotcut~, ~cut_cr~) fold into the scalar function.
+- J² dispersion needs no resolvent at all: Tr(j ρ j(1−ρ)) needs only occupied orbitals;
+  the pairing term needs canonical partners in a Fermi window. Exact, no virtual tail.
+
+** HFB generalization
+
+In full HFB, E_b is not a function of a one-body spectrum, but the clean generalization is:
+
+- BdG operator ℋ = ((h−λ, Δ), (Δ*, −(h−λ)*)), Hermitian on Nambu space, spectrum ±E_i;
+  local in coordinate space for Skyrme (contact pairing).
+- The response superoperator ℒ = [ℋ, ·] has eigenvalues E_s − E_t: the ph sector gives
+  the E_a + E_b denominators (J^20), the pp sector the E_b − E_a denominators (J^11).
+  Both Belyaev pieces are one object: g(ℒ) with g = 1/x per sector.
+- Practical form: per active orbital, one shifted solve
+  δΦ_a = (E_a − ℋ)⁻¹_⊥ (F_μ Φ_a)  (Sternheimer deflation of the internal eigenvalue).
+  The BCS limit collapses back to the scalar-function trick.
+
+** Memory model
+
+Occupied/active orbitals (already in memory) + ~m Krylov work vectors (m ≈ GMRES history)
++ a few density arrays. The entire virtual spectrum is eliminated. Cost estimate:
+tens of mean-field-iteration-equivalents per axis, once, post-convergence.
+
+* Context: who does what (literature)
+
+- *Amplitude-representation FAM* (standard): solves for X, Y amplitudes; axial
+  [[https://arxiv.org/abs/1509.02353][arXiv:1509.02353]] and fully triaxial 3D Cartesian
+  ([[https://arxiv.org/abs/1708.06878][arXiv:1708.06878 / PRC 96, 041304 (2017)]])
+  implementations exist. MOCCa's ~fam.f90~ belongs to this family: X, Y are full nwt×nwt
+  complex arrays; the density/field transforms require *all* orbitals in memory. Avoids
+  diagonalizing the QRPA matrix, not the orbital storage.
+- *Real-time TDHFB on the mesh*: Cb-TDHFB (Ebata et al.,
+  [[https://arxiv.org/abs/1009.3339][arXiv:1009.3339]],
+  [[https://arxiv.org/abs/1007.0785][arXiv:1007.0785]],
+[[https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2020.00102/full][Frontiers 2020]])
+  reaches O(A) memory in 3D, but uses an approximate (canonical-diagonal) pairing sector
+  and real-time/Fourier extraction.
+- *Sternheimer-type response in nuclear physics*: Nakatsukasa & Yabana (2001), HF/RPA
+  only; see their review [[https://arxiv.org/abs/1606.04717][arXiv:1606.04717]]. Standard
+  workhorse in electronic-structure TDDFT/DFPT.
+
+*Assessment:* full self-consistent HFB response on a 3D mesh via per-orbital resolvents,
+at mean-field memory, appears unoccupied territory — but a priority claim requires a
+proper literature check and ideally a conversation with the Kyoto/Tsukuba group.
+
+* Amortization: amplitude vs orbital representation
+
+| Property                        | Amplitude FAM                       | Orbital/Sternheimer                    |
+|---------------------------------+-------------------------------------+----------------------------------------|
+| unknowns                        | X, Y amplitude matrices             | one Nambu vector per active orbital    |
+| frequency dependence            | scalar rescaling (free response)    | shift in Krylov solve                  |
+| across ω                        | warm start between points (cheap)   | multi-shift Krylov (implementable, fiddly for complex shifts) |
+| across operators (fixed ω)      | block RHS: shared operator, shared overheads | different Krylov space per source |
+| memory                         | all orbitals + amplitude matrices   | mean-field level                       |
+| best regime                     | strength curves, many operators     | statics (MOI, inertias), memory-bound cases |
+
+Block-RHS details: 𝒜(ω) is operator-independent; the pointwise functional-derivative step
+vectorizes over the block, fixed overheads (mesh/derivative tables, Coulomb) amortize, and
+global reductions occur once per block-iteration. Block within a symmetry sector only
+(simplex/signature decouple); degenerate partners (J_x, J_y) collapse automatically.
+Note: block Krylov shares cost per application, not necessarily iteration count.
+
+* Preconditioning of the response solve
+
+Current state (fam_run.f90:286, ~one_minus_T~ at fam.f90:860): GMRES acts on (I − T) with
+RHS dH_free; the ~prec~ argument of ~alloc_gmres~ is the *tolerance*, not a preconditioner.
+Algebraically this is GMRES on 𝒜 left-preconditioned by the exact free response — a sound
+baseline, exact and O(n²) on the uncorrelated part.
+
+Failure modes:
+1. strong collective coupling → spectral outliers → slow GMRES (ISQ channels, time-odd, near instabilities);
+2. ω→0: COM and pairing zero modes nearly singular — the MOI regime;
+3. GMRES(m) restart stagnation on an indefinite system (histmax 30 default).
+
+Upgrades, ranked by effort/payoff:
+1. *Zero-mode deflation* inside the solve (project out spurious pair, solve, correct).
+   Low effort; builds on zero_mode_accuracy work and fam_pairing_zero_mode test;
+   directly unlocks the ω→0/TV use case.
+2. *Krylov recycling across ω* (GCRO-DR / warm start) for strength scans.
+3. *Screened-coupling preconditioner*: fold the local (Hartree-like) EDF-Hessian part into
+   P ≈ (A_free + local)⁻¹, inverted mesh-wise (screened-Poisson-like; machinery exists).
+   Deep fix for collective channels; nuclear analogue of the standard TDDFT preconditioner.
+4. Housekeeping: ph-block storage of X, Y (nwt² → n_occ × n_basis), adaptive history,
+   FGMRES if the preconditioner varies, block RHS sharing one preconditioner.
+
+For the future orbital solver: FFT-diagonal or separable approximate inverse of the
+shifted BdG operator (the pattern in precondition.f90 generalizes) + occupied-space
+deflation.
+
+* ROM / RBM integration
+
+The RBM emulator for FAM of Hinohara, Zhang & Engel ([[https://arxiv.org/abs/2609.03903][arXiv:2609.03903]])
+trains on FAM snapshots over complex ω and predicts strength *and* QRPA modes (including
+imaginary modes) at >10× cost reduction.
+
+Fits the orbital formulation well:
+- the response system (ℒ − (ω + iΓ))σ = F is *affine* in parameters → exact offline/online split;
+- offline training (high-fidelity solves at training points) becomes feasible at
+  mean-field memory via the orbital solver; the ROM inherits no memory problem;
+- the residual is evaluable matrix-free → cheap a posteriori error bounds, greedy
+  training-point selection;
+- goal-oriented (adjoint/DWR) reduction can target the scalar m₋₁ (MOI) directly;
+- in reduced meromorphic form, all energy-weighted sum rules m_k become closed-form
+  partial-fraction evaluations — feeding the EWSR checks (sumrule branch), the fission
+  inertia (M2/M3 in fission_MOI), and the MOI itself from one emulator.
+
+Caveats: hyper-reduction of the EDF-Hessian evaluation (not O(1) online, but linear in
+reduced dimension); spurious-mode handling must be consistent between training and online
+projection; training coverage — poles below the training window are invisible to the ROM.
+
+** Division of labor (end state)
+
+| Role                        | Engine                        |
+|-----------------------------+-------------------------------|
+| Strength curves, many ω/operators | amplitude FAM (optimized) |
+| Statics: MOI, inertias, polarizabilities | orbital/Sternheimer  |
+| Validation oracle           | amplitude FAM (~fam.f90~)     |
+| TV-vs-Belyaev physics study | existing FAM + J-field at small ω |
+| Large surveys / fitting / PES sweeps | ROM on top of either engine |
+
+* Proposed roadmap (validation ladder)
+
+1. *Phase 0 (days).* Add J_μ as an external field to ~fam.f90~ (currently solid harmonics
+   r^l Y_lm); run at small ω to obtain self-consistent TV moments of inertia. Quantify the
+   Belyaev → TV shift and its impact on the f_rot calibration of the rotational correction.
+   No new solvers; decides which response the later phases should target.
+2. *Phase 1 (weeks).* Incremental FAM work: ph-block storage of X/Y, block RHS,
+   zero-mode deflation in GMRES. In parallel, production relief via fixed_block_lobpcg +
+   energy cutoff for the Belyaev sums (truncation error bounded per state by ⟨a|J²|a⟩).
+3. *Phase 2.* Orbital/Sternheimer solver, even-even TR-conserving first: Belyaev via the
+   free resolvent, TV via the outer self-consistent loop. *Acceptance test: agreement with
+   ~fam.f90~ on spherical/axial test cases to solver tolerance.*
+4. *Phase 3.* ROM wrapper: snapshots from either engine, greedy training with residual
+   bounds, goal-oriented variant for inertias; strength-function emulation with
+   closed-form sum rules.
+
+* Risks / open items
+
+- Odd/blocked nuclei (J^{11} sector, Bely_coll) out of scope initially; real-axis
+  near-singularities need smearing or perturbative care.
+- Full HFB vs BCS subtleties (canonical basis, density-dependent pairing) — phase 2 scoping.
+- Spurious modes (COM, pairing zero modes) must be treated consistently across solver,
+  deflation, and ROM.
+- Novelty claim (Sternheimer-HFB on mesh) requires a proper literature sweep before any
+  "first" claim.
+- Stacked technologies (orbital solver, multi-shift Krylov, ROM) — no stage should be
+  merged without passing the previous stage's validation gate.
+
+* References
+
+- MOCCa code (development branch): src_orig/momentsofinertia.f90, src_orig/fam.f90,
+  fam_run.f90, fam_gmres.f90, precondition.f90, fission_MOI.f90; src_orig/mocca.f90
+  (calc_expensive logic); functional.f90 / functional_energy.f90 (collective
+  corrections).
+- [[https://arxiv.org/abs/1509.02353][Hinohara & Kortelainen, arXiv:1509.02353]] — FAM in deformed nuclei.
+- [[https://arxiv.org/abs/1708.06878][arXiv:1708.06878 / PRC 96, 041304 (2017)]] — 3D Cartesian FAM-QRPA, triaxial.
+- [[https://arxiv.org/abs/1009.3339][Ebata et al., arXiv:1009.3339]] and [[https://arxiv.org/abs/1007.0785][arXiv:1007.0785]] — Cb-TDHFB, real-time response.
+- [[https://arxiv.org/abs/1606.04717][Nakatsukasa, arXiv:1606.04717]] — TDDFT review; Sternheimer method in nuclear response.
+- [[https://arxiv.org/abs/2609.03903][Hinohara, Zhang & Engel, arXiv:2609.03903]] — RBM emulator for FAM.
+- [[https://arxiv.org/abs/2409.07644][arXiv:2409.07644]] — QRPA level density with FAM (context).
+- [[https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2020.00102/full][Frontiers in Physics 8, 102 (2020)]] — Cb-TDHFB review.
