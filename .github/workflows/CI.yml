@@ -175,7 +175,7 @@ jobs:
           - CONFIG: N2LO
             PARAM: SN2LO1_NC
     env:
-      SUFFIX: ${{ matrix.CONFIG }}.gfortran.NUCLEI.serial
+      SUFFIX: ${{ matrix.CONFIG }}.gfortran.NUCLEI.SERIAL
 
     steps:
       - name: Checkout code
@@ -374,7 +374,7 @@ jobs:
         if: success() || failure()
         uses: actions/upload-artifact@v7
         with:
-          name: parallel-${{ env.SUFFIX }}.logs
+          name: parallel-${{ env.S_SUFFIX }}.logs
           path: |
             testing/integration/logs/serial.${{ env.S_SUFFIX }}.out
             testing/integration/logs/parallel_1.${{ env.P_SUFFIX }}.out
