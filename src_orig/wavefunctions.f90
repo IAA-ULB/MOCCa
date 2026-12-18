@@ -2878,6 +2878,7 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! Perform a unitary transformation to arrive at the basis we are studying
       if(perform_transfo) then
+        call transform_spwfs_inplace( psi, transfo )
       endif
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

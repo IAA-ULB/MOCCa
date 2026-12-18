@@ -1015,7 +1015,7 @@ jobs:
       - name: Run fam_store_derivatives test
         run: |
           cd testing/integration/
-          bash fam_store_derivatives.sh -p ${{ matrix.PARAM }} -e ${{ matrix.CONFIG }} --verbose
+          bash fam_store_derivatives.sh -p ${{ matrix.PARAM }} -e ${{ env.SUFFIX }} --verbose
 
       - name: Upload test results
         if: success() || failure()
