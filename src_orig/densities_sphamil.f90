@@ -131,7 +131,7 @@ $OMP_DENSITY_VARS
 !$OMP                 )                              &
 !$OMP          SHARED ( HFBlocks, F, mv, dv,         &
 !$OMP                   sphamil_me,                  &
-!$OMP                   denpsi) DEFAULT(PRIVATE)
+!$OMP                   denpsi, sx, sy, sz) DEFAULT(PRIVATE)
       allocate(DendPsiJ(mv,3,4,1), DenddPsiJ(mv,6,4,1))
       allocate(DendPsiI(mv,3,4,1), DenddPsiI(mv,6,4,1))
       do B=1,8
@@ -282,7 +282,7 @@ $OMP_DENSITY_VARS
 !$OMP                 )                              &
 !$OMP          SHARED ( HFBlocks, F, mv, dv,         &
 !$OMP                   sphamil_me,                  &
-!$OMP                   denpsi) DEFAULT(PRIVATE)
+!$OMP                   denpsi, sx, sy, sz) DEFAULT(PRIVATE)
       allocate(DendPsiJ(mv,3,4,1), DenddPsiJ(mv,6,4,1))
       allocate(DendPsiI(mv,3,4,1), DenddPsiI(mv,6,4,1))
       do B=1,8
