@@ -62,7 +62,7 @@ module evolution
     use timing
     use HFB, only : estimategradparams, gradient_stepsize,             &
                     gradient_safety, gradient_mu
-    use pairing, only : qpenergies, hfbgaps
+    use pairing, only : qpenergies, hfbgaps, cantransfo
     use BCS, only : BCSgaps
     use Cranking, only : CrankType, crank_smooth, CrankValues,          &
                         TotalAngMom, totalangmom_dens, J2_sp,          &
@@ -1831,21 +1831,34 @@ $N3       &                                         dddmax,                    &
 !===============================================================================  
   subroutine FeasibleProject(Rin)
   !-----------------------------------------------------------------------------
-  ! Subroutine performing one (or more) alternate step for the alternating
-  ! constraints. The idea is a a simple gradient step in the direction of a
-  ! satisfied constraint, meaning that the objective function being minimized is
+  ! Project the spwfs on the feasible set of the active multipole constraints
+  ! by repeated minimum-norm gradient steps for the objective
   !
-  !  ( < O > - O_target )^2
-  ! 
-  ! and we update the single-particle wavefunctions according to 
+  !   ( < O > - O_target )^2 :    psi <- psi - eps * O psi
+  !                               eps = ( <O> - O_target ) / (2 <O^2>)
   !
-  ! psi = ( 1 - epsilon \hat{O} ) psi
-  !  
-  ! with
+  ! with O = Scalefactor * Cutoff * Q_lm. The moments are re-measured with
+  ! the bare Q_lm, exactly as CalculateMoments does. After every sweep the
+  ! spwfs are re-orthonormalised and the constrained moments are re-measured
+  ! on the result, so the projection lands on the constraint surface to
+  ! within projtol (relative to sqrt(<O^2>), the scale of each constraint)
+  ! instead of the undershooting single linearised step.
   !
-  ! epsilon = 1/2 * ( <C> - C )/( < C^2 >)
+  ! The sweeps run in the basis in which the constrained moments are
+  ! measured: HFPsi for HF, BCS and efficient HFB, the canonical basis for
+  ! the two-basis HFB scheme. In the latter case the projected canonical
+  ! basis is pushed back onto HFPsi with one application of cantransfo
+  ! (CanPsi = cantransfo^T HFPsi), so the evolution keeps acting on HFPsi.
   !
-  ! where < C >^2 is the one-body part of the two-body operator C.
+  ! The step of each individual spwf is capped by a trust region
+  ! ||delta psi|| <= trustregion * ||psi||, which protects the projection in
+  ! the far-from-solution, nonconvex regime.
+  !
+  ! Cranking constraints keep a single linearised step on HFPsi, applied
+  ! after the sweeps: their operator needs the spwf derivatives, which are
+  ! not refreshed inside this routine.
+  !-----------------------------------------------------------------------------
+  ! Input:  Rin - current density vector, sets the constraint cutoffs
   !-----------------------------------------------------------------------------
 
    use wavefunctions
@@ -1853,104 +1866,232 @@ $N3       &                                         dddmax,                    &
 
    type(DensityVector), intent(in) :: Rin
    type(Moment),pointer  :: Current
-   real(KIND=dp)         :: multipole(nx*ny*nz,2), update(nx*ny*nz,2)
+   real(KIND=dp), pointer :: W(:,:,:)
+   real(KIND=dp), allocatable :: tmpPsi(:,:,:)
+   real(KIND=dp)         :: multipole(nx*ny*nz,2), DI(nx*ny*nz,2)
    real(KIND=dp)         :: mpsi(nx*ny*nz,4), jpsi(nx*ny*nz,4)
-   real(KIND=dp)         :: O2, value, des, scale, crankfactor(3), J
-   integer               :: wave, k, B, si, N, it, i
+   real(KIND=dp)         :: crankfactor(3), J
+   real(KIND=dp)         :: val(2), O2v(2)
+   real(KIND=dp)         :: weight, dev, coef, O2, stepnorm
+   integer               :: wave, k, B, si, N, it, i, wg, sweep, sweeps
+   logical               :: exactproj, canbasis, crankproj, converged
+
+   ! Number of projection sweeps; projtol is the relative convergence
+   ! tolerance, trustregion the per-spwf step cap.
+   integer, parameter        :: maxsweeps = 3
+   real(KIND=dp), parameter :: projtol = 1d-4
+   real(KIND=dp), parameter :: trustregion = 0.25_dp
+
+#if(USE_MPI>0)
+   integer               :: mpi_err
+#endif
 
    call start_timer(T_feasible)
 
    !----------------------------------------------------------------------------
-   ! (i) The contribution of the multipole moments to the update
-   Current    => Root
-   multipole = 0.0_dp
+   ! (i) Cutoffs and cranking prefactors: unchanged from the previous
+   ! single-step projection.
    call compcutoff(Rin)
-   
-   do while(associated(Current%Next))
-    Current => Current%next
-   
-    if(Current%ConstraintType.lt.2) cycle
 
-    select case(Current%isoswitch)
-    case(0)
-      Value = sum(Current%Value)                    ! Total value
-      O2    = sum(Current%Squared)                  ! < C^2 >
-    case(1,2)
-      it    = Current%isoswitch
-      Value = Current%Value(it)                     
-      O2    = Current%Squared(it)                  ! < C^2 >
-    end select
-    Des   = Current%Constraint                      ! Desired final value
-    scale = Current%Scalefactor                     ! Scale factor
-    
-    update = 0.0
-    select case(Current%isoswitch)
-    case(0)
-      do it=1,2
-        Update(:,it) = 0.5d0*(Value-Des)/O2*Cutoff(:,it)*Current%SpherHarm*scale
-      enddo
-    case(1,2)
-      ! only one nucleon species feels the constraint
-      it = Current%isoswitch
-      Update(:,it) = 0.5d0*(Value-Des)/O2*Cutoff(:,it)*Current%SpherHarm*scale
-    end select
-    multipole = multipole + Update
-   enddo
-   
-   !----------------------------------------------------------------------------
-   ! (ii) The contribution of the cranking constraints to the update
+   crankfactor = 0.0d0
+   crankproj   = .false.
    do i=1,3
      if(CrankType(i).ne.1) cycle ! Only include cranking for cranktype=1
-     
+     crankproj = .true.
+
      if(crank_smooth) then
       J = TotalAngMom_dens(i)
      else
       J = TotalAngMom(i)
      endif
-     CrankFactor(i)= 0.5d0*( J -CrankValues(i))/J2_sp(i)
+     crankfactor(i) = 0.5d0*(J - CrankValues(i))/J2_sp(i)
      ! Rescale with a factor
-     Crankfactor(i) = Crankfactor(i)*CrankScaleFactor(i)
+     crankfactor(i) = crankfactor(i)*CrankScaleFactor(i)
    enddo
-   
-   !----------------------------------------------------------------------------
-   ! We evolve the spwfs
-   si = 0   
-   do B=1,8
-    N = HFBlocks(B) ; if(N.eq.0) cycle
-    it = 1 ;  if(B.gt.4) it = 2
 
-    do wave=1,N
-      do k=1,4
-        mpsi(:,k) = multipole(:,it) * HFPsi(:,k,si+wave)
+   !----------------------------------------------------------------------------
+   ! (ii) Select the working basis of the sweeps. Exact re-measurement is
+   ! possible in the basis in which the constrained moments are measured,
+   ! with the occupations rho_can as weights. Outside that basis (unallocated
+   ! canonical arrays early in the run) the projection falls back to one sweep
+   ! with the values of the last CalculateMoments call.
+   canbasis = (PairingType .eq. 2) .and. (.not. efficientHFB)
+   if(canbasis .and. ((.not. allocated(CanPsi))                   &
+   &                  .or. (.not. allocated(cantransfo)))) canbasis = .false.
+
+   exactproj = (PairingType .le. 1) .or. efficientHFB .or. canbasis
+   if(.not. allocated(rho_can)) exactproj = .false.
+
+   if(canbasis) then
+     W => CanPsi
+   else
+     W => HFPsi
+   endif
+   sweeps = 1
+   if(exactproj) sweeps = maxsweeps
+
+   do sweep = 1, sweeps
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Re-measure the occupation-weighted density and all constrained moments
+    ! on the current spwfs...
+    if(exactproj) then
+      DI = 0.0d0
+      si = 0
+      do B=1,8
+        N = HFBlocks(B)
+        it = 1 ;  if(B.gt.4) it = 2
+        do wave=1,N
+          wg     = spwf_map(si+wave)
+          weight = rho_can(wg)
+          if(weight.eq.0.0d0) cycle
+          do k=1,4
+            DI(:,it) = DI(:,it) + weight*W(:,k,si+wave)**2
+          enddo
+        enddo
+        si = si + N
       enddo
-      
-      jpsi = 0.0d0
-      do i=1,3
-        if(cranktype(i) .ne. 1) cycle
-        ! Add J_i | psi >
-        jpsi = jpsi + crankfactor(i) &
-        &          * AngMomOperator(HFpsi(:,:,si+wave), HFdpsi(:,:,:,si+wave),i)
-      enddo
-      do k=1,4
-        jpsi(:,k) = cutoff(:,it) * jpsi(:,k)      
-      enddo
-      
-      ! Substituting the correction
-      HFPsi(:,:,si+wave) = HFPsi(:,:,si+wave) - mpsi - jpsi
- 
-      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -      
-      !HFPsi(:,:,si+wave) = HFPsi(:,:,si+wave) - 2 * mpsi
-      ! The factor two is a historical accident, and could be of course 
-      ! accomodated by a redefinition of the Update above, but I prefer to 
-      ! include it here and leave a trace of this happy (?) mistake.
-      
-      ! 22/07/21: turns out the factor two was not a happy mistake. For 
-      ! quadrupole constraints in EV8/CR8-mode, the code worked fine. For 
-      ! EV4-like calculations, this turned out to be too aggressive.
-      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -      
+#if(USE_MPI>0)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,DI,2*nx*ny*nz,MPI_REAL8,MPI_SUM,     &
+      &                                    MPI_COMM_WORLD,mpi_err)
+#endif
+    endif
+
+    ! ...and build the update field from those values.
+    multipole = 0.0d0
+    converged = .true.
+    Current    => Root
+    do while(associated(Current%Next))
+     Current => Current%next
+
+     if(Current%ConstraintType.lt.2) cycle
+
+     if(exactproj) then
+       do it=1,2
+         val(it) = sum(Current%SpherHarm   *DI(:,it))*dv
+         O2v(it) = sum(Current%SpherHarm**2*DI(:,it))*dv
+       enddo
+     else
+       val = Current%Value
+       O2v = Current%Squared
+     endif
+
+     select case(Current%isoswitch)
+     case(0)
+       dev = sum(val)    - Current%Constraint
+       O2  = sum(O2v)
+     case(1,2)
+       it  = Current%isoswitch
+       dev = val(it)    - Current%Constraint
+       O2  = O2v(it)
+     end select
+
+     ! A constraint with no occupied weight on its operator cannot be
+     ! projected; one already on target is left alone.
+     if(O2.le.0.0d0) cycle
+     if(abs(dev) .lt. projtol*sqrt(O2)) cycle
+     if(exactproj) converged = .false.
+
+     ! Minimum-norm gradient step for this constraint.
+     coef = 0.5d0*dev/O2*Current%Scalefactor
+     select case(Current%isoswitch)
+     case(0)
+       do it=1,2
+         multipole(:,it) = multipole(:,it) &
+         &                + coef*Cutoff(:,it)*Current%SpherHarm
+       enddo
+     case(1,2)
+       it = Current%isoswitch
+       multipole(:,it) = multipole(:,it) &
+       &                + coef*Cutoff(:,it)*Current%SpherHarm
+     end select
     enddo
-    si = si + N
+
+    ! All multipole constraints are on target: nothing left to sweep.
+    if(exactproj .and. converged) exit
+
+    !----------------------------------------------------------------------------
+    ! (iii) Apply the update field to the spwfs of the working basis
+    si = 0
+    do B=1,8
+     N = HFBlocks(B) ; if(N.eq.0) cycle
+     it = 1 ;  if(B.gt.4) it = 2
+
+     do wave=1,N
+       do k=1,4
+         mpsi(:,k) = multipole(:,it) * W(:,k,si+wave)
+       enddo
+
+       ! Trust region: no spwf moves further than trustregion*||psi|| per
+       ! sweep (the spwfs are normalised to ||psi|| = 1 under the dv measure).
+       stepnorm = sqrt(sum(mpsi**2)*dv)
+       if(stepnorm .gt. trustregion) mpsi = mpsi*(trustregion/stepnorm)
+
+       ! Substituting the correction
+       W(:,:,si+wave) = W(:,:,si+wave) - mpsi
+     enddo
+     si = si + N
+    enddo
+
+    ! In the canonical basis only the norms can be restored cheaply; full
+    ! orthonormalisation of the pushed-back HF spwfs follows below.
+    if(canbasis) then
+      si = 0
+      do B=1,8
+       N = HFBlocks(B) ; if(N.eq.0) cycle
+       do wave=1,N
+        stepnorm = sqrt(sum(W(:,:,si+wave)**2)*dv)
+        W(:,:,si+wave) = W(:,:,si+wave)/stepnorm
+       enddo
+       si = si + N
+      enddo
+    else
+      call orthonormalize
+    endif
+
    enddo
+
+   !----------------------------------------------------------------------------
+   ! (iv) Two-basis HFB: push the projected canonical basis back onto the HF
+   ! spwfs. CanPsi was built as cantransfo^T HFPsi, so a single application
+   ! of cantransfo restores the HF representation.
+   if(canbasis) then
+     call transform_spwfs(W, tmpPsi, transpose(cantransfo))
+     HFPsi = tmpPsi
+     deallocate(tmpPsi)
+   endif
+
+   !----------------------------------------------------------------------------
+   ! (v) The cranking constraints: one linearised step on the HF spwfs,
+   ! capped by the same trust region.
+   if(crankproj) then
+    si = 0
+    do B=1,8
+     N = HFBlocks(B) ; if(N.eq.0) cycle
+     it = 1 ;  if(B.gt.4) it = 2
+
+     do wave=1,N
+       jpsi = 0.0d0
+       do i=1,3
+         if(cranktype(i) .ne. 1) cycle
+         ! Add J_i | psi >
+         jpsi = jpsi + crankfactor(i) &
+         &          * AngMomOperator(HFpsi(:,:,si+wave), HFdpsi(:,:,:,si+wave),i)
+       enddo
+       do k=1,4
+         jpsi(:,k) = cutoff(:,it) * jpsi(:,k)
+       enddo
+
+       stepnorm = sqrt(sum(jpsi**2)*dv)
+       if(stepnorm .gt. trustregion) jpsi = jpsi*(trustregion/stepnorm)
+
+       ! Substituting the correction
+       HFPsi(:,:,si+wave) = HFPsi(:,:,si+wave) - jpsi
+     enddo
+     si = si + N
+    enddo
+   endif
+
    !---------------------------------------------------------------------------
    ! Finally, orthonormalisation
    call orthonormalize
