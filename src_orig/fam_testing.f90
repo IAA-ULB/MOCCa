@@ -73,7 +73,8 @@ contains
    12 format (" All tests passed! ")
    13 format (" Some tests failed! ")
 
-    integer :: ifail_sp_qp, ifail_HFme, ifail_potentials, ifail_linearity, ifail
+    integer :: ifail_sp_qp, ifail_HFme, ifail_potentials, ifail_linearity
+    integer :: ifail_sphherm, ifail
 
     print 9
     print *
@@ -89,11 +90,14 @@ contains
     print 1, 'Linearisation of potentials'    , ifail_potentials
     call test_HFmatrices_me(ifail_HFme)
     print 1, 'Matrix elements of h and \Delta', ifail_HFme
+    call test_sphamil_hermiticity(ifail_sphherm)
+    print 1, 'Hermiticity of sphamil_me', ifail_sphherm
     call test_linearity_T(ifail_linearity)
     print 1, 'Linearity of FAM iteration'     , ifail_linearity
 
   
-    ifail = max(ifail_sp_qp, ifail_HFme, ifail_potentials, ifail_linearity)
+    ifail = max(ifail_sp_qp, ifail_HFme, ifail_potentials, ifail_linearity, &
+    &          ifail_sphherm)
     if(ifail.eq.0) print 12
     if(ifail.eq.1) print 13
     call exit(ifail)
@@ -442,6 +446,131 @@ $TR   dkappa_minus = - dkappa_minus
     endif
     print 1
   end subroutine test_HFmatrices_me
+
+  subroutine test_sphamil_hermiticity(ifail)
+    !--------------------------------------------------------------------------------------
+    ! Report the hermiticity structure of the matrix elements of the perturbed
+    ! single-particle hamiltonian as computed by the FAM machinery.
+    !
+    ! A random hermitian perturbation of the density matrix is pushed through
+    ! the linearised densities and potentials, after which the symmetric and
+    ! antisymmetric contributions to sphamil_me are obtained separately and
+    ! checked block by block against the candidate structures
+    !
+    !   hermitian      :  M_ji - conjg(M_ij) = 0
+    !   anti-hermitian :  M_ji + conjg(M_ij) = 0
+    !
+    ! for the symmetric part and their sum against the hermitian relation, and
+    ! for the antisymmetric part against both candidates. The spwfs
+    ! are complex spinors stored as four real arrays, so the conjg relation is
+    ! a genuine test of the field conventions. The perturbation is hermitian
+    ! because that is the conjugation structure of a physical density response;
+    ! generic complex perturbations produce fields that are not hermitian as
+    ! operators, and no relation is expected to hold for them. No pass/fail
+    ! criterion is imposed (yet): the deviations are reported relative to the
+    ! largest matrix element of the block.
+    !
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Output:
+    !  ifail : always 0; informational test for now
+    !---------------------------------------------------------------------------------------
+    integer, intent(out)          :: ifail
+    complex(KIND=dp), allocatable :: drho(:,:), dkappa_plus(:,:), dkappa_minus(:,:)
+    complex(KIND=dp), allocatable :: sp_sym(:,:), sp_asym(:,:), sp_tot(:,:)
+    real(KIND=dp), allocatable    :: rand_real(:,:), rand_imag(:,:)
+    real(KIND=dp)                 :: scale_sym, scale_asym, scale_tot
+    integer                       :: si, B, N
+    type(PotentialVector)         :: dFs, dFa, dF_pp_plus, dF_pp_minus
+    type(DensityVector)           :: R, dRs, dRa, dR_pp_plus, dR_pp_minus
+
+  1 format(100('-'))
+ 99 format(25('-'), ' Hermiticity of sphamil_me ', 28('-'))
+
+    ifail = 0
+    print 99
+    print *
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Unperturbed densities for the linearised potentials
+    if(.not. allocated(candPsi)) then
+      allocate(candPsi  (nx*ny*nz, 3,4,nwt))
+      allocate(canddPsi (nx*ny*nz, 6,4,nwt))
+      call construct_canonical_basis(rho_pairing, kappa_pairing, rho_can, kappa_can)
+    endif
+    R = densit(rho_can, kappa_pairing)
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Random hermitian perturbation of the density matrix, block by block:
+    ! the hermitian part of a random complex matrix. The linearised densities
+    ! take the (anti)symmetric parts of their input themselves.
+    allocate(drho(nwt,nwt))        ; drho        = 0
+    allocate(dkappa_plus(nwt,nwt)) ; dkappa_plus = 0
+    allocate(dkappa_minus(nwt,nwt)); dkappa_minus= 0
+    allocate(sp_tot(nwt,nwt))
+    call random_seed()
+    do B=1,8
+      N = HFBlocks(B) ; if(N.eq.0) cycle
+      si = sum(HFBlocks(1:B-1))
+      allocate(rand_real(N,N), rand_imag(N,N))
+      call random_number(rand_real) ; call random_number(rand_imag)
+      sp_tot(si+1:si+N, si+1:si+N) = dcmplx(rand_real, rand_imag)
+      sp_tot(si+1:si+N, si+1:si+N) = 0.5d0*( sp_tot(si+1:si+N, si+1:si+N) &
+      &                                 + conjg(transpose(sp_tot(si+1:si+N, si+1:si+N))) )
+      drho(si+1:si+N, si+1:si+N) = sp_tot(si+1:si+N, si+1:si+N)
+      deallocate(rand_real, rand_imag)
+    enddo
+    deallocate(sp_tot)
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Linearised potentials, combined exactly as in the FAM loop
+    call densit_offdiag(drho, dkappa_plus, dkappa_minus, dRs, dRa, dR_pp_plus, dR_pp_minus)
+    call calc_perturbed_potentials(R, dRs, dRa, dR_pp_plus, dR_pp_minus, &
+    &                              dFs, dFa, dF_pp_plus, dF_pp_minus)
+    call combine_potentials(dFs)
+    call combine_potentials(dFa)
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Matrix elements of the two contributions and their sum
+    sp_sym  = calc_sphamil_me_sym    (HFpsi, HFdpsi, HFddpsi, dFs,  .false.)
+    sp_asym = calc_sphamil_me_antisym(HFpsi, HFdpsi, HFddpsi, dFa, .false.)
+    sp_tot  = sp_sym + sp_asym
+
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Per block, report the deviation from the candidate structures
+    print *, 'Hermiticity check: deviations relative to the largest matrix element'
+    print 1
+    do B=1,8
+      N = HFBlocks(B) ; if(N.eq.0) cycle
+      si = sum(HFBlocks(1:B-1))
+      scale_sym  = maxval(abs(sp_sym  (si+1:si+N, si+1:si+N)))
+      scale_asym = maxval(abs(sp_asym(si+1:si+N, si+1:si+N)))
+      scale_tot  = maxval(abs(sp_tot  (si+1:si+N, si+1:si+N)))
+      if(max(scale_sym, scale_asym, scale_tot) .lt. 1d-30) then
+        print ('(a11, i2, a40)'), 'Block B = ', B, ' all matrix elements vanish'
+        cycle
+      endif
+      if(scale_sym .gt. 1d-30) then
+        print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' sym  |M - M^dagger| :', &
+        &   maxval(abs(sp_sym(si+1:si+N, si+1:si+N) &
+        &             - conjg(transpose(sp_sym(si+1:si+N, si+1:si+N))))) / scale_sym
+      endif
+      if(scale_asym .gt. 1d-30) then
+        print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' asym |M - M^dagger| :', &
+        &   maxval(abs(sp_asym(si+1:si+N, si+1:si+N) &
+        &             - conjg(transpose(sp_asym(si+1:si+N, si+1:si+N))))) / scale_asym
+        print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' asym |M + M^dagger| :', &
+        &   maxval(abs(sp_asym(si+1:si+N, si+1:si+N) &
+        &             + conjg(transpose(sp_asym(si+1:si+N, si+1:si+N))))) / scale_asym
+      endif
+      if(scale_tot .gt. 1d-30) then
+        print ('(a15, i2, a22, es14.4)'), 'Block B = ', B, ' tot  |M - M^dagger| :', &
+        &   maxval(abs(sp_tot(si+1:si+N, si+1:si+N) &
+        &             - conjg(transpose(sp_tot(si+1:si+N, si+1:si+N))))) / scale_tot
+      endif
+    enddo
+    print 1
+    print *, 'Informational test: no pass/fail criterion imposed (yet)'
+    print 1
+  end subroutine test_sphamil_hermiticity
 
   function kinetic_me(denpsi, dendpsi, denddpsi)
     !---------------------------------------------------------------------------------------
