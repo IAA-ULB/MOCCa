@@ -108,6 +108,12 @@ hand-maintained contracts and gotchas. Regenerate the index with
   arrays are LOCALLY stored (`nwt_local`). In serial runs the two
   indexings coincide; existing routines are not consistent about which
   convention they use, so check the routine you are editing.
+- The density OpenMP regions use `DEFAULT(PRIVATE)`, which also
+  privatizes MODULE variables referenced inside the region. Any module
+  variable read in the region body (e.g. `store_derivatives` in the
+  `densit_offdiag_ph_*` routines) must be listed as `SHARED`, or every
+  thread sees an uninitialized private copy - serial builds work and
+  OpenMP builds crash regardless of the input.
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.

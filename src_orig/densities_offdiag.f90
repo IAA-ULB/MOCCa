@@ -282,7 +282,7 @@ $OMP_DENSITY_VARS
 !$OMP          FIRSTPRIVATE (R)                     &
 !$OMP          SHARED ( rho, HFBlocks, R_total,     &
 !$OMP                   spwf_map, denpsi, dendpsi,  &
-!$OMP                   mv, denddpsi) DEFAULT(PRIVATE)
+!$OMP                   mv, denddpsi, store_derivatives) DEFAULT(PRIVATE)
     ! Note: R is FIRSTPRIVATE, to ensure it is correctly ZERO'd in EVERY
     !       thread.
 
