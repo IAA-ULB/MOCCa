@@ -2,7 +2,17 @@
 
 Beside the default `MEANFIELD` scheme, MOCCa offers a *spectrum* mode: a run that converges the mean-field solution first, then solves for the single-particle spectrum of the *frozen* mean-field Hamiltonian up to a requested excitation energy above the Fermi level. The result is a wavefunction (`.wf`) file containing a clean, converged set of single-particle states — the natural starting point for linear-response (FAM) calculations, blocking studies, or any application that consumes individual spwf's rather than the self-consistent density alone.
 
-The mode is selected with `scfscheme='SPECTRUM'` in the `&scfiteration/` namelist. It is HF-only: it is not implemented for the BCS/HFB bookkeeping.
+The mode is selected with `scfscheme='SPECTRUM'` in the `&scfiteration/` namelist. It works for Hartree-Fock, BCS and HFB calculations alike. MOCCa is a two-basis method: the spectrum scheme solves for eigenstates of the frozen *single-particle* hamiltonian $h$ only — never of the full HFB hamiltonian. For a pairing calculation the mode relies on one premise: the mean-field run's spwf set must represent all states inside the pairing window, so that every state the spectrum solve adds beyond it is unoccupied and carries no pairing content. The mode certifies this premise (see the pairing section below).
+
+## Pairing calculations (BCS and HFB)
+
+The two-step workflow is unchanged: converge a standard `MEANFIELD` calculation with `Type='BCS'` or `Type='HFB'`, then rerun with `scfscheme='SPECTRUM'`, reading the wavefunction file through `inputfilename`. The sizing, the fixed-block LOBPCG solve, the final Rayleigh-Ritz pass and the trim all act on the frozen $h$ and are pairing-agnostic; the pairing-specific steps are:
+
+- **Window check.** Before the sizing, the run verifies that `spectrum_ecut` exceeds the pairing window (`cutneutron`/`cutproton` of the parameterization) by at least ten cutoff diffusenesses `pairingmu`: states between the window edge and the cutoff carry exponentially small but nonzero occupations $v^2$, and the trim may only drop states with $v^2 \lesssim 10^{-4}$. A window that does not clear this margin aborts the run before any spectrum is computed — raise `spectrum_ecut`.
+- **Pairing rebuild.** The trimmed output file must pair the written Ritz states with a consistent Bogoliubov transformation, so after the trim the pairing of the frozen solution is rebuilt in the output basis: the gap matrix elements are recomputed from the frozen pairing field, and the direct pairing solve reproduces the occupations of the converged mean-field run. This is why pairing spectrum runs need `store_derivatives` at its default `.true.` (the gap routines apply the pairing field with per-spwf derivative arrays and no on-the-fly path).
+- **Energy diagnostic.** As for HF, the total energy printed at the end is a diagnostic of the frozen-potential spectrum. When the premise holds — the mean-field run represented every state the trim keeps — the diagnostic reproduces the mean-field energy: for a well-bound nucleus the trimmed energy matches the mean-field energy to well below a keV (measured: tens of µeV for BCS, ~0.1 keV for HFB on $^{48}$Cr with `spectrum_ecut=12`). A visibly collapsed pairing content ($v^2=0$, energy near the unpaired value) means the premise failed or the cutoff sits inside the pairing window.
+
+Use `pairingscheme=0` in the spectrum stage: the rebuild is a direct solve from the frozen single-particle diagonal and gap matrix; a gradient pairing step would evolve the pairing away from the frozen solution.
 
 ## Relevant input flags
 
@@ -16,7 +26,7 @@ Keyword | Namelist | Meaning
 `locking_treshold` | `&evolution/` | The residual criterion of the LOBPCG solve: every kept state must reach a residual norm $\|h x - \theta x\|$ below $\sqrt{\mathtt{locking\_treshold}}$; the solve *ends* when they do. In SPECTRUM mode, leaving it unset selects the default $10^{-6}$ (kept dispersions at $10^{-6}$); a negative value retains its MEANFIELD meaning "no locking".
 `lobpcg_lock_fraction` | `&evolution/` | Fraction of a state's criterion at which it locks as a deflation constraint, default $10^{-2}$. Must lie strictly between 0 and 1; see the error-control section before touching it.
 `maxiter` | `&evolution/` | In SPECTRUM mode this is also the *iteration ceiling of each LOBPCG block solve*, not only of the mean-field iterations. When absent, the solver falls back on an internal guarantee of $\max(200, 2n)$ iterations for a block of $n$ states.
-`store_derivatives` | `&nucleus/` | Setting it to `.false.` is safe and saves memory: the spectrum solve applies the Hamiltonian directly on the mesh and does not need the derivative arrays of the iterative scheme.
+`store_derivatives` | `&nucleus/` | For HF: setting it to `.false.` is safe and saves memory, since the spectrum solve applies the Hamiltonian directly on the mesh. For BCS/HFB it must stay `.true.`: the pairing rebuild recomputes gap matrix elements with per-spwf derivative arrays.
 
 A spectrum run is a *two-step* affair. First run a standard `MEANFIELD` calculation to convergence and write its wavefunction file. Then rerun with `scfscheme='SPECTRUM'`, reading that file through `inputfilename` in the `&IO/` namelist — see the integration tests `testing/integration/spectrum_ca40.sh` and `spectrum_pb208.sh` for complete working examples.
 
