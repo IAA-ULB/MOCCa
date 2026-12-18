@@ -146,6 +146,7 @@ contains
     call ReadSCFIteration(file_number)
     call ReadWFdata(file_number)
     call ReadIOInput(file_number)
+    call resolve_restart_input()
     if(N_inertia .gt. 4) then
       call read_inertia(file_number=file_number)
     else 
@@ -174,6 +175,117 @@ contains
 #endif
 
   end subroutine ReadInput
+
+  subroutine resolve_restart_input()
+    !---------------------------------------------------------------------------
+    ! Completes the input reading for calculations that warmstart from a
+    ! wavefunction file (.wf or .hdf5): the spwf counts and the mesh
+    ! parameters are stored on file as well, and may be omitted from the
+    ! &wfs and &mesh namelists. They are then resolved from the file header
+    ! before the mesh is initialized.
+    !
+    ! The number of spwfs of the current calculation is derived from the
+    ! contents of the file and the requested input operations:
+    !  - breaking an antilinear, antihermitian symmetry doubles the counts
+    !  - breaking a spatial symmetry conserves the counts
+    !  - extra spwfs are added on top of the counts on file
+    !
+    ! Counts and mesh parameters specified on STDIN always take precedence;
+    ! their consistency with the file is checked by the wavefunction-file
+    ! readers. For calculations that do not warmstart from a wavefunction
+    ! file, all of these quantities remain mandatory input.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! This routine must be called after ReadIOInput (InputFileName is known)
+    ! and always ends by 
+    !  (a) setting up the mesh and 
+    !  (b) building the folding matrices 
+    !---------------------------------------------------------------------------
+    use IO_wf, only : peek_wf_header, filenx, fileny, filenz, filedx,       &
+    &                 fileblocks_global
+    use parameterization, only : build_folding_matrices
+
+    integer                       :: lenchar
+    logical                       :: is_restart
+    character(len=:), allocatable :: standardized_input
+#if(USE_MPI>0)
+    integer                       :: mpi_err
+#endif
+
+    standardized_input = trim(to_upper(inputfilename))
+    lenchar = len(standardized_input)
+    is_restart = (standardized_input .ne. 'INIT') .and.                     &
+    &            (standardized_input(max(1,lenchar-3):lenchar) .ne. '.POT')
+
+    if(is_restart) then
+      if(MPI_RANK .eq. 0) call peek_wf_header(inputfilename)
+
+      if(MPI_RANK .eq. 0) then
+        if(nwn .lt. 0) then
+          if($NONSPATIAL) then
+            nwn = 2*sum(fileblocks_global(1:4))
+          elseif($SPATIAL) then
+            nwn = sum(fileblocks_global(1:4))
+          else
+            nwn = sum(fileblocks_global(1:4)) + sum(extraspwfs(1:4))
+          endif
+        endif
+        if(nwp .lt. 0) then
+          if($NONSPATIAL) then
+            nwp = 2*sum(fileblocks_global(5:8))
+          elseif($SPATIAL) then
+            nwp = sum(fileblocks_global(5:8))
+          else
+            nwp = sum(fileblocks_global(5:8)) + sum(extraspwfs(5:8))
+          endif
+        endif
+        if(nx .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDX) then
+            nx = 2*filenx
+          else
+            nx = filenx
+          endif
+        endif
+        if(ny .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDY) then
+            ny = 2*fileny
+          else
+            ny = fileny
+          endif
+        endif
+        if(nz .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDZ) then
+            nz = 2*filenz
+          else
+            nz = filenz
+          endif
+        endif
+        if(dx .lt. 0) dx = filedx
+      endif
+
+#if(USE_MPI > 0)
+      call MPI_Bcast(nwn, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nwp, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nx , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(ny , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nz , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(dx , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+#endif
+    endif
+
+    if(nwn .lt. 0 .or. nwp .lt. 0) then
+      call stp('nwn and nwp are mandatory input unless restarting from a &
+      &wavefunction file.')
+    endif
+    if(nx .lt. 0 .or. ny .lt. 0 .or. nz .lt. 0 .or. dx .lt. 0) then
+      call stp('The &mesh parameters are mandatory input unless restarting &
+      &from a wavefunction file.')
+    endif
+
+    nwt = nwn + nwp
+    call setup_mesh()
+    call build_folding_matrices()
+
+  end subroutine resolve_restart_input
 
   subroutine ReadIOInput(file_number)
     !---------------------------------------------------------------------------
