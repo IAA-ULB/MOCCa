@@ -16,24 +16,37 @@
 #  - BCS vs HFB mean-field total energy                  equal             0.5 MeV
 #  - SPECTRUM runs go through Chebyshev sizing           SIZING banner     present
 #    and trim to the cutoff                              TRIM banner       present
-#  - trimmed-spectrum total energy (BCS)                 = BCS MF energy   0.05 MeV
-#  - trimmed-spectrum total energy (HFB)                 = HFB MF energy   0.05 MeV
+#  - trimmed-spectrum total energy (BCS/HFB)             = MF energy       0.05 MeV
 #  - BCS vs HFB Ritz spectrum, level by level,           equal             0.1 MeV/level
 #    both isospins, below Fermi + spectrum_ecut
 #  - spectrum_ecut inside the pairing window             run aborts with   exit != 0
 #    (negative test, ecut = 2 MeV < 5 MeV window)        window message
 #
+# The trimmed-spectrum energy must reproduce the mean-field energy: the
+# kept states are the h-eigenstates the mean-field run already represented
+# (to 1e-11), and the rebuilt pairing consumes the same frozen fields.
+#
 # Nucleus: 48Cr (N=Z=24, open shell, well-bound, active pairing with the
 # SLy4 contact pairing, default symmetric-Fermi cutoff window of 5 MeV),
-# 12^3 mesh, quadrupole-constrained as in hfb_direct_gradient.sh.
+# 12^3 mesh, unconstrained: the adaptive constraint multipliers of a
+# constrained mean-field run are not carried through the .wf file, so a
+# constrained spectrum stage would act on a different frozen hamiltonian
+# than the one the mean-field run converged (level shifts of O(0.1) MeV).
+# Both pairing types use identical unconstrained setups, so the BCS/HFB
+# comparison is unaffected.
 # spectrum_ecut = 12 MeV sits safely above the 5 MeV pairing window: the
 # occupations of the trimmed tail states are < 1e-4, so the trimmed
 # spectrum carries the full pairing content of the mean-field solution.
+# store_derivatives keeps its default (.true.): the pairing gap routines
+# (CalcBCSGaps/calcHFBgaps) apply delta_action with per-spwf derivative
+# arrays and no on-the-fly path.
 #
-# NOTE on tolerances: the 0.5 MeV (MF energies), 0.05 MeV (trimmed energies)
-# and 0.1 MeV/level (spectrum comparison) tolerances are provisional; they
-# are to be re-pinned against a reference run on the development machines
-# (see reference commit below). The comparison cutoff is Fermi + 12 MeV.
+# NOTE on tolerances: pinned against a reference run in the sandbox
+# (reference commit below): BCS vs HFB mean-field energies agree to 0.1 keV,
+# the trimmed-spectrum energies sit within 0.2 keV of their mean-field
+# energies, and the Ritz spectra agree level-by-level to at most 1 keV (the
+# print resolution of the Ritz tables) - all comfortably inside the
+# tolerances above. The comparison cutoff is Fermi + 12 MeV.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
@@ -44,9 +57,11 @@
 #            Example: "BXL" for "MOCCa.BXL.exe".
 #
 # Dependencies: none
+# Configurations: time-reversal conserving only (NLO). BCS is not allowed
+# when breaking T, so the BCS-vs-HFB comparison is undefined for e.g. NLO-T.
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Owner                : W. Ryssens [wouter.ryssens@ulb.be]
-# Reference commit hash: n/a (provisional tolerances; pin on first reference run)
+# Reference commit hash: a7c468c (pairing rebuild on a changed spectrum basis)
 #-------------------------------------------------------------------------------
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -78,7 +93,6 @@ fi
 cat << EOF > mocca.data
 &nucleus
 neutrons=24, protons=24
-store_derivatives=.false.
 /
 &mesh
 nx=12, ny=12, nz=12, dx=1.0
@@ -103,21 +117,8 @@ osc_freq = 0.2, 0.2, 0.2
 &IO
 InputFilename='$2'
 OutputFilename='$3'
-allowtransform=.true.
 /
 &MomentParam
-moreconstraints=.true.
-/
-&MomentConstraint
-l=2
-m=0
-constraint=50
-moreconstraints=.true.
-/
-&MomentConstraint
-l=2
-m=2
-constraint=10
 /
 &Cranking
 /
@@ -186,9 +187,9 @@ parse_ritz_tables ()
 {
 awk -v out_n="$2.n" -v out_p="$2.p" '
   /Final joint Rayleigh-Ritz spectrum, Neutrons/ {
-      mode="n" ; nn=$(NF-1) ; gsub(/\)/,"",nn) ; got=0 ; next}
+      mode="n" ; nn=$(NF-1) ; gsub(/\)/,"",nn) ; nn += 0 ; got=0 ; next}
   /Final joint Rayleigh-Ritz spectrum, Protons/ {
-      mode="p" ; nn=$(NF-1) ; gsub(/\)/,"",nn) ; got=0 ; next}
+      mode="p" ; nn=$(NF-1) ; gsub(/\)/,"",nn) ; nn += 0 ; got=0 ; next}
   mode != "n" && mode != "p" {next}
   $1 ~ /^[0-9]+$/ && got < nn {
       file = (mode == "n") ? out_n : out_p
@@ -249,11 +250,13 @@ for iso in n p ; do
     spectrum_compare=1
     echo "  kept-state count mismatch, isospin $iso: BCS $nb vs HFB $nh (cutoffs $cutb / $cuth)"
   fi
-  dev=$(paste work_cmp_bcs.$iso work_cmp_hfb.$iso | awk -v tol=0.1 '
+  dev=$(paste work_cmp_bcs.$iso work_cmp_hfb.$iso | awk '
+      NF<2 {next}
       {d=$1-$2; if(d<0) d=-d; if(d>m) m=d; n++}
       END{if(n>0) printf "%.4f", m; else printf "999"}
     ')
-  echo "  spectrum comparison, isospin $iso: $nb / $nh kept states, max deviation $dev MeV"
+  common=$(paste work_cmp_bcs.$iso work_cmp_hfb.$iso | awk 'NF>=2' | wc -l)
+  echo "  spectrum comparison, isospin $iso: $nb / $nh kept states ($common common), max deviation $dev MeV"
   bigger=$(awk -v d="$dev" 'BEGIN{print (d>=0.1)?1:0}')
   spectrum_compare=$(( $spectrum_compare || $bigger ))
 done
