@@ -424,6 +424,11 @@ $REDUZ  coul_offset_z = 0
     type(PotentialVector), intent(inout) :: F
     integer       :: i,j,k, ox, oy, oz
 
+    ! The geometry of the enlarged box (BC and the coul_offset_*) is only
+    ! known once the finite-difference stencil exists: build it before the
+    ! allocations below, which are sized with BC. Repeated calls are no-ops.
+    call initialize_fd_laplacian(coulorder)
+
     ! Determine the offsets of the original mesh inside the larger Coulomb mesh
     coul_offset_x = BC ; coul_offset_Y = BC ; coul_offset_z = BC
 
