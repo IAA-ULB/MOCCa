@@ -375,7 +375,7 @@ module gmres
 
     gmres_res = abs(beta_tmp(gmres_hist+1)) / norm(b)
 
-    if (abs(gmres_res - norm( beta - matmul(H,y_minres) ) / norm(b)) > 1e-10_dp) then
+    if (abs(gmres_res - norm( beta - matmul(H(:,1:gmres_hist),y_minres(1:gmres_hist)) ) / norm(b)) > 1e-10_dp) then
       print *, 'GMRES residuals differ, i.e. min( || beta - H y|| ) /= || beta - H y_min|| '
     endif
 

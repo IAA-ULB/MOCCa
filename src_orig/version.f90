@@ -174,6 +174,9 @@ subroutine print_header(fam)
     ! Technical details about compilation
     write(*,fmt=compinfo) compiler, cflags, optflags
     endif
+    ! Piped stdout is fully buffered: flush the banner so a crashed run
+    ! still reports the commit, symmetries and flags it ran with.
+    flush(6)
 
 end subroutine print_header
 

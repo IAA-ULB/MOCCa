@@ -22,9 +22,9 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | IO | `IO.f90` | ReadInput, resolve_restart_input, ReadIOInput, PrintInput, Readwavefunction, write_header, ... +19 more | Coulombmod, Cranking, IO_wf, fission_MOI, functional, geninfo, moments, momentsofinertia, pairing, transform, wavefunctions |
 | IO_aux | `IO_aux.f90` |  | - |
 | IO_wf | `IO_wf.f90` | read_mocca_wf, read_wf_header, peek_wf_header, write_mocca_wf, write_mocca_hdf5, write_hdf5_attributes, ... +9 more | BCS, GenInfo, compilation, functional, pairing, transform, wavefunctions |
-| MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, printsummary, ... +5 more | - |
+| MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, trim_spectrum, ... +7 more | - |
 | Printing | `printing.f90` | PrintSpwfs, printqps, print_qp_header | convergence, geninfo, pairing, wavefunctions |
-| SCFiteration | `scfiteration.f90` | readscfiteration, printscfiteration, AndersonMixPotentials | densities, evolution, functional |
+| SCFiteration | `scfiteration.f90` | readscfiteration, printscfiteration, AndersonMixPotentials | densities, evolution, functional, geninfo |
 | basis_transform | `basis_transform.f90` | transform_spwfs, transform_mat_real, transform_mat_complex, transform_vec, transform_diag, transform_bogo | geninfo, timing, wavefunctions |
 | compilation | `compilation.f90` |  | - |
 | constants | `constants.f90` |  | compilation |
@@ -32,7 +32,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | cranking | `cranking.f90` | check_cranking, readcranking, updateAM, printcranking_init, PrintCranking, crank_spin_potential, ... +2 more | compilation, densities, derivatives, geninfo, nil8, pairing, wavefunctions |
 | densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo |
 | derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | geninfo |
-| evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_momentum_sane, update_sphamil_constraints, ... +8 more | HFB, functional, preconditioning, timing, wavefunctions |
+| evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_spectrum, spectrum_dt_mu, ... +17 more | HFB, functional, preconditioning, spectrum_count_module, spectrum_lobpcg_module, timing, wavefunctions |
 | fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing |
 | fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, pairing |
 | fission_MOI | `fission_MOI.f90` | print_collective_inertia, calc_collective_inertia, Ksum_Mij_HF, Ksum_Mij, Ksum_Mij_BCS, calc_Q20, ... +2 more | BCS, densities, geninfo, moments, pairing, parameterization, timing |
@@ -49,6 +49,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
 | parameterization | `parameterization.f90` | readparameterization, build_folding_matrices, resetparameterization, printparameterization | pairingcutoffs |
 | preconditioning | `precondition.f90` | PreconditionPotential, PreconditionPotentialCG, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
+| spectrum_count_module | `spectrum_count_module.f90` | chebyshev_count, step_coefficients, next_probe_entries, deterministic_start | compilation, geninfo |
+| spectrum_lobpcg_module | `spectrum_lobpcg_module.f90` | lobpcg_solve, rotate_basis, block_overlap, random_state, orthonormalize_block, mgs_repair | compilation, geninfo, timing |
 | sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
 | timing | `timing.f90` | add_timer, clear_timers, allocate_timers, start_timer, stop_timer, calc_total_time, ... +4 more | compilation, geninfo |
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
@@ -71,6 +73,20 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` (spectrum_lobpcg_module.f90) errors out at its iteration
   ceiling unless the optional `converged` output is passed; the caller then
   owns the partial (sorted) result.
+- Basis changes through `TransformInput` (growth in `add_spwfs`, trim in
+  `trim_spectrum`) resize `rho_pairing`, `kappa_pairing`, `configmatrix`,
+  `Bogoliubov`, `HFBgaps`, `qpenergies` and `rho_can` themselves, but NOT the
+  HFB solver's mixing history (`rho_history`, `kappa_history`,
+  `configmatrix_history`, `Bogoliubov_history`), `qpdispersions`,
+  `CanTransfo`/`CanCutTransfo` or `Pcutoffs`. Any caller that changes `nwt`
+  must deallocate the history/scratch arrays before the next `SolvePairing`
+  (they are allocated under `.not.allocated` guards, so a stale size gives
+  non-conformable assignments, not an error) and recompute `Pcutoffs`
+  (`ComputePairingCutoffs`) before `CalcGaps`. With time reversal conserved
+  the symmetry partner blocks are empty (N2=0), so `TransformInput`'s gap
+  copy moves nothing: after growing the basis `HFBgaps` is all zeros until
+  `CalcGaps` reruns — a `SolvePairing` without a preceding `CalcGaps` on a
+  changed basis solves the unpaired problem (v2=0, collapsed energy).
 - Integration tests (`testing/integration/*.sh`) expect
   `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
   of AGENTS.md.
@@ -97,3 +113,30 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.
+- Build staleness is content-based: `build/<CONFIG>/stamps/*.srcstamp`
+  (sha256 of each `src_orig` file) and `inputs.stamp` (sha256 of the
+  config, generator sources, functional and make.inc) gate the Hephaestos
+  and compile rules, so a fresh git checkout with identical content does
+  not retrigger anything. Stamps are `.SECONDARY`; if you add a source
+  file, nothing to do — the stamp pattern covers it. Deleting `stamps/`
+  costs one full rebuild.
+- Every file listed in `MF_SRC`/`FAM_SRC` that is not in
+  `no_process_files` must have a dispatch branch in `preprocess()`
+  (`src_heph/preprocess.py`); Hephaestos called on a file with no branch
+  silently produces nothing, and with content stamps such a rule refires
+  on every build. The `functional_*.f90` submodules share the parent's
+  branch for this reason.
+- Timer context keys (`timing.f90`) are a two-lane int64 bitmask of the
+  running timers: 128 timers maximum, enforced by `add_timer`. FAM builds
+  register 69 timers; with the former single-lane key, timer ids beyond 64
+  silently aliased onto the first timers' bits and id 64 collided with the
+  free-slot sentinel, producing bogus "timer was already stopped" aborts
+  and corrupt timing bookkeeping.
+- The off-diagonal density routines (`densit_offdiag_ph_symmetric/_antisymmetric`,
+  densities_perturbed.f90) index the derivative arrays with the local spwf
+  index regardless of `store_derivatives`; with derivatives not stored the
+  arrays hold a single spwf slot and the run reads out of bounds (segfault
+  under -O3, bounds error under -fbounds-check). FAM runs call these at
+  start-up, so a FAM executable must be run with `store_derivatives=.true.`
+  (the default); the diagonal-density path used by the mf executable derives
+  on the fly and tolerates `.false.`.

@@ -66,7 +66,8 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
                          'folding.f90', 'timing.f90', \
                          'fam_run.f90', 'fam_gmres.f90', \
                          'hdf5_auxiliary.f90', \
-                         'IO_aux.f90', 'basis_transform.f90' ]
+                         'IO_aux.f90', 'basis_transform.f90',
+                         'BCS_quantities.f90', 'spectrum_count_module.f90', 'spectrum_lobpcg_module.f90' ]
     # List of files that can be processed by a generic preprocessor
     generic_process_files = [ 'mocca.f90', 'scfiteration.f90', \
                               'printing.f90', 'HFB_gradient.f90', \
@@ -92,11 +93,14 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
             ProcessWavefunctions(fname, src, target, so, fam_active, dry_run)             
         if(fname=='parameterization.f90'):
             ProcessParameterization(fname, src, target, dry_run)                    
-        if(fname=='functional.f90'):
+        if(fname=='functional.f90' or fname.startswith('functional_')):
             # The parent file and its F2008 implementation submodules
-            # (functional_{energy,potentials,fields,io}.f90) all carry the
+            # (functional_{energy,potentials,fields,io,coefs}.f90) all carry the
             # same $-markers: substitute the same keyword dictionary into
-            # each of them.
+            # each of them. Every submodule file must reach this branch on its
+            # own: Hephaestos called on a submodule file alone must still
+            # regenerate it, or a make rule targeting only that file silently
+            # produces nothing and refires forever.
             functional_files = ['functional.f90',
                                 'functional_energy.f90',
                                 'functional_potentials.f90',
