@@ -603,11 +603,13 @@ contains
      use timing,        only: start_timer, stop_timer, T_spectrum_count,       &
           &                   T_spectrum_solve, T_spectrum_ritz
      use functional,    only: potentials, calcenergy, update_E_history
+     use functional,    only: PairStabFactor
      use moments,       only: calculatemoments
 
      use pairing,       only: pairingtype, solvepairing, calc_avg_gap
      use pairing,       only: pairingscheme, qpenergies, clean_pairing, Pcutoffs
-     use pairing,       only: FermiEnergy
+     use pairing,       only: FermiEnergy, calcgaps
+     use pairingcutoffs, only: pairingcut, PairingMu, ComputePairingCutoffs
      use scfiteration,  only: spectrum_ecut, spectrum_batch
      use pairing,       only: rho_pairing, kappa_pairing, rho_can, kappa_can
 
@@ -617,7 +619,7 @@ contains
      integer, intent(out)           :: iter
      integer                        :: ifail
      integer                        :: counts(8), extra_blocks(8), old_nwt
-     integer                        :: b
+     integer                        :: b, it, i
      real(dp)                       :: ceiling_n, ceiling_p
      character(len=99), intent(out) :: iomsg
      logical                        :: convergence_achieved
@@ -631,6 +633,25 @@ contains
      ! guarantees that the converged spectrum spans the cutoff.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      if (spectrum_ecut > 0) then
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! Certified pairing-window margin (pairing calculations): the
+        ! trimmed set must contain every state with a non-negligible
+        ! pairing occupation, else the trim silently drops pairing
+        ! content. The cutoff occupations die off over a few PairingMu
+        ! beyond the window edge pairingcut; demanding 10 PairingMu of
+        ! headroom puts the dropped tail states at v^2 below 1e-4.
+        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        do it=1,2
+           if(spectrum_ecut <= pairingcut(it) + 10.0_dp*PairingMu(it)) then
+              print '(a,i1,a,f7.2,a,f7.2)',                                  &
+                   &  '  isospin ', it, ': spectrum_ecut = ', spectrum_ecut, &
+                   &  ', pairing window + margin = ',                        &
+                   &  pairingcut(it) + 10.0_dp*PairingMu(it)
+              call stp('spectrum_ecut must exceed the pairing window; the '  &
+                   &   //'trimmed spectrum would drop states that carry '//  &
+                   &   'pairing occupation.', 'iterate_spectrum')
+           endif
+        enddo
         old_nwt = nwt
         call start_timer(T_spectrum_count)
         call spectrum_count_blocks(potentials,                               &
@@ -668,6 +689,14 @@ $NTR      enddo
          call stop_timer(T_spectrum_solve)
          if (store_derivatives) call deriveHF() ! and update derivatives
 
+         ! The pairing rebuild below consumes the frozen diagonal of the
+         ! single-particle hamiltonian: refresh it with the converged
+         ! spectrum. The sizing had filled the added tail states' diagonal
+         ! with the +1000 MeV placeholders of TransformInput.
+         do i=1,nwt
+            sphamil(i,i) = spenergies(i)
+         enddo
+
          call print_summary_spectrum(iter)
          convergence_achieved = .true.
 
@@ -680,7 +709,17 @@ $NTR      enddo
             ! - spwf properties
             ! - angular momentum
             ! but NOT the mean-field potentials!
+            ! The gaps must be rebuilt on the post-LOBPCG basis: after
+            ! add_spwfs, the stored HFBgaps no longer match hfpsi (with
+            ! time reversal TransformInput drops them entirely), and the
+            ! direct HFB solve would see a zero pairing field.
+            call ComputePairingCutoffs(FermiEnergy)
+            call CalcGaps(FermiEnergy, PairStabFactor, Potentials)
             call SolvePairing(pairingscheme, ifail)
+            if (ifail /= 0)                                                  &
+                 &   call stp('iterate_spectrum: the pairing rebuild of the '//&
+                 &             'frozen solution failed; the run cannot write '//&
+                 &             'a consistent spectrum file.', 'iterate_spectrum')
             call construct_canonical_basis(rho_pairing, kappa_pairing, rho_can, kappa_can)
             Density = densit(rho_can, kappa_pairing)
             call CalculateMoments(Density, .true.)
@@ -748,26 +787,37 @@ $NTR      enddo
      ! (update_spwf_properties_HF rotated them), so the file contains
      ! eigenvalues that belong to the written vectors.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     ! Input: none; the cutoff follows from spectrum_ecut. HF only:
-     ! trimming is not implemented for BCS/HFB bookkeeping.
+     ! Input: none; the cutoff follows from spectrum_ecut. The kept spwfs
+     ! are the joint Ritz eigenstates of the frozen hamiltonian; for
+     ! pairing calculations the pairing solution is rebuilt in this output
+     ! basis (its matrices refer to the pre-Ritz basis and cannot be
+     ! copied onto the trimmed set).
      !-------------------------------------------------------------------------
      use compilation,   only: dp
-     use geninfo,       only: nx, ny, nz, dx
+     use geninfo,       only: nx, ny, nz, dx, stp
      use wavefunctions, only: nwn, nwp, nwt, HFBlocks
      use wavefunctions, only: spenergies, sphamil, HFtransfo
      use wavefunctions, only: iteration_status, ITS_LOCKED
      use wavefunctions, only: set_spwf_symmetries, sx, sy, sz
      use wavefunctions, only: spwf_map, rank_map, spwf_inverse
      use pairing,       only: PairingType, PairingScheme, SolvePairing
-     use pairing,       only: FermiEnergy
+     use pairing,       only: CalcGaps, BCSgaps, HFBgaps, Bogoliubov, configmatrix
+     use pairing,       only: rho_pairing, kappa_pairing, rho_can, kappa_can
+     use pairing,       only: qpenergies, FermiEnergy
+     use pairing,       only: cantransfo, cancuttransfo
+     use functional,    only: potentials, PairStabFactor
+     use BCS,           only: BCSf, BCSqps
+     use HFB,           only: rho_history, kappa_history, qpdispersions
+     use HFB,           only: configmatrix_history, Bogoliubov_history
      use scfiteration,  only: spectrum_ecut
+     use densities,     only: construct_canonical_basis
      use transform,     only: TransformInput
 
      integer :: b, i, si, nk(8), keepn, keepp
      integer :: extrablocks(8), ifail, old_nwn, old_nwp
      real(dp) :: cutoff(2)
 
-     if(spectrum_ecut <= 0 .or. PairingType /= 0) return
+     if(spectrum_ecut <= 0) return
      cutoff(1) = FermiEnergy(1) + spectrum_ecut
      cutoff(2) = FermiEnergy(2) + spectrum_ecut
 
@@ -804,6 +854,34 @@ $NTR      enddo
 
      if(keepn+keepp == nwt) return
 
+     ! The pairing matrices in memory refer to the pre-Ritz basis: the
+     ! basis the trim keeps is the joint Ritz set, so they cannot be
+     ! copied onto it (and TransformInput's pairing copies are written
+     ! for growth anyway). Drop them; the pairing of the frozen solution
+     ! is rebuilt below in the output basis, where the recomputed gap
+     ! matrix elements follow from the frozen pairing field.
+     if(PairingType >= 1) then
+        if(allocated(BCSgaps))       deallocate(BCSgaps)
+        if(allocated(rho_pairing))   deallocate(rho_pairing)
+        if(allocated(kappa_pairing)) deallocate(kappa_pairing)
+        if(allocated(Bogoliubov))    deallocate(Bogoliubov)
+        if(allocated(configmatrix))  deallocate(configmatrix)
+        if(allocated(kappa_can))     deallocate(kappa_can)
+        if(allocated(qpenergies))    deallocate(qpenergies)
+     endif
+     if(PairingType == 2) then
+        if(allocated(HFBgaps))              deallocate(HFBgaps)
+        if(allocated(rho_history))          deallocate(rho_history, kappa_history)
+        if(allocated(configmatrix_history)) deallocate(configmatrix_history)
+        if(allocated(Bogoliubov_history))   deallocate(Bogoliubov_history)
+        if(allocated(qpdispersions))        deallocate(qpdispersions)
+        if(allocated(cantransfo))           deallocate(cantransfo, cancuttransfo)
+     endif
+     if(PairingType == 1) then
+        if(allocated(BCSf))   deallocate(BCSf)
+        if(allocated(BCSqps)) deallocate(BCSqps)
+     endif
+
      ! Shrink through TransformInput (negative extrablocks keep the
      ! per-block prefixes); nwt is updated first because TransformInput
      ! sizes its temporaries from it. Then refresh the per-spwf
@@ -817,7 +895,29 @@ $NTR      enddo
      call set_spwf_symmetries(sx,sy,sz,HFBlocks)
      if(allocated(iteration_status)) deallocate(iteration_status)
      allocate(iteration_status(nwt)) ; iteration_status = ITS_LOCKED
+     ! Rebuild the pairing of the frozen solution in the output basis:
+     ! the gap matrix elements follow from the frozen pairing field and
+     ! the trimmed Ritz states; the direct pairing solve then reproduces
+     ! the occupations of the mean-field run. rho_can, written to the
+     ! output file, is rebuilt from the canonical basis for HFB. The gap
+     ! arrays are sized here: CalcGaps fills them elementwise (BCS) or
+     ! assigns them from a scalar (BCS zeroing), neither of which can
+     ! allocate an unallocated array.
+     if(PairingType == 1) then
+        allocate(BCSgaps(nwt)) ; BCSgaps = 0.0_dp
+     else if(PairingType == 2) then
+        allocate(HFBgaps(nwt,nwt)) ; HFBgaps = 0.0_dp
+     endif
+     if(PairingType >= 1) then
+        call CalcGaps(FermiEnergy, PairStabFactor, Potentials)
+     endif
      call SolvePairing(PairingScheme, ifail)
+     if(ifail /= 0) call stp('trim_spectrum: the pairing re-solve on the '   &
+          &               //'trimmed basis failed.', 'trim_spectrum')
+     if(PairingType == 2) then
+        call construct_canonical_basis(rho_pairing, kappa_pairing,        &
+             &                         rho_can, kappa_can)
+     endif
 
    end subroutine trim_spectrum
 
@@ -855,7 +955,10 @@ $NTR      enddo
      use pairing,        only: cantransfo, cancuttransfo
      use pairing,        only: rho_can, kappa_can, qpenergies
 
+     use BCS,            only: BCSqps, BCSoccupations, BCSf
      use HFB,            only: grad_blocks, qp_j, qp_JTR, qp_JTI, qpdispersions
+     use HFB,            only: rho_history, kappa_history
+     use HFB,            only: configmatrix_history, Bogoliubov_history
      use pairingcutoffs, only: Pcutoffs
 
      integer, intent(in) :: extrablocks(8)
@@ -911,10 +1014,31 @@ $NTR      enddo
      if(allocated(qp_j)) deallocate (qp_j, qp_JTR, qp_JTI, qpdispersions)
 
      ! TransformInput leaves rho_can zeroed; the (dt,mu) estimation and the
-     ! weighted dispersions need HF occupations -> refill them.
+     ! weighted dispersions need HF occupations -> refill them. For BCS the
+     ! same holds for kappa_can and qpenergies, which TransformInput does not
+     ! resize, as are the per-spwf BCS work arrays: release them all and let
+     ! the pairing solve reallocate at the enlarged size. The new spwfs
+     ! (spenergies = +1000) then enter as the unoccupied tail they are.
      if(PairingType == 0) then
         if(allocated(qpenergies)) deallocate(qpenergies)
         call SolvePairing(PairingScheme, ifail)
+     else if(PairingType == 1) then
+        if(allocated(kappa_can))      deallocate(kappa_can)
+        if(allocated(qpenergies))     deallocate(qpenergies)
+        if(allocated(BCSqps))         deallocate(BCSqps)
+        if(allocated(BCSoccupations)) deallocate(BCSoccupations)
+        if(allocated(BCSf))           deallocate(BCSf)
+        call SolvePairing(PairingScheme, ifail)
+     else if(PairingType == 2) then
+        ! The HFB pairing solver carries mixing history and scratch arrays
+        ! that nothing resizes with the basis: drop them so the next
+        ! SolvePairing reallocates them at the grown nwt. TransformInput
+        ! already resizes rho_pairing, kappa_pairing, configmatrix,
+        ! Bogoliubov, HFBgaps and qpenergies; it drops Pcutoffs above.
+        if(allocated(rho_history))          deallocate(rho_history, kappa_history)
+        if(allocated(configmatrix_history)) deallocate(configmatrix_history)
+        if(allocated(Bogoliubov_history))   deallocate(Bogoliubov_history)
+        if(allocated(qpdispersions))        deallocate(qpdispersions)
      end if
 
    end subroutine add_spwfs

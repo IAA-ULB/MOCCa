@@ -211,6 +211,52 @@ jobs:
             testing/integration/logs/spectrum_ca40.${{ env.SUFFIX }}.out.b
           retention-days: 2
 
+  spectrum_bcs_hfb:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'spectrum_bcs_hfb'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        # BCS requires a conserved time-reversal symmetry ("BCS not allowed
+        # when breaking T"), so the BCS-vs-HFB comparison of this test is
+        # only defined for T-conserving configurations.
+        CONFIG: [NLO]
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run spectrum_bcs_hfb test
+        run: |
+          cd testing/integration/
+          bash spectrum_bcs_hfb.sh $SUFFIX
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spectrum_bcs_hfb-${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/spectrum_bcs_hfb.${{ env.SUFFIX }}.out.a
+            testing/integration/logs/spectrum_bcs_hfb.${{ env.SUFFIX }}.out.b
+            testing/integration/logs/spectrum_bcs_hfb.${{ env.SUFFIX }}.out.c
+            testing/integration/logs/spectrum_bcs_hfb.${{ env.SUFFIX }}.out.d
+            testing/integration/logs/spectrum_bcs_hfb.${{ env.SUFFIX }}.out.e
+          retention-days: 2
+
   functional_spwfs_consistency:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'functional_spwfs_consistency'

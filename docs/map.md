@@ -73,6 +73,20 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `lobpcg_solve` (spectrum_lobpcg_module.f90) errors out at its iteration
   ceiling unless the optional `converged` output is passed; the caller then
   owns the partial (sorted) result.
+- Basis changes through `TransformInput` (growth in `add_spwfs`, trim in
+  `trim_spectrum`) resize `rho_pairing`, `kappa_pairing`, `configmatrix`,
+  `Bogoliubov`, `HFBgaps`, `qpenergies` and `rho_can` themselves, but NOT the
+  HFB solver's mixing history (`rho_history`, `kappa_history`,
+  `configmatrix_history`, `Bogoliubov_history`), `qpdispersions`,
+  `CanTransfo`/`CanCutTransfo` or `Pcutoffs`. Any caller that changes `nwt`
+  must deallocate the history/scratch arrays before the next `SolvePairing`
+  (they are allocated under `.not.allocated` guards, so a stale size gives
+  non-conformable assignments, not an error) and recompute `Pcutoffs`
+  (`ComputePairingCutoffs`) before `CalcGaps`. With time reversal conserved
+  the symmetry partner blocks are empty (N2=0), so `TransformInput`'s gap
+  copy moves nothing: after growing the basis `HFBgaps` is all zeros until
+  `CalcGaps` reruns — a `SolvePairing` without a preceding `CalcGaps` on a
+  changed basis solves the unpaired problem (v2=0, collapsed energy).
 - Integration tests (`testing/integration/*.sh`) expect
   `exec/MOCCa.<SUFFIX>.exe`; run conventions live in the Testing section
   of AGENTS.md.
