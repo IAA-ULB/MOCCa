@@ -763,8 +763,8 @@ $NTR    enddo
     !              -----> l : first characteristic number
     !                      
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    moment_list = figure_out_multipole_moments(sx_rho,sy_rho,sz_rho,maxmoment,&
-    &                                        quantisationaxis,secondaryaxis) 
+    moment_list = multipole_moment_list(sx_rho,sy_rho,sz_rho,maxmoment,&
+    &                                      quantisationaxis,secondaryaxis)
 
     ! Actually check our multipole moment
     ! ( Note that negative l are taken separately as special cases and should 

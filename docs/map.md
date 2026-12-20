@@ -48,7 +48,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_magnetic, CalculateMoments, ... +29 more | Densities, geninfo, multipole_operators, sphericalharmonics |
 | moments_testing | `moments_testing.f90` | run_moments_tests, test_Qlm_dense, test_Qlm_trace, test_Qlm_fullbox, fullbox_chambers, fullbox_me, ... +1 more | compilation, geninfo |
 | momentsofinertia | `momentsofinertia.f90` | setBelyaevProcedure, calcrigid, calcJ2andBelyaev_HF, calcJ2andBelyaev_BCS, calcJ2andBelyaev_HFB, calcJ20, ... +3 more | BCS, angular_momentum, block_matrix_module, densities, geninfo, pairing, parameterization |
-| multipole_operators | `multipole_operators.f90` | multipole_operator, multipole_mesh_table, multipole_mesh_values | block_matrix_module, compilation, sphericalharmonics |
+| multipole_operators | `multipole_operators.f90` | multipole_reflection_signs, multipole_operator, multipole_moment_list, multipole_mesh_table, multipole_mesh_values | block_matrix_module, compilation, sphericalharmonics |
 | multipole_spme | `multipole_spme.f90` | Qlm_spme, Qlm_spme_matrix, Qlm_spme_operator_characters, Qlm_spme_fm, Qlm_spme_chamber_weight, Qlm_spme_build_weights, ... +1 more | block_matrix_module, compilation, geninfo, moments, multipole_operators, sphericalharmonics, wavefunctions |
 | nil8 | `nil8.f90` | nilsson | compilation |
 | nilsson_extra | `gennilsson.f90` | nilsson_print | - |
@@ -57,7 +57,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
 | parameterization | `parameterization.f90` | readparameterization, resetparameterization, printparameterization | pairingcutoffs |
 | preconditioning | `precondition.f90` | PreconditionPotential, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
-| sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
+| sphericalharmonics | `sphericalharmonics.f90` | generate_spherical_harmonics, legendre_pnm | geninfo |
 | timing | `timing.f90` | add_timer, clear_timers, allocate_timers, start_timer, stop_timer, calc_total_time, ... +4 more | compilation, geninfo |
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
 | unit_testing | `unit_testing.f90` | run_unit_tests | - |

@@ -584,7 +584,7 @@ $REDUZ  coul_offset_z = 0
     use vectors, only: DensityVector, PotentialVector
     use sphericalharmonics, only : generate_spherical_harmonics
     use moments,            only : QuantisationAxis, SecondaryAxis
-    use moments,            only : figure_out_multipole_moments
+    use multipole_operators, only : multipole_moment_list
 
     real(KIND=dp), intent(in)    :: source(:,:,:)
     integer, INTENT(IN)          :: sx, sy, sz
@@ -633,7 +633,7 @@ $FULLZ     if(k.gt.nz+BC) condition =.true.
     !              -----> l : first characteristic number
     !
     !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    moment_list = figure_out_multipole_moments(sx,sy,sz,max_moment_coulomb,&
+    moment_list = multipole_moment_list(sx,sy,sz,max_moment_coulomb,&
     &                                        quantisationaxis,secondaryaxis)
 
     do im = 0,1

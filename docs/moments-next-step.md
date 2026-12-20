@@ -32,3 +32,14 @@ One `moment_set` derived type per family (electric / magnetic / divJ):
 
 Purely structural: no change to printed output, restart files or
 numerics. Independent of the beta_lm input work landed on `development`.
+
+## Later: runtime quantisation axis
+
+`QuantisationAxis`/`SecondaryAxis` are still compilation parameters
+(`$QUANT_AX`/`$SECOND_AX` substituted by Hephaestos into `moments.f90`).
+Since the operator classification and moment list now derive everything
+from the reflection characters of the harmonics
+(`multipole_reflection_signs`), the axis only needs to be known at runtime:
+move both to a `&MomentParam` namelist input, generate the mesh harmonics
+with the runtime axis, and drop the compilation options and the Hephaestos
+substitution. One build could then serve all quantisation axes.

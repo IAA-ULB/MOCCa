@@ -384,7 +384,7 @@ $PBROKEN if( Bi .ne. Bj ) cycle
     endif
 
     ! Identity and symmetry classes of the operator (multipole_operators)
-    op = multipole_operator(l, m, Im)
+    op = multipole_operator(l, m, Im, QuantisationAxis, SecondaryAxis)
     ihalf = 1
     if (Im) ihalf = 2
     call me_half%init(HFBlocks_global, op%symword, op%herm, op%sty, op%tau,   &
