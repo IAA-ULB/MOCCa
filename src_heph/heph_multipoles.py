@@ -94,10 +94,8 @@ def ProcessMoments(fname, src, target, so, fam_active=False, dry_run=False):
   maxl = 20
 
   dic={}
-  dic['MAX_ELL']   = maxl 
-  dic['QUANT_AX']  = '%d'%(['X','Y','Z'].index(so.quant_axis) + 1)
-  dic['SECOND_AX'] = so.second_axis
-  
+  dic['MAX_ELL']   = maxl
+
   if(so.timelike):
     dic['TR']  = ''
     dic['NTR'] = '!'

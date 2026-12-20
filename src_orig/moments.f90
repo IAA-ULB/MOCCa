@@ -31,8 +31,6 @@ module moments
 ! Hephaestos keywords
 !
 ! MAX_ELL   : $MAX_ELL
-! QUANT_AX  : $QUANT_AX
-! SECOND_AX : $SECOND_AX
 ! TR        : $TR
 ! NTR       : $NTR
 ! CAN_DO_MAGNETIC : $CAN_DO_MAGNETIC
@@ -319,8 +317,8 @@ module moments
   real(kind=DP)   :: QCartesian(3,3,3), Q(3), G(3), iq1(3), iq2(3),  Qi(3,3)
   !-----------------------------------------------------------------------------
   ! Quantisation axis and secondary axis of the multipole moments.
-  ! These are compilation-time parameters, and determined by Hephaestos.
-  integer, parameter :: QuantisationAxis=$QUANT_AX, SecondaryAxis=$SECOND_AX
+  ! Runtime options of the &MomentParam namelist (1=X, 2=Y, 3=Z).
+  integer :: QuantisationAxis = 3, SecondaryAxis = 1
   !-----------------------------------------------------------------------------
   ! If true, the code takes ALL of the information on the constrained moments
   ! from the read-in wavefunction file.
@@ -1740,6 +1738,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
 
     NameList /MomentParam/                                                     &
     &           MaxMoment,                                  &  ! General options
+    &           QuantisationAxis, SecondaryAxis,            &  ! Axis definition
     &           radd, acut, cutfac, cutofftype,             &  ! Cutoff options
     &           ContinueAll,                                &
     &           follow_COM, maxmoment_mag, maxmoment_divJ,  &
@@ -1775,6 +1774,10 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       if(SecondaryAxis .le. 0 .or. SecondaryAxis .gt. 2) then
         call stp('Illegal value of secondary axis!')
       endif
+
+      if(SecondaryAxis .eq. QuantisationAxis) then
+        call stp('Quantisation and secondary axis must differ!')
+      endif
     endif
     
     if(cutofftype.lt.0 .or. cutofftype.gt.2) then
@@ -1788,6 +1791,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     call MPI_Bcast(MaxMoment      , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(MaxMoment_mag  , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(MaxMoment_divJ , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(QuantisationAxis, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(SecondaryAxis  , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(ContinueAll    , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(Follow_COM     , 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(MoreConstraints, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD, mpi_err)
