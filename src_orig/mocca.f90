@@ -356,13 +356,6 @@ contains
          ! (3) and decide whether we are constraining stuff or not
          projectpresent = checkconstraints() .or. check_cranking()
 
-         ! Readjust Lagrange multipliers using the moment values measured
-         ! BEFORE the projection step. The projection resets the constrained
-         ! moments to their target values, which would mask the deviation
-         ! signal that the multiplier update relies on.
-         call ReadjustAllMoments(1)
-         call ReadjustAllMoments(2)
-
          !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Then, we update the reduced subspace spanned by our spwfs
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -399,6 +392,9 @@ contains
          if (follow_com) call adapt_com(Density)
          ! Calculate the value of all multipole moments
          call CalculateMoments(Density, .true.)
+         ! ...and readjust any constraints on them
+         call ReadjustAllMoments(1) ! TODO: remove the input dependence here...
+         call ReadjustAllMoments(2)
          ! Update value of the average angular momentum
          if (check_cranking() .and. .not. crank_smooth) then
             call update_spwf_properties_HF()

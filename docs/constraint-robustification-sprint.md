@@ -149,3 +149,36 @@ iteration count; it slightly worsened it (633 vs 622). The hypothesis that
 the projection masks the multiplier signal was not confirmed on this test
 case. The change is kept on the branch for reference but should be reverted
 or rethought.
+
+## Experiment: multiplier gain sweep (fixed gain values)
+
+**Hypothesis:** The sprint doc shows gain 1.0 is much worse than 2.0
+(BCS 505 vs 288, HFB 827 vs 622). Higher gain is untested. Sweep gain
+values 3.0, 4.0, 5.0 on the HFB two-basis test case.
+
+**Results (continuation_wf.sh, BXL/BSkG3, gfortran serial):**
+
+| gain | HFB iterations | status |
+|------|----------------|--------|
+| 2.0 (current) | 622 | converged |
+| 3.0 | **550** | converged — best |
+| 4.0 | 831 | converged — worse |
+| 5.0 | — | **failed to converge** (maxiter) |
+
+**Finding:** There is a clear optimum around gain 3.0 for this case, with
+a stability boundary between 3 and 4. Gain 5.0 diverges. But the optimal
+gain is case-dependent and will not generalize across nuclei, functionals,
+and constraint types.
+
+## Experiment: cheap adaptive gain (deviation-based)
+
+**Hypothesis:** Adapt the gain online without extra cost: halve when the
+constraint deviation grows, regrow slowly (1.1x) when it shrinks. Uses only
+moment values already computed — zero extra `apply_sphamil` calls.
+
+**Result:** Failed to converge within maxiter=1000 on the HFB test case.
+This confirms the sprint doc's existing negative result on the Phase-2
+adaptive gain: the deviation oscillates during the approach transient,
+causing the gain to oscillate and never settle. The lambda channel is
+razor-thin on the HFB path.
+
