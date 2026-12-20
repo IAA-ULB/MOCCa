@@ -182,3 +182,29 @@ adaptive gain: the deviation oscillates during the approach transient,
 causing the gain to oscillate and never settle. The lambda channel is
 razor-thin on the HFB path.
 
+## Experiment: double-take (re-apply multiplier update within iteration)
+
+**Hypothesis:** The commented-out "double take" block in `mocca.f90`
+re-applies subspace rotation, gap calculation, and density reconstruction
+after the multiplier update, within the same iteration. The new lambda
+takes effect immediately instead of waiting a full iteration.
+
+**Change:** Uncommented the block and added `update_sphamil_constraints`
+to the imports in `iterate_mean_field`.
+
+**Result (continuation_wf.sh, BXL/BSkG3, gfortran serial):**
+
+| variant | HFB iterations |
+|---------|----------------|
+| exact projection, gain 2.0 | 622 |
+| exact projection + double-take | **598** |
+| exact projection, gain 3.0 | 550 |
+| baseline (development) | 534 |
+
+**Finding:** The double-take improves on exact projection alone (598 vs
+622) but does not beat the fixed gain increase (550 at gain 3.0). It costs
+roughly one extra `apply_sphamil` per iteration (subspace rotation), so
+the cost per iteration roughly doubles. The iteration count benefit does
+not clearly justify the cost.
+
+

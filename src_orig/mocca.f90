@@ -304,7 +304,8 @@ contains
            &                   precondition_potentials, save_potential_history, &
            &                   CalcEnergy, PairStabFactor, update_E_history
       use evolution,     only: Evolve_subspace, Calc_Sphamil, subspace_rotation,&
-           &                   apply_subspace_rotation, d2H, feasibleproject
+           &                   apply_subspace_rotation, d2H, feasibleproject,&
+           &                   update_sphamil_constraints
       use IO,            only: OutputFileName, MPI_RANK, checkpointiter, N_inertia
       use IO_wf,         only: write_MOCCa_wf
 #if(USE_HDF5>0)
@@ -408,29 +409,29 @@ contains
          ! Do a double take when constraints are present: use the updated
          ! Lagrange multipliers to correct our many-body state
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-         !if(projectpresent) then
-         !    ! Update the single-particle hamiltonian
-         !    call update_sphamil_constraints(sphamil)
-         !    if(subspace_rotation) then
-         !        call apply_subspace_rotation(sphamil, HFTransfo, spenergies)
-         !        if(store_derivatives) call deriveHF() ! and update derivatives
-         !    endif
-         !    ! .... and recalculate the gaps .....
-         !    call CalcGaps(FermiEnergy, PairStabFactor, Potentials)
-         !    ! ..... reconstruct a many-body state .....
-         !    call construct_canonical_basis(rho_pairing,kappa_pairing,rho_can,kappa_can)
-         !    Density = densit(rho_can, kappa_pairing)
-         !    ! ..... reconstruct all densities ....
-         !    if(follow_com) call adapt_com(Density)
-         !    ! .... and recalculate constrained quantities
-         !    call CalculateMoments(Density, .true.)
-         !
-         !    if(check_cranking() .and. .not. crank_smooth) then
-         !      call update_spwf_properties_HF()
-         !      if(PairingType.eq.2) call update_spwf_properties_CAN()
-         !      call updateAM(Density, .true.)
-         !    endif
-         !endif
+         if(projectpresent) then
+            ! Update the single-particle hamiltonian
+            call update_sphamil_constraints(sphamil)
+            if(subspace_rotation) then
+                call apply_subspace_rotation(sphamil, HFTransfo, spenergies)
+                if(store_derivatives) call deriveHF() ! and update derivatives
+            endif
+            ! .... and recalculate the gaps .....
+            call CalcGaps(FermiEnergy, PairStabFactor, Potentials)
+            ! ..... reconstruct a many-body state .....
+            call construct_canonical_basis(rho_pairing,kappa_pairing,rho_can,kappa_can)
+            Density = densit(rho_can, kappa_pairing)
+            ! ..... reconstruct all densities ....
+            if(follow_com) call adapt_com(Density)
+            ! .... and recalculate constrained quantities
+            call CalculateMoments(Density, .true.)
+
+            if(check_cranking() .and. .not. crank_smooth) then
+              call update_spwf_properties_HF()
+              if(PairingType.eq.2) call update_spwf_properties_CAN()
+              call updateAM(Density, .true.)
+            endif
+         endif
 
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Construct new potentials ...
