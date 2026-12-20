@@ -117,3 +117,24 @@ branch is byte-identical to the baseline.
   any test script; `continuation_wf.sh` covers the HFB path. A
   BCS-with-constraints case (the invariance check) would be the natural
   addition to the CI batch, if deemed worth the runtime.
+
+## Experiment: measure-before-projection for multiplier update
+
+**Hypothesis:** The exact projection resets constrained moments to their
+target values every iteration, masking the deviation signal that
+`Readjust` relies on for the Lagrange multiplier update. By moving
+`ReadjustAllMoments` to *before* `FeasibleProject` (i.e., using the
+moment values from the previous iteration's `CalculateMoments` call,
+which are the pre-projection values), the multiplier can respond to the
+accumulated deviation instead of only the single-step evolution
+deviation.
+
+**Change:** In `src_orig/mocca.f90`, `ReadjustAllMoments(1)` and
+`ReadjustAllMoments(2)` are moved from after `CalculateMoments` (end of
+iteration) to before `FeasibleProject` (start of iteration). The
+constraint potential is added fresh in `combine_potentials` (inside
+`Evolve_momentum`) using current λ values, so the updated multipliers
+take effect in the same iteration's evolution — no additional lag.
+
+**Status:** Change committed, awaiting test results on
+`continuation_wf.sh` (HFB two-basis, BXL/BSkG3).
