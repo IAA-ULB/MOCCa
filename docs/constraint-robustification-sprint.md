@@ -136,5 +136,16 @@ constraint potential is added fresh in `combine_potentials` (inside
 `Evolve_momentum`) using current λ values, so the updated multipliers
 take effect in the same iteration's evolution — no additional lag.
 
-**Status:** Change committed, awaiting test results on
-`continuation_wf.sh` (HFB two-basis, BXL/BSkG3).
+**Result (2026-12-20, gfortran serial, BXL/BSkG3):**
+
+| variant | iterations (from scratch) |
+|---------|---------------------------|
+| baseline (development) | 534 |
+| exact projection (8da3f35) | 622 |
+| measure-before-projection (9170a13) | **633** |
+
+**Negative result.** Measuring before projection did not recover the
+iteration count; it slightly worsened it (633 vs 622). The hypothesis that
+the projection masks the multiplier signal was not confirmed on this test
+case. The change is kept on the branch for reference but should be reverted
+or rethought.
