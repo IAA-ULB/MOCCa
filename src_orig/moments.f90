@@ -31,7 +31,6 @@ module moments
 ! Hephaestos keywords
 !
 ! MAX_ELL   : $MAX_ELL
-! FILL_LIST : [much too long to reproduce]
 ! QUANT_AX  : $QUANT_AX
 ! SECOND_AX : $SECOND_AX
 ! TR        : $TR
