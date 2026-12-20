@@ -45,10 +45,11 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | hartreefock | `hartree-fock.f90` | NaiveFill, FiniteTemperatureHF, FToccupations, gasoccupations, CalcHFgaps | vectors, wavefunctions |
 | linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_half_bm, ... +4 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | linear_momentum_testing | `linear_momentum_testing.f90` | run_linear_momentum_tests, axis_label, tr_conserving_basis, test_object, check_structure, check_values, ... +20 more | block_matrix_module, compilation, densities, geninfo, linear_momentum, wavefunctions |
-| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +30 more | Densities, geninfo, sphericalharmonics |
+| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_magnetic, CalculateMoments, ... +29 more | Densities, geninfo, multipole_operators, sphericalharmonics |
 | moments_testing | `moments_testing.f90` | run_moments_tests, test_Qlm_dense, test_Qlm_trace, test_Qlm_fullbox, fullbox_chambers, fullbox_me, ... +1 more | compilation, geninfo |
 | momentsofinertia | `momentsofinertia.f90` | setBelyaevProcedure, calcrigid, calcJ2andBelyaev_HF, calcJ2andBelyaev_BCS, calcJ2andBelyaev_HFB, calcJ20, ... +3 more | BCS, angular_momentum, block_matrix_module, densities, geninfo, pairing, parameterization |
-| multipole_spme | `multipole_spme.f90` |  | block_matrix_module, compilation, geninfo, moments, sphericalharmonics, wavefunctions |
+| multipole_operators | `multipole_operators.f90` | multipole_operator, multipole_mesh_table, multipole_mesh_values | block_matrix_module, compilation, sphericalharmonics |
+| multipole_spme | `multipole_spme.f90` | Qlm_spme, Qlm_spme_matrix, Qlm_spme_operator_characters, Qlm_spme_fm, Qlm_spme_chamber_weight, Qlm_spme_build_weights, ... +1 more | block_matrix_module, compilation, geninfo, moments, multipole_operators, sphericalharmonics, wavefunctions |
 | nil8 | `nil8.f90` | nilsson | compilation |
 | nilsson_extra | `gennilsson.f90` | nilsson_print | - |
 | pairing | `pairing.f90` | initpairing, printpairing_init, initializeGaps, SolvePairing, calc_avg_gap, printpairing, ... +6 more | BCS, HFB, HFB_gradient, compilation, geninfo, hartreefock, pairing_strengths, pairingcutoffs, parameterization, timing, wavefunctions |

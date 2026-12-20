@@ -143,6 +143,7 @@ module moments
   use geninfo
   use sphericalharmonics
   use Densities
+  use multipole_operators
 
   implicit none
   
@@ -489,15 +490,13 @@ contains
     !    -6 => neck operator
     ! --------------------------------------------------------------------------
 
-    integer :: l,m,ImPart,i,j,k
+    integer :: l,m,ImPart
     ! Meshes containing the values of all associated Legendre Polynomials
     ! Some dimensions start at index 0, because l and m can both be 0
     real(KIND=dp),allocatable  :: SpherHarmMesh(:,:,:,:,:,:)
     type(Moment),pointer       :: NextMoment,Current
     
     real(KIND=dp), pointer     :: harm_3D(:,:,:)
-    
-    allocate(SpherHarmMesh(nx,ny,nz,0:MaxMoment,0:MaxMoment,2))
     !---------------------------------------------------------------------------
     ! Create the first Multipole moments: l=0, m=0
     nullify(Root) ;    allocate(Root)
@@ -541,8 +540,9 @@ $NTR    nullify(Root_mag%Prev) ;  nullify(Root_mag%Next)
 #endif
     !---------------------------------------------------------------------------
     ! Calculating all the spherical harmonics
-    call generate_spherical_harmonics(maxmoment,nx,ny,nz,meshx,meshy,meshz,           & 
-    &                          SpherHarmMesh,quantisationaxis,secondaryaxis)
+    allocate(SpherHarmMesh(nx,ny,nz,0:MaxMoment,0:MaxMoment,2))
+    call multipole_mesh_table(MaxMoment, meshx, meshy, meshz,          &
+    &     QuantisationAxis, SecondaryAxis, SpherHarmMesh)
     
     !---------------------------------------------------------------------------
     !Creating all the moments and assigning each moment the spherical harmonic
@@ -573,16 +573,9 @@ $NTR    nullify(Root_mag%Prev) ;  nullify(Root_mag%Next)
     ! 1. we append the radius squared to the ordinary list. (ell = -2)
 #if(PASTA == 0)
     NextMoment   => NewMoment_electric(-2,0,0)
-    harm_3D(1:nx,1:ny,1:nz) => NextMoment%SpherHarm(:)
-    NextMoment%Calculate    => Calculate_electric 
-
-    do k=1,nz
-      do j=1,ny
-        do i=1,nx
-          harm_3D(i,j,k) = meshx(i)**2 + meshy(j)**2 + meshz(k)**2 ! r^2
-        enddo
-      enddo
-    enddo
+    NextMoment%Calculate    => Calculate_electric
+    NextMoment%SpherHarm = multipole_mesh_values(-2,0,.false.,meshx,meshy,meshz,&
+    &     QuantisationAxis,SecondaryAxis)
     
     Current%Next    => NextMoment
     NextMoment%Prev => Current
@@ -591,16 +584,9 @@ $NTR    nullify(Root_mag%Prev) ;  nullify(Root_mag%Next)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! 2. and the fourth radial moment (ell = -4)
     NextMoment   => NewMoment_electric(-4,0,0)
-    harm_3D(1:nx,1:ny,1:nz) => NextMoment%SpherHarm(:)
     NextMoment%Calculate    => Calculate_electric
-
-    do k=1,nz
-      do j=1,ny
-        do i=1,nx
-          harm_3D(i,j,k) = (meshx(i)**2 + meshy(j)**2 + meshz(k)**2)**2 ! r^4
-        enddo
-      enddo
-    enddo
+    NextMoment%SpherHarm = multipole_mesh_values(-4,0,.false.,meshx,meshy,meshz,&
+    &     QuantisationAxis,SecondaryAxis)
     
     Current%Next    => NextMoment
     NextMoment%Prev => Current
@@ -650,7 +636,7 @@ $NTR    enddo
         do ImPart=0,1
           ! div_J has the same symmetries as rho, so its multipole moments
           ! satisfy the same requirements
-          NextMoment => NewMoment_divJ(l,m,ImPart) 
+          NextMoment => NewMoment_electric(l,m,ImPart, Calculate_multipole_divJ, Printmoment_divJ)
           
           !Placing the moment in the list
           if(associated(NextMoment)) then
@@ -669,17 +655,10 @@ $NTR    enddo
     ! Appending special "multipole moments" to the linked list
     ! 1. we append the radius squared to the ordinary list...
     NextMoment   => NewMoment_electric(-2,0,0)
-    harm_3D(1:nx,1:ny,1:nz) => NextMoment%SpherHarm(:)
-    NextMoment%Calculate    => Calculate_multipole_divJ 
-    NextMoment%Printmoment  => Printmoment_divJ 
-
-    do k=1,nz
-      do j=1,ny
-        do i=1,nx
-          harm_3D(i,j,k) = meshx(i)**2 + meshy(j)**2 + meshz(k)**2 ! r^2
-        enddo
-      enddo
-    enddo
+    NextMoment%Calculate    => Calculate_multipole_divJ
+    NextMoment%Printmoment  => Printmoment_divJ
+    NextMoment%SpherHarm = multipole_mesh_values(-2,0,.false.,meshx,meshy,meshz,&
+    &     QuantisationAxis,SecondaryAxis)
     
     Current%Next    => NextMoment
     NextMoment%Prev => Current
@@ -687,17 +666,10 @@ $NTR    enddo
     !---------------------------------------------------------------------------
     ! 2. .... as well as the fourth radial moment for good measure
     NextMoment   => NewMoment_electric(-4,0,0)
-    harm_3D(1:nx,1:ny,1:nz) => NextMoment%SpherHarm(:)
-    NextMoment%Calculate    => Calculate_multipole_divJ 
-    NextMoment%Printmoment  => Printmoment_divJ 
-
-    do k=1,nz
-      do j=1,ny
-        do i=1,nx
-          harm_3D(i,j,k) = (meshx(i)**2 + meshy(j)**2 + meshz(k)**2)**2 ! r^4
-        enddo
-      enddo
-    enddo
+    NextMoment%Calculate    => Calculate_multipole_divJ
+    NextMoment%Printmoment  => Printmoment_divJ
+    NextMoment%SpherHarm = multipole_mesh_values(-4,0,.false.,meshx,meshy,meshz,&
+    &     QuantisationAxis,SecondaryAxis)
 
     !---------------------------------------------------------------------------
     ! MB 26/05/26 - without these 2 lines the 4th moment of div.J is not addded
@@ -721,14 +693,12 @@ $NTR    enddo
     type(Moment), pointer      :: current
     real(KIND=dp), pointer     :: harm_3D(:,:,:)
     real(KIND=dp), allocatable :: SpherHarmMesh(:,:,:,:,:,:)
-    integer                    :: im, i,j,k
-
-    allocate(SpherHarmMesh(nx,ny,nz,0:MaxMoment,0:MaxMoment,2))
+    integer                    :: im
 
     ! Regenerate
-    call generate_spherical_harmonics(maxmoment,nx,ny,nz, &
-    &                          meshx_shifted,meshy_shifted,meshz_shifted,    & 
-    &                          SpherHarmMesh,quantisationaxis,secondaryaxis)
+    allocate(SpherHarmMesh(nx,ny,nz,0:MaxMoment,0:MaxMoment,2))
+    call multipole_mesh_table(MaxMoment, meshx_shifted, meshy_shifted,      &
+    &     meshz_shifted, QuantisationAxis, SecondaryAxis, SpherHarmMesh)
 
     current => Root
     do while(associated(current%next)) 
@@ -738,21 +708,14 @@ $NTR    enddo
         im = 1
         if(current%impart) im = 2
 
-        harm_3D(1:nx,1:ny,1:nz) => Current%SpherHarm(:)
         if(current%l .gt. 0) then
+          harm_3D(1:nx,1:ny,1:nz) => Current%SpherHarm(:)
           harm_3D=SpherHarmMesh(:,:,:,current%l,current%m,im)
         elseif(current%l .eq. -2) then
           ! RMS radius
-          do k=1,nz
-            do j=1,ny
-              do i=1,nx
-                harm_3D(i,j,k) = meshx_shifted(i)**2 &
-                &              + meshy_shifted(j)**2 &
-                &              + meshz_shifted(k)**2
-              enddo
-            enddo
-          enddo
-
+          Current%SpherHarm = multipole_mesh_values(-2,0,.false.,          &
+          &     meshx_shifted,meshy_shifted,meshz_shifted,                 &
+          &     QuantisationAxis,SecondaryAxis)
         endif
       endif
     enddo
@@ -760,7 +723,7 @@ $NTR    enddo
     
   end subroutine shift_multipoles
 
-  function NewMoment_Electric(l,m,ImPart) result(newmoment)
+  function NewMoment_Electric(l,m,ImPart, calc, prn) result(newmoment)
     !---------------------------------------------------------------------------
     ! This subroutine tries to create a new mass/electric multipole moment. 
     ! It checks a predefined list (generated by Hephaestos) whether the asked 
@@ -781,6 +744,8 @@ $NTR    enddo
     !---------------------------------------------------------------------------
     type(Moment),pointer   :: NewMoment
     integer, intent(in)    :: l,m,ImPart
+    procedure(Calculate_electric), pointer, optional :: calc
+    procedure(PrintMoment_electric), pointer, optional :: prn
     integer                :: moment_list(0:maxmoment,0:maxmoment,0:1)
 
     nullify(NewMoment)
@@ -839,95 +804,21 @@ $NTR    enddo
 
     
     nullify(NewMoment%Calculate)
-    NewMoment%Calculate   => Calculate_electric
-    NewMoment%PrintMoment => PrintMoment_electric
+    if(present(calc)) then
+      NewMoment%Calculate => calc
+    else
+      NewMoment%Calculate => Calculate_electric
+    endif
+    if(present(prn)) then
+      NewMoment%PrintMoment => prn
+    else
+      NewMoment%PrintMoment => PrintMoment_electric
+    endif
 
     return
   end function NewMoment_Electric
 
 #if(PASTA == 0 && $FAM == 0)
-  function NewMoment_divJ(l,m,ImPart) result(newmoment)
-    !---------------------------------------------------------------------------
-    ! An exact copy of Newmoment_electric, but for the last two lines
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Input:
-    !   l, m  : characteristic numbers of the multipole moment
-    !   impart: real (0) or imaginary (1) part of multipole moment
-    !
-    ! Output:
-    !   newmoment :  either (a) a pointer to an empty Moment extended type
-    !                or    (b) an unassociated pointer
-    !
-    !                If the multipole moment is a relevant degree of freedom
-    !                (as determined by Hephaestos from the symmetry options)
-    !                then the routine returns (a), else (b).
-    !---------------------------------------------------------------------------
-    type(Moment),pointer   :: NewMoment
-    integer, intent(in)    :: l,m,ImPart
-    integer                :: moment_list(0:maxmoment,0:maxmoment,0:1)
-
-    nullify(NewMoment)
-
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! We fill the list that decides which multipole moments are restricted by
-    ! symmetry and which should be calculated. 
-    !
-    !  moment_list(l,m,k) = 0 => restricted by symmetry, 
-    !              | | |           should not be calculated
-    !              | | |
-    !  moment_list(l,m,k) = 1 => should be calculated
-    !              | | |
-    !              | | -> k : real (0) or imaginary(1) part
-    !              | ---> m : second characteristic number
-    !              -----> l : first characteristic number
-    !                      
-    !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    moment_list = figure_out_multipole_moments(sx_rho,sy_rho,sz_rho,maxmoment,&
-    &                                        quantisationaxis,secondaryaxis) 
-    ! Note: divJ shares the symmetries of rho!
-
-    ! Actually check our multipole moment
-    ! ( Note that negative l are taken separately as special cases and should 
-    !   always be calculated.)
-    if(l.ge.0) then
-      if(moment_list(l,m,impart) .eq. 0) return
-    endif
-
-    !---------------------------------------------------------------------------
-    ! The multipole moment is a relevant degree of freedom, create all things
-    allocate(NewMoment) ; NewMoment%l=l ; NewMoment%m=m
-
-    nullify(NewMoment%Prev, NewMoment%Next) 
-    allocate(NewMoment%SpherHarm(nx*ny*nz))
-
-    if(ImPart.eq.1) then
-        NewMoment%ImPart=.true.
-    else
-        NewMoment%ImPart=.false.
-    endif
-
-    ! The parameters of the new multipole moment are set to zero by default.
-    NewMoment%ConstraintType  = 0
-    NewMoment%Value           = 0.0_dp
-    NewMoment%ChargeValue     = 0.0_dp
-    NewMoment%SpherHarm       = 0.0_dp
-    NewMoment%Squared         = 0.0_dp
-    NewMoment%multiplier      = 0.0_dp
-    NewMoment%mult_hist       = 0.0_dp
-    NewMoment%scalefactor     = 1.0_dp
-    NewMoment%intensity       = 0.0_dp
-    NewMoment%intensityfactor = 1.0_dp
-    ! Zero these for safety
-    NewMoment%vectorvalue     = 0.0_dp
-    NewMoment%physvectorvalue = 0.0_dp
-
-    
-    nullify(NewMoment%Calculate)
-    NewMoment%Calculate   => Calculate_multipole_divJ
-    NewMoment%PrintMoment => PrintMoment_divJ
-
-    return
-  end function NewMoment_divJ
   
   function NewMoment_magnetic(l,m,Impart) result(newmoment)
     !---------------------------------------------------------------------------

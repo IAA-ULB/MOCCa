@@ -66,7 +66,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
                          'fam_run.f90', 'fam_gmres.f90', \
                          'hdf5_auxiliary.f90', \
                          'IO_aux.f90', 'basis_transform.f90', \
-                         'block_matrix_module.f90', \
+                         'block_matrix_module.f90', 'multipole_operators.f90', \
                          'moments_testing.f90', 'angular_momentum.f90', \
                          'angular_momentum_testing.f90', 'linear_momentum.f90', \
                          'linear_momentum_testing.f90', 'unit_testing.f90' ]

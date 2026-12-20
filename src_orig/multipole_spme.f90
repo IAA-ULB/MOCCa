@@ -37,6 +37,7 @@ module multipole_spme
   use compilation, only: dp
   use geninfo
   use moments, only: MaxMoment, QuantisationAxis, SecondaryAxis
+  use multipole_operators
   use sphericalharmonics
   use wavefunctions
   use block_matrix_module
@@ -142,10 +143,10 @@ contains
     me = 0.0d0
 
     ! Generate the necessary spherical harmonic
-    allocate(SpherHarmMesh(nx,ny,nz,0:l,0:l,2), Qlm(nx*ny*nz))
-    call generate_spherical_harmonics(l,nx,ny,nz, &
-    &                          meshx_shifted,meshy_shifted,meshz_shifted,    & 
-    &                          SpherHarmMesh,quantisationaxis,secondaryaxis) 
+    allocate(Qlm(nx*ny*nz))
+    allocate(SpherHarmMesh(nx,ny,nz,0:l,0:l,2))
+    call multipole_mesh_table(l, meshx_shifted, meshy_shifted, meshz_shifted,&
+    &     QuantisationAxis, SecondaryAxis, SpherHarmMesh)
 
     if(Imaginary) then
       im  = 2
@@ -366,7 +367,8 @@ $PBROKEN if( Bi .ne. Bj ) cycle
     type(Qlm_spme_params) :: params
     real(KIND=dp), allocatable :: SpherHarmMesh(:,:,:,:,:,:)
     real(KIND=dp) :: oc(3)
-    integer :: iop, ihalf, sty_class
+    integer :: ihalf
+    type(MultipoleOperator) :: op
 
     ! Loud input checks; forbidden (l, m) for a build are NOT an error
     !  here - they return zero matrices through empty block lists.
@@ -381,23 +383,12 @@ $PBROKEN if( Bi .ne. Bj ) cycle
       call stp('Invalid magnetic quantum number m in Qlm_spme_matrix.')
     endif
 
-    ! Symmetry word of the electric multipoles
-    !  m = even/odd => z-signature even/odd
-    !  l = even/odd => parity even/odd
-    iop = mod(m, 2) + 2*mod(l, 2)
-
-    ! The two operator halves share the Hermitian class and differ in their
-    !  y-time-simplex class; init derives the storage kind from the two.
-    !  Electric multipoles are coordinate operators: time-even, both halves.
-    if (Im) then
-      ihalf     = 2
-      sty_class = STY_ODD
-    else
-      ihalf     = 1
-      sty_class = STY_EVEN
-    endif
-    call me_half%init(HFBlocks_global, iop, HERMITIAN, sty_class,             &
-    &                 TAU_EVEN, goodqn=goodqn)
+    ! Identity and symmetry classes of the operator (multipole_operators)
+    op = multipole_operator(l, m, Im)
+    ihalf = 1
+    if (Im) ihalf = 2
+    call me_half%init(HFBlocks_global, op%symword, op%herm, op%sty, op%tau,   &
+    &                 goodqn=goodqn)
 
     ! Symmetry-forbidden moments (or an empty basis) store zero matrices
     !  through their empty block lists: nothing left to do.
@@ -406,9 +397,8 @@ $PBROKEN if( Bi .ne. Bj ) cycle
     ! Mesh values of the operator on the COM-shifted grid in fm^l, with
     !  the volume element folded in.
     allocate(SpherHarmMesh(nx,ny,nz,0:l,0:l,2))
-    call generate_spherical_harmonics(l,nx,ny,nz,                             &
-    &                          meshx_shifted,meshy_shifted,meshz_shifted,     &
-    &                          SpherHarmMesh,quantisationaxis,secondaryaxis)
+    call multipole_mesh_table(l, meshx_shifted, meshy_shifted, meshz_shifted,&
+    &     QuantisationAxis, SecondaryAxis, SpherHarmMesh)
     allocate(params%Qdv(mv))
     params%Qdv = reshape(SpherHarmMesh(:,:,:,l,m,ihalf), (/ mv /)) * dv
 

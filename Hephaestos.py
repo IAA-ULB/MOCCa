@@ -41,7 +41,7 @@ FORTRANFILES=['compilation.f90'   , 'geninfo.f90'      , 'sphericalharmonics.f90
               'hartree-fock.f90'  , 'BCS.f90'          , 'pairingcutoffs.f90',
               'momentsofinertia.f90', 'hdf5_auxiliary.f90',
               'fission_MOI.f90'   ,  'densities.f90'      ,
-              'moments.f90'       , 'multipole_spme.f90', 'pairing.f90'       , 'pairing_strengths.f90',
+              'multipole_operators.f90', 'moments.f90', 'multipole_spme.f90', 'pairing.f90'       , 'pairing_strengths.f90',
               'functional.f90'    , 'parameterization.f90' , 'evolution.f90'   ,
               'scfiteration.f90'  , 'IO.f90'               , 'tantalus.f90'    ,
               'transform.f90'     ,  'cranking.f90'        , 'convergence.f90' ,
