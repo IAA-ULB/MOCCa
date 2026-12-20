@@ -194,6 +194,18 @@ get_total_energy_stdout (){
   echo `grep "Total energy:" $1  | tail -1 | grep -oE '[+-][0-9]+([.][0-9]+)?'`
 }
 
+get_kinetic_stdout (){
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# Get the kinetic energies (neutron proton total) from the MOCCa STDOUT
+# as three floats
+#
+# Input:
+#    $1: filename of MOCCa STDOUT
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  karr=(`grep "Kinetic Energy:" $1  | tail -1`)
+  echo ${karr[2]} ${karr[3]} ${karr[4]}
+}
+
 get_coulomb_energy_stdout (){
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Get the final Coulomb energy from the MOCCa STDOUT as a float
