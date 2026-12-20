@@ -55,6 +55,7 @@ module fission_MOI
   use BCS
   use parameterization
   use moments
+  use multipole_spme
   use timing
   use block_matrix_module
 

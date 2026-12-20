@@ -41,7 +41,7 @@ FORTRANFILES=['compilation.f90'   , 'geninfo.f90'      , 'sphericalharmonics.f90
               'hartree-fock.f90'  , 'BCS.f90'          , 'pairingcutoffs.f90',
               'momentsofinertia.f90', 'hdf5_auxiliary.f90',
               'fission_MOI.f90'   ,  'densities.f90'      ,
-              'moments.f90'       , 'pairing.f90'       , 'pairing_strengths.f90',
+              'multipole_operators.f90', 'moments.f90', 'multipole_spme.f90', 'pairing.f90'       , 'pairing_strengths.f90',
               'functional.f90'    , 'parameterization.f90' , 'evolution.f90'   ,
               'scfiteration.f90'  , 'IO.f90'               , 'tantalus.f90'    ,
               'transform.f90'     ,  'cranking.f90'        , 'convergence.f90' ,
@@ -124,16 +124,6 @@ except AttributeError:
   sys.exit(1)
 
 try:
-  QUANT_AXIS = configmod.QUANT_AXIS
-except AttributeError:
-  QUANT_AXIS = 'Z'
-
-try:
-  SECOND_AXIS = configmod.SECOND_AXIS
-except AttributeError:
-  SECOND_AXIS = 1
-
-try:
   PH_PP_DECOUPL = configmod.PH_PP_DECOUPL
 except AttributeError:
   PH_PP_DECOUPL = True
@@ -154,8 +144,6 @@ if(filename == 'dry-run'):
   print ('    Axis reduction                     : %s'%REDUCE)
   print ('    Symmetry string                    : %s'%INSYM)
   print ('    Axis reduction                     : %s'%INREDUCE)
-  print ('    Quantisation axis                  : %s'%QUANT_AXIS)
-  print ('    Secondary    axis                  : %s'%SECOND_AXIS)
   print ('    Sum density derivatives from spwfs : %s'%DENSITY_SPWF_SUMMATION)
   print (line)
 #-------------------------------------------------------------------------------
@@ -169,8 +157,8 @@ if(not GENPATH.endswith('/')):
 
 #-------------------------------------------------------------------------------
 # First we identify all the relevant symmetry options
-so    = heph_symmetries.initsymmetries(SYMSTRING,REDUCE,QUANT_AXIS,SECOND_AXIS)
-oldso = heph_symmetries.initsymmetries(INSYM,INREDUCE,QUANT_AXIS,SECOND_AXIS)
+so    = heph_symmetries.initsymmetries(SYMSTRING,REDUCE)
+oldso = heph_symmetries.initsymmetries(INSYM,INREDUCE)
 
 if(filename == 'dry-run'):
   print ("  Symmetry information" )

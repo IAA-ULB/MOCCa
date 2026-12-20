@@ -174,15 +174,13 @@ class symmetry_option():
       Practical container class to transmit all relevant symmetry combinations
       between different routines.
   """
-  def __init__(self, generators, syms, combs, ReduceAxes, desc, quant, second):
+  def __init__(self, generators, syms, combs, ReduceAxes, desc):
     self.generators = generators
     self.syms       = syms
     self.combs      = combs
-    self.ReduceAxes = ReduceAxes 
+    self.ReduceAxes = ReduceAxes
     self.desc       = desc
-    self.quant_axis = quant
-    self.second_axis = second
-      
+
     # Then, we check if there is a "timelike" symmetry conserved, i.e. an 
     # antilinear, antihermitian one
     self.timelike = False
@@ -293,7 +291,7 @@ def symmetryencoding(so):
       encoded = encoded + '%d'%so.ReduceAxes[i]   
     return encoded
 
-def initsymmetries(SYMSTRING, REDUCE, QUANT_AXIS, SECOND_AXIS):
+def initsymmetries(SYMSTRING, REDUCE):
     """
       Parse the strings SYMSTRING and REDUCE and use them to make various 
       decisions based on the users symmetry choices. 
@@ -370,7 +368,7 @@ def initsymmetries(SYMSTRING, REDUCE, QUANT_AXIS, SECOND_AXIS):
         print ("  Stopping.")
         sys.exit(1)
 
-    so = symmetry_option(generators, syms, combs, ReduceAxes, SYMSTRING, QUANT_AXIS, SECOND_AXIS)
+    so = symmetry_option(generators, syms, combs, ReduceAxes, SYMSTRING)
     return so
 
 def printsymmetryoption(so):

@@ -60,7 +60,8 @@ module moments_testing
   &                              meshy_shifted, meshz_shifted
   use geninfo,            only: reduX, reduY, reduZ
   use sphericalharmonics, only: generate_spherical_harmonics
-  use moments,            only: Qlm_spme_matrix, FindMoment, MaxMoment
+  use moments,            only: FindMoment, MaxMoment
+  use multipole_spme,     only: Qlm_spme_matrix
   use moments,            only: Moment
   use moments,            only: QuantisationAxis, SecondaryAxis
   use pairing,            only: rho_can, PairingType

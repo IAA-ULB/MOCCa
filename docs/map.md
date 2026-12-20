@@ -36,18 +36,20 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo, wavefunctions |
 | derivatives | `derivatives.f90` | inilag, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, Derive_X_single_1D_complex, ... +24 more | geninfo, timing |
 | evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_momentum_sane, update_sphamil_constraints, ... +8 more | HFB, functional, preconditioning, timing, wavefunctions |
-| fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing |
-| fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, pairing |
-| fission_MOI | `fission_MOI.f90` | print_collective_inertia, calc_collective_inertia, Qlm_spme_oracle, Ksum_Mij_HF, Ksum_Mij, Ksum_Mij_BCS, ... +2 more | BCS, block_matrix_module, densities, geninfo, moments, pairing, parameterization, timing |
+| fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, multipole_spme, pairing |
+| fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, multipole_spme, pairing |
+| fission_MOI | `fission_MOI.f90` | print_collective_inertia, calc_collective_inertia, Qlm_spme_oracle, Ksum_Mij_HF, Ksum_Mij, Ksum_Mij_BCS, ... +2 more | BCS, block_matrix_module, densities, geninfo, moments, multipole_spme, pairing, parameterization, timing |
 | folding | `folding.f90` | gauss_1D, gamma_1D, fold_form_factor_real, fold_form_factor_complex, fold_form_factor_reverse_real, fold_form_factor_reverse_complex, ... +3 more | geninfo |
 | functional | `functional.f90` | readfunctional, printfunctional, printedfcoefs, PrintEnergy, effmass_pot, transfer_coulomb_mesh, ... +9 more | compilation, geninfo |
 | gmres | `fam_gmres.f90` | alloc_gmres, dealloc_gmres, set_left_precond, init_gmres, iterate_gmres, minimize_residual, ... +1 more | geninfo |
 | hartreefock | `hartree-fock.f90` | NaiveFill, FiniteTemperatureHF, FToccupations, gasoccupations, CalcHFgaps | vectors, wavefunctions |
 | linear_momentum | `linear_momentum.f90` | Nabla_spme_matrix, NablaT_spme_matrix, Nabla_build, Nabla_fill_block, Nabla_element, Nabla_half_bm, ... +4 more | block_matrix_module, compilation, geninfo, wavefunctions |
 | linear_momentum_testing | `linear_momentum_testing.f90` | run_linear_momentum_tests, axis_label, tr_conserving_basis, test_object, check_structure, check_values, ... +20 more | block_matrix_module, compilation, densities, geninfo, linear_momentum, wavefunctions |
-| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +37 more | Densities, block_matrix_module, geninfo, sphericalharmonics, wavefunctions |
+| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_magnetic, CalculateMoments, ... +29 more | Densities, geninfo, multipole_operators, sphericalharmonics |
 | moments_testing | `moments_testing.f90` | run_moments_tests, test_Qlm_dense, test_Qlm_trace, test_Qlm_fullbox, fullbox_chambers, fullbox_me, ... +1 more | compilation, geninfo |
 | momentsofinertia | `momentsofinertia.f90` | setBelyaevProcedure, calcrigid, calcJ2andBelyaev_HF, calcJ2andBelyaev_BCS, calcJ2andBelyaev_HFB, calcJ20, ... +3 more | BCS, angular_momentum, block_matrix_module, densities, geninfo, pairing, parameterization |
+| multipole_operators | `multipole_operators.f90` | multipole_reflection_signs, multipole_operator, multipole_moment_list, multipole_mesh_table, multipole_mesh_values | block_matrix_module, compilation, sphericalharmonics |
+| multipole_spme | `multipole_spme.f90` | Qlm_spme, Qlm_spme_matrix, Qlm_spme_operator_characters, Qlm_spme_fm, Qlm_spme_chamber_weight, Qlm_spme_build_weights, ... +1 more | block_matrix_module, compilation, geninfo, moments, multipole_operators, sphericalharmonics, wavefunctions |
 | nil8 | `nil8.f90` | nilsson | compilation |
 | nilsson_extra | `gennilsson.f90` | nilsson_print | - |
 | pairing | `pairing.f90` | initpairing, printpairing_init, initializeGaps, SolvePairing, calc_avg_gap, printpairing, ... +6 more | BCS, HFB, HFB_gradient, compilation, geninfo, hartreefock, pairing_strengths, pairingcutoffs, parameterization, timing, wavefunctions |
@@ -55,7 +57,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
 | parameterization | `parameterization.f90` | readparameterization, resetparameterization, printparameterization | pairingcutoffs |
 | preconditioning | `precondition.f90` | PreconditionPotential, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
-| sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
+| sphericalharmonics | `sphericalharmonics.f90` | generate_spherical_harmonics, legendre_pnm | geninfo |
 | timing | `timing.f90` | add_timer, clear_timers, allocate_timers, start_timer, stop_timer, calc_total_time, ... +4 more | compilation, geninfo |
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
 | unit_testing | `unit_testing.f90` | run_unit_tests | - |

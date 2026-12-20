@@ -1008,7 +1008,7 @@ $TR   COM2_pp = 2*COM2_pp
     
     use fission_MOI
     use densities
-    use moments, only: Qlm_spme_fm
+    use multipole_spme, only: Qlm_spme_fm
     use linear_momentum, only : Nabla_spme_matrix, AX_Z
     use block_matrix_module, only: block_matrix
     
