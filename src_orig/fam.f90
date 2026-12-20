@@ -35,6 +35,7 @@ module fam
 
   use densities
   use moments
+  use multipole_spme
   use fission_MOI
   use evolution
   use pairing

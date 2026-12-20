@@ -114,7 +114,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
             vectors_potentials                  = ProcessFunctional('functional.f90', src, target,so, oldso, ph_pp_decoupl,fam_active, density_spwf_summation, dry_run=True)
             # Actual preprocessing
             ProcessVectors(src,target,so,vectors_densities,vectors_potentials, memory_densities,fam_active, dry_run) 
-        if(fname=='moments.f90'):
+        if(fname=='moments.f90' or fname=='multipole_spme.f90'):
             ProcessMoments(fname, src, target, so, fam_active, dry_run)
         if(fname=='evolution.f90'):
             ProcessGeneric(fname, src, target, so, fam_active, dry_run)

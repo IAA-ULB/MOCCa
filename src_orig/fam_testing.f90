@@ -28,6 +28,7 @@ module fam_testing
   !--------------------------------------------------------------------------------
   use densities
   use moments
+  use multipole_spme
   use Coulombmod, only : solve_coulomb
   use pairing,    only :  rho_can, pairingtype, rho_pairing, kappa_pairing, FermiEnergy
   use fission_MOI
