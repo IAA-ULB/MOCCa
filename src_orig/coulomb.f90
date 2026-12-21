@@ -45,7 +45,7 @@ module Coulombmod
  !   (2) => Only direct
  !==============================================================================
 
- use geninfo,          only: nx, ny, nz, dx, dp, stp
+ use geninfo,          only: nx, ny, nz, dx, dy, dz, dp, stp
  use derivatives,      only: BC, coul_offset_x, coul_offset_y, coul_offset_z, &
  &                           initialize_fd_laplacian, coulomb_laplacian, &
  &                           coulomb_inv_laplacian, coulomb_boundary_fold, &
@@ -454,10 +454,10 @@ $REDUZ  coul_offset_z = 0
     !---------------------------------------------------------------------------
     ! Precision desired of the Coulomb solver
 #if( $FAM == 1 )
-    prec = 1.d-30/(dx**3)  ! The precision of the coulomb solver is the determining
-                           ! factor in the 'linearity' of the FAM iteration
+    prec = 1.d-30/(dx*dy*dz)  ! The precision of the coulomb solver is the determining
+                              ! factor in the 'linearity' of the FAM iteration
 #else
-    prec = 1.d-12/(dx**3)  ! precision for the solver is not important when doing mean-field calculations
+    prec = 1.d-12/(dx*dy*dz)  ! precision for the solver is not important when doing mean-field calculations
 #endif
     !---------------------------------------------------------------------------
     ! Set-up the value of r on the Coulomb mesh.
