@@ -582,7 +582,7 @@ contains
 
      use compilation,   only: dp
 
-     use geninfo,       only: MaxIter, store_derivatives, nx, ny, nz, dx, stp
+     use geninfo,       only: MaxIter, store_derivatives, nx, ny, nz, dx, dy, dz, stp
 
      use wavefunctions, only: iteration_status, ITS_ACTIVE, ITS_LOCKED, ITS_SACRIFICIAL
      use wavefunctions, only: deriveHF, sphamil, HFtransfo, spenergies
@@ -794,7 +794,7 @@ $NTR      enddo
      ! copied onto the trimmed set).
      !-------------------------------------------------------------------------
      use compilation,   only: dp
-     use geninfo,       only: nx, ny, nz, dx, stp
+     use geninfo,       only: nx, ny, nz, dx, dy, dz, stp
      use wavefunctions, only: nwn, nwp, nwt, HFBlocks
      use wavefunctions, only: spenergies, sphamil, HFtransfo
      use wavefunctions, only: iteration_status, ITS_LOCKED
@@ -889,7 +889,7 @@ $NTR      enddo
      extrablocks = nk - HFBlocks
      old_nwn = nwn ; old_nwp = nwp
      nwn = keepn ; nwp = keepp ; nwt = keepn + keepp
-     call TransformInput(nx,ny,nz, old_nwn, old_nwp, dx, HFBlocks,       &
+     call TransformInput(nx,ny,nz, old_nwn, old_nwp, dx, dy, dz, HFBlocks,       &
           &               HFBlocks, spwf_map, rank_map, spwf_inverse,    &
           &               extrablocks)
      call set_spwf_symmetries(sx,sy,sz,HFBlocks)
@@ -935,7 +935,7 @@ $NTR      enddo
      !-------------------------------------------------------------------------
      use compilation,   only: dp
 
-     use geninfo,       only: nx, ny, nz, dx, store_derivatives
+     use geninfo,       only: nx, ny, nz, dx, dy, dz, store_derivatives
 
      use wavefunctions, only: iteration_status, deriveHF, ITS_ACTIVE, ITS_SACRIFICIAL
      use wavefunctions, only: Momentum_Updates
@@ -971,7 +971,7 @@ $NTR      enddo
      nwp = nwp + sum(extrablocks(5:8))
      nwt = nwn + nwp
 
-     call TransformInput(nx,ny,nz,old_nwn,old_nwp,dx,old_blocks,grad_blocks, &
+     call TransformInput(nx,ny,nz,old_nwn,old_nwp,dx,dy,dz,old_blocks,grad_blocks, &
           &        spwf_map,rank_map,spwf_inverse,extrablocks)
 
      ! Rebuild the spwf statuses for the enlarged space: existing spwfs are
