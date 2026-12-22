@@ -148,6 +148,12 @@ use vectors, only: DensityVector, PotentialVector, memory, construct_charge_dens
 
 implicit none
 
+! Size of the on-the-fly chunk cache: when store_derivatives = .false., the
+! derivatives of KCACH inner summation waves are held once in the DendPsiJ /
+! DenddPsiJ scratch arrays (slot c = 1..kcach) and paired against every
+! outer wave, instead of being recomputed per pair.
+integer, parameter :: kcach = 32
+
     interface operator (+)
       !Overloading "+" to be used to add density vectors.
       module procedure Add_densityvector

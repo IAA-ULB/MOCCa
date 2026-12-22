@@ -1585,12 +1585,24 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               iso = +1
           endif
 
-          hpsi = apply_sphamil_prec( hfpsi(:,:,wave),                      &
-          &              hfdpsi(:,:,:,wave)    ,                           &
-          &              hfddpsi(:,:,:,wave)   ,                           &
+          ! Without central storage, HFdPsi(:,:,:,1) serves as a one-spwf
+          ! scratch buffer and the derivatives are recomputed inside
+          ! apply_sphamil_prec (same pattern as calc_sphamil).
+          if(store_derivatives) then
+            hpsi = apply_sphamil_prec( hfpsi(:,:,wave),                      &
+            &              hfdpsi(:,:,:,wave)    ,                           &
+            &              hfddpsi(:,:,:,wave)   ,                           &
 $N3       &              hfdddpsi(:,:,:,wave)  ,                           &
-          &              sx(:,wave), sy(:,wave), sz(:,wave),iso,.false.,   &
-          &              Fcombined)
+            &              sx(:,wave), sy(:,wave), sz(:,wave),iso,.false.,   &
+            &              Fcombined)
+          else
+            hpsi = apply_sphamil_prec( hfpsi(:,:,wave),                      &
+            &              hfdpsi(:,:,:,1)       ,                           &
+            &              hfddpsi(:,:,:,1)      ,                           &
+$N3       &              hfdddpsi(:,:,:,1)     ,                           &
+            &              sx(:,wave), sy(:,wave), sz(:,wave),iso,.true.,    &
+            &              Fcombined)
+          endif
 
           energy = sum(hfpsi(:,:,wave) * hpsi(:,:)) * dv
           spwf_dispersions(wave_global) = sum(hpsi**2)*dv - energy**2
