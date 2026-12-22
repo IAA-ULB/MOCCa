@@ -59,35 +59,29 @@ contains
   real(KIND=dp), intent(in)                :: transfo(nwt,nwt)
   real(KIND=dp), intent(out), allocatable  :: psi_out(:,:,:)
   integer                                  :: wave1, wave2, B, N, si
-  integer                                  :: wave1_global, wave2_global
- 
+  real(KIND=dp), allocatable               :: C(:,:), P(:,:)
+
   if(.not.allocated(psi_out)) then
     allocate(psi_out(mv,4,nwt_local))
   endif
 
   call start_timer(T_Basistransfo)
-  
+
   si      = 0
-  psi_out = 0.0
   do B=1,8
-    N = HFBlocks(B)  ;  if(N .eq. 0) cycle 
-    do wave1=1,N      ! The local index of this spwf is si + wave1
-      do wave2=1,N    ! The local index of this spwf is si + wave2
-
-        wave1_global = spwf_map(si+wave1) ! Global index
-        wave2_global = spwf_map(si+wave2) ! Global index
-
-        psi_out(:,:,si+wave1)  = psi_out(:,:,si+wave1) +                       &
-        &              Transfo(wave2_global,wave1_global) * psi_in(:,:,si+wave2) 
-      enddo 
+    N = HFBlocks(B)  ;  if(N .eq. 0) cycle
+    ! Gather the transformation coefficients of this block in local indexing;
+    ! all spwf values of the block are then transformed by one BLAS-3 product.
+    allocate(C(N,N), P(mv*4,N))
+    do wave1=1,N
+      do wave2=1,N
+        C(wave2,wave1) = Transfo(spwf_map(si+wave2), spwf_map(si+wave1))
+      enddo
     enddo
-!    do wave1=1,N      ! The local index of this spwf is si + wave1
-!      do wave2=1,N    ! The local index of this spwf is si + wave2
-!        print *, wave1, wave2, sum(psi_out(:,:,si+wave1)*psi_out(:,:,si+wave2))*dv
-!      enddo
-!    enddo
-!    print *
-!    call stp('Canbasis built')
+    P = reshape(psi_in(:,:,si+1:si+N), [mv*4, N])
+    P = matmul(P, C)
+    psi_out(:,:,si+1:si+N) = reshape(P, [mv, 4, N])
+    deallocate(C, P)
     si = si +  N
   enddo
 
