@@ -479,6 +479,50 @@ jobs:
             testing/integration/logs/gradientHFB.${{ env.SUFFIX }}.out
           retention-days: 2
 
+  ortho_equivalence:
+    needs: compile-mf-nuclei
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'ortho_equivalence'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        CONFIG: [BXL, NLO]
+        COMPILER: [gfortran]
+        include:
+          - CONFIG: BXL
+            PARAM: BSkG3
+          - CONFIG: NLO
+            PARAM: SLy4
+    env:
+      SUFFIX: ${{ matrix.CONFIG }}.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executable
+        run: chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+
+      - name: Run orthonormalisation equivalence test
+        run: |
+          cd testing/integration/
+          bash ortho_cholesky_equivalence.sh -e $SUFFIX -p ${{ matrix.PARAM }}
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ortho_equivalence-${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/orthoA*.${{ env.SUFFIX }}.out
+          retention-days: 2
+
   blocking:
     needs: compile-mf-nuclei
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'blocking'
