@@ -98,6 +98,13 @@ program run_FAM
   ! Print all relevant input gleaned from STDIN and the wf file.
   call PrintInput()
 
+  ! The on-the-fly treatment of the spwf derivatives covers the HF/NLO FAM
+  ! chain only: the HFB off-diagonal pairing densities and the N2/N3LO delta
+  ! matrix elements still read stored derivatives.
+  if(.not. store_derivatives .and. pairingtype /= 0) then
+    call stp('store_derivatives = .false. is not implemented for (Q)FAM with pairing', 'run_FAM')
+  endif
+
   !-----------------------------------------------------------------------------
   ! Step 0: calculate mean-field quantities and prepare the spwf states
   ! Provide memory for the derivatives of the spwfs
