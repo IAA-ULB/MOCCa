@@ -1,0 +1,28 @@
+####################################################################
+#  Debug + OpenMP include: bounds-checking FAM runs                #
+####################################################################
+EXEC_DIR    =  exec
+MF_SRC_DIR  =   src
+MF_OBJ_DIR  =   obj
+MF_MOD_DIR  =   mod
+FAM_SRC_DIR =   src_fam
+FAM_OBJ_DIR =   obj_fam
+FAM_MOD_DIR =   mod_fam
+
+PYTHON_CMD  = python3
+
+CXX       = gfortran
+OPTFLAGS  = -O0 -g -fopenmp -fbacktrace -fbounds-check
+CXXFLAGS  =
+MODFLAG   = -J
+PREPFLAG  = -cpp
+
+DEBUG_LEVEL = 0
+
+USE_MPI   = 0
+
+USE_HDF5           = 0
+HDF5_LIB           =
+LINEAR_ALGEBRA_LIB = -llapack -lblas
+
+USE_OpenMP = 1

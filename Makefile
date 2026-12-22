@@ -127,6 +127,14 @@ FAM_SRC_DIR:=build/$(CONFIG)/src_fam
 FAM_OBJ_DIR:=build/$(CONFIG)/obj_fam
 FAM_MOD_DIR:=build/$(CONFIG)/mod_fam
 
+# Content stamps of the tracked inputs. A git checkout stamps every file with
+# the checkout time, so on a cluster a pulled tree always looks newer than the
+# objects; make only compares mtimes. The stamps below are rewritten only when
+# the content of their inputs changes, and the rebuild rules depend on them
+# instead of on the raw files.
+HASH      := sha256sum
+STAMP_DIR := build/$(CONFIG)/stamps
+
 ################################################################################
 # Compilation details (this section should be modified as you see fit)
 ################################################################################
@@ -206,7 +214,7 @@ MF_SRC  +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90
 MF_SRC  +=   HFB_gradient.f90 HFB_direct.f90 HFB.f90
 MF_SRC  +=   pairing.f90 densities.f90 densities_diag.f90 densities_offdiag.f90 densities_perturbed.f90 densities_sphamil.f90 moments.f90
 MF_SRC  +=   coulomb.f90 cranking.f90 momentsofinertia.f90 transform.f90
-MF_SRC  +=   fission_MOI.f90 functional.f90 functional_energy.f90 functional_potentials.f90 functional_fields.f90 functional_io.f90 functional_coefs.f90 evolution.f90 scfiteration.f90
+MF_SRC  +=   fission_MOI.f90 functional.f90 functional_energy.f90 functional_potentials.f90 functional_fields.f90 functional_io.f90 functional_coefs.f90 evolution.f90 scfiteration.f90 spectrum_count_module.f90 spectrum_lobpcg_module.f90
 MF_SRC  +=   IO_aux.f90 IO_wf.f90
 MF_SRC  +=   IO.f90 convergence.f90 printing.f90 version.f90 mocca.f90
 MF_SRC  +=   run_single.f90
@@ -223,7 +231,7 @@ FAM_SRC +=   pairing_strengths.f90 basis_transform.f90 hartree-fock.f90 BCS.f90
 FAM_SRC +=   HFB_gradient.f90 HFB_direct.f90 HFB.f90
 FAM_SRC +=   pairing.f90 densities.f90 densities_diag.f90 densities_offdiag.f90 densities_perturbed.f90 densities_sphamil.f90 moments.f90
 FAM_SRC +=   coulomb.f90 cranking.f90 momentsofinertia.f90 transform.f90
-FAM_SRC +=   fission_MOI.f90 functional.f90 functional_energy.f90 functional_potentials.f90 functional_fields.f90 functional_io.f90 functional_coefs.f90 evolution.f90 scfiteration.f90
+FAM_SRC +=   fission_MOI.f90 functional.f90 functional_energy.f90 functional_potentials.f90 functional_fields.f90 functional_io.f90 functional_coefs.f90 evolution.f90 scfiteration.f90 spectrum_count_module.f90 spectrum_lobpcg_module.f90
 FAM_SRC +=   fam_gmres.f90 fam.f90 fam_testing.f90
 FAM_SRC  +=  IO_aux.f90 IO_wf.f90
 FAM_SRC +=   IO.f90 convergence.f90 printing.f90 version.f90 mocca.f90
@@ -241,6 +249,12 @@ NIL_OBJ :=  $(patsubst %.f90,$(MF_OBJ_DIR)/%.o ,$(NIL_SRC))
 # Create a list of all Hephaestos generated code 
 MF_SRC_ALL   :=  $(patsubst %.f90,$(MF_SRC_DIR)/%.f90 ,$(MF_SRC))
 FAM_SRC_ALL  :=  $(patsubst %.f90,$(FAM_SRC_DIR)/%.f90 ,$(FAM_SRC))
+
+# The content stamps must survive the runs that create them: without this,
+# make deletes them as intermediate files, and the next invocation regenerates
+# them with a fresh mtime even when the content is unchanged.
+SRC_STAMPS := $(patsubst %.f90,$(STAMP_DIR)/%.srcstamp,$(MF_SRC) $(FAM_SRC) version.f90)
+.SECONDARY: $(SRC_STAMPS) $(STAMP_DIR)/inputs.stamp
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #  The list of all Hephaestos source code - including Fortran templates
@@ -343,18 +357,28 @@ gen_nilsson: $(PRE_MF) cp_nil $(NIL_OBJ)
 	$(CXX) $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) -o $@ $(NIL_OBJ) $(LINEAR_ALGEBRA_LIB) $(HDF5_LIB)
 	mv gen_nilsson exec/gen_nilsson.exe
 
-$(MF_OBJ_DIR)/%.o : $(MF_SRC_DIR)/%.f90 $(INCLUDEFILE)
+$(MF_OBJ_DIR)/%.o : $(MF_SRC_DIR)/%.f90 $(STAMP_DIR)/inputs.stamp
 	$(CXX)  $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) $(MODFLAG) $(MF_MOD_DIR) -c  $< -o $@ $(HDF5_LIB)
 
-$(FAM_OBJ_DIR)/%.o : $(FAM_SRC_DIR)/%.f90 $(INCLUDEFILE)
+$(FAM_OBJ_DIR)/%.o : $(FAM_SRC_DIR)/%.f90 $(STAMP_DIR)/inputs.stamp
 	$(CXX)  $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) $(MODFLAG) $(FAM_MOD_DIR) -c  $< -o $@ $(HDF5_LIB)
 
 # Override the standard recipes for version information, to ensure that the relevant information
-#  from git and the compiler is included in the source code.
-$(MF_OBJ_DIR)/version.o : $(MF_SRC_DIR)/version.f90 $(INCLUDEFILE) getgitinfo getcompilerinfo setversioninfo_mf
+#  from git and the compiler is included in the source code. The phony steps hang off the
+#  generated version.f90, whose mtime only moves when its content actually changes; otherwise
+#  version.o (and the final link) would rebuild on every make invocation.
+# The version-stamping steps run on every invocation, but only as order-only
+# prerequisites: their remaking must not by itself mark version.f90 (and with
+# it version.o and the link) out of date. The real trigger is the content stamp
+# of src_orig/version.f90, and setversioninfo_* rewrites the generated file
+# only when its content changes.
+$(MF_SRC_DIR)/version.f90 : $(STAMP_DIR)/version.srcstamp | $(MF_SRC_DIR)/ getgitinfo getcompilerinfo setversioninfo_mf
+$(FAM_SRC_DIR)/version.f90 : $(STAMP_DIR)/version.srcstamp | $(FAM_SRC_DIR)/ getgitinfo getcompilerinfo setversioninfo_fam
+
+$(MF_OBJ_DIR)/version.o : $(MF_SRC_DIR)/version.f90 $(STAMP_DIR)/inputs.stamp
 	$(CXX)  $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) $(MODFLAG) $(MF_MOD_DIR) -c  $< -o $@ $(HDF5_LIB)
 
-$(FAM_OBJ_DIR)/version.o : $(FAM_SRC_DIR)/version.f90 $(INCLUDEFILE) getgitinfo getcompilerinfo setversioninfo_fam
+$(FAM_OBJ_DIR)/version.o : $(FAM_SRC_DIR)/version.f90 $(STAMP_DIR)/inputs.stamp
 	$(CXX)  $(OPTFLAGS) $(CXXFLAGS) $(PREPROCESSOR) $(MODFLAG) $(FAM_MOD_DIR) -c  $< -o $@ $(HDF5_LIB)
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -401,19 +425,30 @@ heph_dry_run_mf:
 heph_dry_run_fam:
 	python3 Hephaestos.py $(CONFIG) fam $(DENSUM) $(FAM_SRC_DIR) dry-run || exit 1
 
-# These make recipes should trigger when 
+# Content stamps: rewritten only when the hashed inputs actually changed, so a
+# fresh git checkout with identical content does not retrigger Hephaestos or
+# the compilers.
+$(STAMP_DIR)/%.srcstamp : src_orig/%.f90
+	@mkdir -p $(STAMP_DIR)
+	@$(HASH) $< | cmp -s - $@ || { $(HASH) $< > $@ ; }
+
+$(STAMP_DIR)/inputs.stamp : $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(INCLUDEFILE)
+	@mkdir -p $(STAMP_DIR)
+	@cat $^ | $(HASH) | cmp -s - $@ || { cat $^ | $(HASH) > $@ ; }
+
+# These make recipes should trigger when
 #  a) the generated source code file does not exist, or
-#  b) the original source code file changes, or	
-#  c) the configuration file changes, or 
+#  b) the content of the original source code file changes, or
+#  c) the configuration file changes, or
 #  d) Hephaestos changes, or
 #  e) the DENSUM mode of the build changes (tracked by the .densum stamps:
 #     rewritten only when the value differs, so switching CALCTYPE regenerates
 #     the sources instead of silently reusing the other mode's output)
 .PHONY: densum_check_mf densum_check_fam
-$(MF_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(MF_SRC_DIR)/.densum | $(MF_SRC_DIR)/
-	python3 Hephaestos.py $(CONFIG) mf $(DENSUM) $(MF_SRC_DIR) $< || exit 1
-$(FAM_SRC_DIR)/%.f90 : src_orig/%.f90 $(CONFIG_FILE) $(HEPH_SRC) $(FUNC_FILE) $(FAM_SRC_DIR)/.densum | $(FAM_SRC_DIR)/
-	python3 Hephaestos.py $(CONFIG) fam $(DENSUM) $(FAM_SRC_DIR) $< || exit 1
+$(MF_SRC_DIR)/%.f90 : $(STAMP_DIR)/%.srcstamp $(STAMP_DIR)/inputs.stamp $(MF_SRC_DIR)/.densum | $(MF_SRC_DIR)/
+	python3 Hephaestos.py $(CONFIG) mf $(DENSUM) $(MF_SRC_DIR) src_orig/$*.f90 || exit 1
+$(FAM_SRC_DIR)/%.f90 : $(STAMP_DIR)/%.srcstamp $(STAMP_DIR)/inputs.stamp $(FAM_SRC_DIR)/.densum | $(FAM_SRC_DIR)/
+	python3 Hephaestos.py $(CONFIG) fam $(DENSUM) $(FAM_SRC_DIR) src_orig/$*.f90 || exit 1
 
 $(MF_SRC_DIR)/.densum: densum_check_mf | $(MF_SRC_DIR)/
 	@echo $(DENSUM) | cmp -s - $@ || { echo $(DENSUM) > $@ ; \
@@ -423,32 +458,40 @@ $(FAM_SRC_DIR)/.densum: densum_check_fam | $(FAM_SRC_DIR)/
 	  echo "DENSUM changed to $(DENSUM): regenerating $(CONFIG) fam sources" ; }
 
 setversioninfo_mf:
-# Copy the git information into the main code, so it can be printed
-	cp src_orig/version.f90 $(MF_SRC_DIR)/version.f90
-	@sed -i.bak 's~VTAG~"${GIT_INFO5}"~'     $(MF_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION1~"${GIT_INFO1}"~' $(MF_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION2~"${GIT_INFO2}"~' $(MF_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION3~"${GIT_INFO3}"~' $(MF_SRC_DIR)/version.f90
+# Fill in the git and compiler information; the result is written only when it
+#  differs from the present file, so unchanged content does not retrigger the
+#  compilation of version.o
+	@cp src_orig/version.f90 $(MF_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VTAG~"${GIT_INFO5}"~'     $(MF_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION1~"${GIT_INFO1}"~' $(MF_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION2~"${GIT_INFO2}"~' $(MF_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION3~"${GIT_INFO3}"~' $(MF_SRC_DIR)/version.f90.new
 # Copy the compiler information
-	@sed -i.bak 's!COMPCOMP!"${COMPVERSION}"!' $(MF_SRC_DIR)/version.f90
+	@sed -i.bak 's!COMPCOMP!"${COMPVERSION}"!' $(MF_SRC_DIR)/version.f90.new
 # The above command uses '!' as sed delimiter, because Ubuntu sometimes uses ~ for kernel versions
-	@sed -i.bak 's/CFLAGS/"${CXXFLAGS}"/'      $(MF_SRC_DIR)/version.f90
-	@sed -i.bak 's/OPTFLAGS/"${OPTFLAGS}"/'    $(MF_SRC_DIR)/version.f90
-	@rm $(MF_SRC_DIR)/version.f90.bak
+	@sed -i.bak 's/CFLAGS/"${CXXFLAGS}"/'      $(MF_SRC_DIR)/version.f90.new
+	@sed -i.bak 's/OPTFLAGS/"${OPTFLAGS}"/'    $(MF_SRC_DIR)/version.f90.new
+	@cmp -s $(MF_SRC_DIR)/version.f90.new $(MF_SRC_DIR)/version.f90 \
+	  || mv $(MF_SRC_DIR)/version.f90.new $(MF_SRC_DIR)/version.f90
+	@rm -f $(MF_SRC_DIR)/version.f90.new $(MF_SRC_DIR)/version.f90.new.bak
 
 setversioninfo_fam:
-# Copy the git information into the main code, so it can be printed
-	cp src_orig/version.f90 $(FAM_SRC_DIR)/version.f90
-	@sed -i.bak 's~VTAG~"${GIT_INFO5}"~'     $(FAM_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION1~"${GIT_INFO1}"~' $(FAM_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION2~"${GIT_INFO2}"~' $(FAM_SRC_DIR)/version.f90
-	@sed -i.bak 's~VERSION3~"${GIT_INFO3}"~' $(FAM_SRC_DIR)/version.f90
+# Fill in the git and compiler information; the result is written only when it
+#  differs from the present file, so unchanged content does not retrigger the
+#  compilation of version.o
+	@cp src_orig/version.f90 $(FAM_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VTAG~"${GIT_INFO5}"~'     $(FAM_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION1~"${GIT_INFO1}"~' $(FAM_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION2~"${GIT_INFO2}"~' $(FAM_SRC_DIR)/version.f90.new
+	@sed -i.bak 's~VERSION3~"${GIT_INFO3}"~' $(FAM_SRC_DIR)/version.f90.new
 # Copy the compiler information
-	@sed -i.bak 's!COMPCOMP!"${COMPVERSION}"!' $(FAM_SRC_DIR)/version.f90
+	@sed -i.bak 's!COMPCOMP!"${COMPVERSION}"!' $(FAM_SRC_DIR)/version.f90.new
 # The above command uses '!' as sed delimiter, because Ubuntu sometimes uses ~ for kernel versions
-	@sed -i.bak 's/CFLAGS/"${CXXFLAGS}"/'      $(FAM_SRC_DIR)/version.f90
-	@sed -i.bak 's/OPTFLAGS/"${OPTFLAGS}"/'    $(FAM_SRC_DIR)/version.f90
-	@rm $(FAM_SRC_DIR)/version.f90.bak
+	@sed -i.bak 's/CFLAGS/"${CXXFLAGS}"/'      $(FAM_SRC_DIR)/version.f90.new
+	@sed -i.bak 's/OPTFLAGS/"${OPTFLAGS}"/'    $(FAM_SRC_DIR)/version.f90.new
+	@cmp -s $(FAM_SRC_DIR)/version.f90.new $(FAM_SRC_DIR)/version.f90 \
+	  || mv $(FAM_SRC_DIR)/version.f90.new $(FAM_SRC_DIR)/version.f90
+	@rm -f $(FAM_SRC_DIR)/version.f90.new $(FAM_SRC_DIR)/version.f90.new.bak
 
 
 getgitinfo:
@@ -472,5 +515,6 @@ clean:
 	rm  -f build/*/*/*.smod
 	rm  -f build/*/*/*.f90
 	rm  -f build/*/*.mk
+	rm -rf build/*/stamps
 ################################################################################
 

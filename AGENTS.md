@@ -50,7 +50,7 @@ Consequences when editing near markers:
 - Accelerate compilation when testing by using `make INCLUDE=gnu-debug`, the resulting executable will be slow.
 - `make mf` and `make fam` build the mean-field and FAM executables; `make` defaults to `mf` and `CONFIG=default`.
 - `make CONFIG=NLO mf` uses `configs/NLO.py` and produces `exec/MOCCa.NLO.exe`; the FAM variant produces `fam.NLO.exe`.
-- Gotcha: `make.inc` is not part of the dependency graph. Changing optimisation flags or USE_MPI does NOT recompile anything. Run `make clean` (or touch the sources) after touching `make.inc`, or you will compare stale binaries against your edits.
+- Gotcha: rebuild checks are content-based. Every object's rule gates on `build/<CONFIG>/stamps/`: `inputs.stamp` hashes `make.inc`, the config, the generator sources and the functional, and one `*.srcstamp` per source file hashes its `src_orig` original. A fresh git checkout (all mtimes equal) therefore recompiles nothing, and a content change anywhere recompiles exactly its consumers. Deleting `build/<CONFIG>/stamps/` costs one full rebuild; `make clean` removes the stamps with the tree.
 - The version banner printed at runtime (commit, compiler, flags) is injected by the Makefile from `git show` and the compiler version.
 
 ## Language

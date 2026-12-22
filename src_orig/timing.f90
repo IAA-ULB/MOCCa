@@ -60,7 +60,7 @@ module timing
   integer :: T_densities, T_potentials, T_energy, T_pairing, T_den_ph, T_den_pp
   integer :: T_den_der, T_sphamil, T_coulomb, T_den_can, T_MOI
   integer :: T_den_deriv, T_den_expr, T_den_divJ
-  integer :: T_sph_copy, T_sph_dtot, T_sph_action, T_der_kernel
+  integer :: T_sph_copy, T_sph_dtot, T_sph_action
   integer :: T_COM, T_COM1, T_COM2, T_gaps, T_moments, T_feasible, T_spwfangmom
   integer :: T_chargedensity, T_collective_moi, T_microscopic_pairing
   integer :: T_HFdiag, T_Hortho, T_moment_cutoff, T_norm_ortho, T_diag_ortho
@@ -68,7 +68,10 @@ module timing
   integer :: T_fam, T_ZPE
   integer :: T_den_perturbed, T_den_perturbed_sym, T_den_perturbed_asym
   integer :: T_den_perturbed_pp, T_spme_perturbed_pp
+  integer :: T_lock_ladder, T_sph_pairs, T_mom_apply, T_ev_book
   integer :: T_spme_perturbed, T_spme_perturbed_sym, T_spme_perturbed_asym
+  integer :: T_spectrum_solve, T_lobpcg_ortho, T_lobpcg_proj, T_lobpcg_precon
+  integer :: T_spectrum_count, T_spectrum_ritz
 #if(USE_MPI > 0)
   integer :: T_transfer_psi_1to2,T_transfer_psi_2to1, T_allreduce
 #endif
@@ -87,8 +90,12 @@ module timing
   ! is represented by a set of binary on/off flags (the key).
   ! We record times in each context separately.
   type context
-     ! Binary description of the context
-     integer(int64) :: key
+     ! Binary description of the context (two int64 lanes, see current_context)
+     integer(int64) :: key(2)
+     ! Whether this slot holds a real context; used instead of a sentinel
+     ! value in key, which would collide with a legitimately negative key
+     ! (lane 1's sign bit is timer 64's bit).
+     logical        :: in_use
      ! # of times this timer has been started in this context
      integer(int64) :: ncalls
      ! for cpu_time
@@ -114,14 +121,25 @@ module timing
 
   integer                          :: ntimers = 0
   type(timer), allocatable, target :: timers(:)
-  integer(int64)                       :: current_context = 0
+  ! Bitmask of the running timers, as two int64 lanes: timer id n occupies
+  ! bit mod(n-1,64) of lane 1+(n-1)/64. With 9 FAM timers on top of the base
+  ! set, FAM builds exceed 64 timers, so a single int64 mask is not enough.
+  integer(int64)                   :: current_context(2) = 0
+
+  ! Forensic tracing of selected timers, enabled by MOCCA_TIMER_TRACE in the
+  ! environment: every start/stop of a traced timer writes the OMP nesting
+  ! level and the calling thread's context bitmask to stderr, including calls
+  ! that the OpenMP guard skips.
+  logical              :: timer_trace = .false.
+  logical, allocatable :: timer_trace_id(:)
 
 
 contains
 
   elemental subroutine init_context(c)
     type(context), intent(inout) :: c
-    c%key = -1
+    c%key = 0
+    c%in_use = .false.
     c%ncalls  = 0
     c%tstart  = 0
     c%tstop   = 0
@@ -129,6 +147,14 @@ contains
     c%itstop  = 0
     c%tsum    = 0
   end subroutine init_context
+
+  elemental logical function context_bit_set(id)
+    !---------------------------------------------------------------------------
+    ! True when timer id is currently running (bit set in current_context).
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: id
+    context_bit_set = btest(current_context(1+(id-1)/64), mod(id-1,64))
+  end function context_bit_set
 
   subroutine add_timer(name,id)
     !---------------------------------------------------------------------------
@@ -148,10 +174,10 @@ contains
 
     ntimers = ntimers + 1
     id = ntimers
-!    if (id > bit_size(current_context)-1) then
-!       ! Can't store a context for > 63 timers in an 8-byte integer.
-!       stop "Error: too many timers!"
-!    end if
+    if (id > 128) then
+       ! The context bitmask holds 2 x 64 bits (see current_context).
+       stop "Error: too many timers!"
+    end if
 
     t => timers(id)
     t%id = id
@@ -203,6 +229,28 @@ contains
     type(context), pointer :: contexts(:), c
     integer :: i, nc
 
+    if (id < 1 .or. id > ntimers) then
+      print *, "Error: invalid timer id"
+      print *, id
+      stop
+    endif
+
+    if (timer_trace .and. id <= size(timer_trace_id)) then
+      if (timer_trace_id(id)) then
+        block
+          integer :: trace_lvl
+          trace_lvl = 0
+#if(USE_OpenMP > 0)
+          trace_lvl = omp_get_level()
+#endif
+          write (0,'(A,1X,A,1X,A,I0,1X,A,2(1X,I0),1X,A,1X,L1)')            &
+          &     'TIMER_TRACE:', 'start', trim(adjustl(timers(id)%name))//' ', &
+          &     trace_lvl, 'context=', current_context,                  &
+          &     'bit_set=', context_bit_set(id)
+        end block
+      end if
+    end if
+
 #if(USE_OpenMP > 0)
     ! The nested-context machinery (one shared context tree keyed on the
     ! master thread's nesting bitmask) is single-thread by construction.
@@ -210,16 +258,14 @@ contains
     ! entirely rather than racing on the shared context table; the time
     ! of OMP-parallel work shows up in the "(internal)" time of the
     ! enclosing, serially-timed section.
-    if (omp_get_level() > 0) return
+    if (omp_get_level() > 0) then
+       write (0,*) 'TIMER: skipped start of ', trim(adjustl(timers(id)%name)), &
+       &           ' at OMP level ', omp_get_level()
+       return
+    end if
 #endif
-
-    if (id < 1 .or. id > ntimers) then
-      print *, "Error: invalid timer id"
-      print *, id
-      stop
-    endif
     t => timers(id)
-    if (btest(current_context,id-1)) then
+    if (context_bit_set(id)) then
        write (0,*) "Error: timer ", trim(adjustl(t%name)), " Already running"
        stop
     end if
@@ -229,17 +275,19 @@ contains
     nc = size(contexts)
     do i=1,nc
        c => contexts(i)
-       if (c%key < 0 .or. c%key == current_context) exit
+       if (.not. c%in_use) exit
+       if (all(c%key == current_context)) exit
     end do
     if (i > nc) then
        call allocate_more_contexts(t)
        c => t%contexts(i)
     end if
 
-    if (c%key < 0) then
+    if (.not. c%in_use) then
        c%key = current_context
+       c%in_use = .true.
     end if
-    current_context = ibset(current_context, id-1)
+    current_context(1+(id-1)/64) = ibset(current_context(1+(id-1)/64), mod(id-1,64))
 
     if (TIME_TYPE == CPU_TIME_) then
        call cpu_time(c%tstart)
@@ -261,20 +309,43 @@ contains
     type(timer), pointer   :: t
     type(context), pointer :: contexts(:), c
 
+    if (timer_trace .and. id <= size(timer_trace_id)) then
+      if (timer_trace_id(id)) then
+        block
+          integer :: trace_lvl
+          trace_lvl = 0
+#if(USE_OpenMP > 0)
+          trace_lvl = omp_get_level()
+#endif
+          write (0,'(A,1X,A,1X,A,I0,1X,A,2(1X,I0),1X,A,1X,L1)')            &
+          &     'TIMER_TRACE:', 'stop', trim(adjustl(timers(id)%name))//' ', &
+          &     trace_lvl, 'context=', current_context,                 &
+          &     'bit_set=', context_bit_set(id)
+        end block
+      end if
+    end if
+
 #if(USE_OpenMP > 0)
     ! See start_timer: timer calls from inside OpenMP parallel regions
     ! are skipped rather than racing on the shared context table.
-    if (omp_get_level() > 0) return
+    if (omp_get_level() > 0) then
+       write (0,*) 'TIMER: skipped stop of ', trim(adjustl(timers(id)%name)), &
+       &           ' at OMP level ', omp_get_level()
+       return
+    end if
 #endif
 
     if (id < 1 .or. id > ntimers) stop "Error: invalid timer id"
     t => timers(id)
-    if (.not. btest(current_context,id-1)) stop "Error: timer already stopped"
+    if (.not. context_bit_set(id)) then
+       write (0,*) "Error: timer ", trim(adjustl(t%name)), " was already stopped"
+       stop
+    end if
     contexts => t%contexts
 
-    current_context = ibclr(current_context, id-1)
+    current_context(1+(id-1)/64) = ibclr(current_context(1+(id-1)/64), mod(id-1,64))
     c => contexts(t%context_index)
-    if (c%key /= current_context) then
+    if (.not. all(c%key == current_context)) then
        write (0,*) "Error: tried to stop timer ", trim(t%name), " in wrong context!"
        write (0,*) "Timer's context: ", c%key
        write (0,*) "Expected context: ", current_context
@@ -318,12 +389,12 @@ contains
     time = 0.d0
     do i=1,size(t%contexts)
        c => t%contexts(i)
-       if (c%key >= 0) then
+       if (c%in_use) then
           time = time + c%tsum
        end if
     end do
 
-    running = btest(current_context,id-1)
+    running = context_bit_set(id)
     if (running) then
        c => t%contexts(t%context_index)
        if (TIME_TYPE == CPU_TIME_) then
@@ -352,7 +423,7 @@ contains
        t => timers(id)
        do ic=1,size(t%contexts)
           c => t%contexts(ic)
-          if (c%key == 0) total = total + c%tsum
+          if (c%in_use .and. all(c%key == 0)) total = total + c%tsum
        end do
     end do
   end subroutine calc_total_time
@@ -371,7 +442,7 @@ contains
 #endif
     do r=1, NPROCS
       if(MPI_RANK == r) then
-        if (current_context /= 0) then
+        if (any(current_context /= 0)) then
            write (*,*) "WARNING: There are timers still running. They should be &
                 &stopped"
            write (*,*) "before printing out the timers. Some numbers may be&
@@ -394,7 +465,7 @@ contains
            ncalls = 0
            do ic=1,size(t%contexts)
               c => t%contexts(ic)
-              if (c%key >= 0) then
+              if (c%in_use) then
                  time = time + c%tsum
                  ncalls = ncalls + c%ncalls
               end if
@@ -415,13 +486,13 @@ contains
     ! Recursively print all timers in a given context, and their subtimers.
     !---------------------------------------------------------------------------
     integer,    intent(in)        :: depth
-    integer(int64), intent(in)        :: icontext
+    integer(int64), intent(in)        :: icontext(2)
     integer,    intent(out)       :: nsub
     real(KIND=DP),    intent(out) :: tsub
     real(KIND=DP),    intent(in)  :: total
     logical,    intent(in)        :: prnt
 
-    integer(int64)                    :: isubcontext
+    integer(int64)                    :: isubcontext(2)
     integer                       :: id, ic, nsub1
     real(KIND=DP)                 :: tsub1, tinternal, tpercent
     type(timer),   pointer        :: t
@@ -435,10 +506,11 @@ contains
        t => timers(id)
        do ic=1,size(t%contexts)
           c => t%contexts(ic)
-          if (c%key == icontext) then
+          if (c%in_use .and. all(c%key == icontext)) then
              nsub = nsub + 1
              tsub = tsub + c%tsum
-             isubcontext = ibset(icontext,id-1)
+             isubcontext = icontext
+             isubcontext(1+(id-1)/64) = ibset(isubcontext(1+(id-1)/64), mod(id-1,64))
              if (prnt) then
                 write (str,'(a,a)') spaces(1:depth*2), trim(t%name)
                 write (*,'(i2,tr1,a40,tr2,i10,tr2,f12.4,tr2,f6.2,"%")') &
@@ -500,7 +572,7 @@ contains
                write (*,'(2("_"),tr1,40("_"),tr2,10("_"),tr2,12("_"),tr2,7("_"))')
                write (*,'(2x,tr1,a,tr35,tr2,a10,tr2,f12.4,tr2,f6.2,"%")') &
                         "TOTAL", "-", total, 100.d0
-               call print_all_timers_aux(0_int64,0,nsub,tsub,total,.true.)
+               call print_all_timers_aux([0_int64,0_int64],0,nsub,tsub,total,.true.)
                write (*,'(2("_"),tr1,40("_"),tr2,10("_"),tr2,12("_"),tr2,7("_"))')
             endif
             exit
@@ -519,7 +591,7 @@ contains
    write (*,'(2("_"),tr1,40("_"),tr2,10("_"),tr2,12("_"),tr2,7("_"))')
    write (*,'(2x,tr1,a,tr35,tr2,a10,tr2,f12.4,tr2,f6.2,"%")') &
             "TOTAL", "-", total, 100.d0
-   call print_all_timers_aux(0_8,0,nsub,tsub,total,.true.)
+   call print_all_timers_aux([0_8,0_8],0,nsub,tsub,total,.true.)
    write (*,'(2("_"),tr1,40("_"),tr2,10("_"),tr2,12("_"),tr2,7("_"))')
 #endif
 
@@ -577,7 +649,6 @@ contains
       call add_timer('SpHamil: pot copy+combine', T_sph_copy)
       call add_timer('SpHamil: on-the-fly derive', T_sph_dtot)
       call add_timer('SpHamil: potential action', T_sph_action)
-      call add_timer('Derive kernel time', T_der_kernel)
       call add_timer('Coulomb solver', T_coulomb)
       call add_timer('Can. basis construction', T_den_can)
       call add_timer('Moments of inertia ', T_MOI)
@@ -594,7 +665,7 @@ contains
       call add_timer('Charge density folding', T_chargedensity)
       call add_timer('Collective MOIs', T_collective_moi)
       call add_timer('Microscopic pairing', T_microscopic_pairing)
-      call add_timer('Subspace rotation          ', T_Hortho)
+      call add_timer('Gradient orthogonalisation', T_Hortho)
       call add_timer('Construction HF transfo', T_HFDiag)
       call add_timer('Basis transformation', T_Basistransfo)
       call add_timer('Subspace rotation', T_subspace_rotation)
@@ -603,6 +674,16 @@ contains
       call add_timer('Calculation of h in subspace', T_calc_sph)
       call add_timer('Matrix elements of h', T_calc_sph_me)
       call add_timer('Update of h in subspace', T_update_sph)
+      call add_timer('Locking ladder', T_lock_ladder)
+      call add_timer('sphamil pairs', T_sph_pairs)
+      call add_timer('Momentum application', T_mom_apply)
+      call add_timer('Evolution bookkeeping', T_ev_book)
+      call add_timer('Spectrum LOBPCG solve', T_spectrum_solve)
+      call add_timer('LOBPCG orthonormalization', T_lobpcg_ortho)
+      call add_timer('LOBPCG projected eigensolve', T_lobpcg_proj)
+      call add_timer('LOBPCG preconditioner', T_lobpcg_precon)
+      call add_timer('Chebyshev spectrum count', T_spectrum_count)
+      call add_timer('Spectrum Rayleigh-Ritz', T_spectrum_ritz)
 #if( USE_MPI > 0)
       call add_timer('Layout transfer: 1D -> 2D', T_transfer_psi_1to2)
       call add_timer('Layout transfer: 2D -> 1D', T_transfer_psi_2to1)
@@ -619,6 +700,22 @@ contains
          call add_timer('Matrix elements of \delta h: antisymmetric', T_spme_perturbed_asym)
          call add_timer('Matrix elements of \delta \Delta', T_spme_perturbed_pp)
       end if
+
+      block
+        integer :: k, envstat
+        call get_environment_variable('MOCCA_TIMER_TRACE', status=envstat)
+        timer_trace = (envstat == 0)
+        if (timer_trace) then
+          allocate(timer_trace_id(ntimers))
+          timer_trace_id = .false.
+          do k=1,ntimers
+            timer_trace_id(k) = index(timers(k)%name,'Perturbed densities') == 1 &
+                 &              .or. trim(timers(k)%name) == 'Density: ph'      &
+                 &              .or. trim(timers(k)%name) == 'Density: pp'
+          end do
+          write (0,*) 'TIMER_TRACE: enabled for ', count(timer_trace_id), ' timers'
+        end if
+      end block
 
    end subroutine initialize_all_timers
 
