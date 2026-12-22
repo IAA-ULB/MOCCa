@@ -599,8 +599,6 @@ $NTR    endif
       ! blocks, i.e. for ONE nucleon species. 
       !
       !-------------------------------------------------------------------------
-      external :: DSYEV
-
       real(KIND=dp), intent(in)    :: H(:,:), tag_overlaps(:)
       real(KIND=dp), intent(out)   :: config(:), Bogo(:,:), Eqp(:)
       real(KIND=dp), intent(inout) :: lambda
@@ -610,33 +608,46 @@ $NTR    endif
       real(KIND=dp), allocatable, intent(out) :: qp_overlap(:)
 
       real(KIND=dp), allocatable   :: eigen(:), work(:), A(:,:)
+      integer, allocatable         :: iwork(:)
       real(KIND=dp)                :: particles
-      integer                      :: sb, si, N, B, i, ifail, lwork
+      integer                      :: sb, si, N, B, i, ifail, lwork, liwork
+      integer                      :: Nmax
+      external :: DSYEVD
 
       allocate(eigen(2*sum(blocks)))
       !-----------------------------------------------------------------------
-      ! a) Diagonalization of the HFB Hamiltonian by block. 
+      ! a) Diagonalization of the HFB Hamiltonian by block.
+      ! One DSYEVD (divide-and-conquer) per block; the workspace is sized
+      ! once for the largest block and reused, instead of a workspace
+      ! query and fresh allocations for every block of every call.
+      !-----------------------------------------------------------------------
+      Nmax = 2*maxval(blocks)
+      allocate(A(Nmax,Nmax))
+      lwork = -1 ; liwork = -1
+      allocate(work(1)) ; allocate(iwork(1))
+      call DSYEVD('V','U',Nmax,A,Nmax,eigen(1:min(Nmax,size(eigen))),        &
+      &                                    work,lwork,iwork,liwork,ifail)
+      lwork  = int(work(1))
+      liwork = iwork(1)
+      deallocate(work)  ; allocate(work(lwork))
+      deallocate(iwork) ; allocate(iwork(liwork))
+
       si = 0 ; sb = 0
       do B=1,4
         N = blocks(B) ; if(N .eq. 0) cycle
 
-        ! Construct the blocks of H including the Fermi energy
-        allocate(A(2*N,2*N)) ; A = 0
-        
-        A = H(sb+1:sb+2*N, sb+1:sb+2*N)
+        A(1:2*N,1:2*N) = H(sb+1:sb+2*N, sb+1:sb+2*N)
         do i=1,N
           A(i  ,i  ) = A(i  , i  ) - lambda
           A(i+N,i+N) = A(i+N, i+N) + lambda
         enddo
-                        
-        ! Diagonalize every block
-        lwork = -1; allocate(work(1))
-        call DSYEV( 'V', 'U', 2*N, A, 2*N, eigen(sb+1:sb+2*N),work,lwork,ifail)
-        lwork = int(work(1)); deallocate(work) ; allocate(work(lwork))
-        call DSYEV( 'V', 'U', 2*N, A, 2*N, eigen(sb+1:sb+2*N),work,lwork,ifail)
-        deallocate(work)
 
-        Bogo(sb+1:sb+2*N, sb+1:sb+2*N) = A
+        ! Diagonalize every block; lda = Nmax: the workspace matrix is
+        ! larger than this block, so its leading dimension is Nmax.
+        call DSYEVD('V','U',2*N,A,Nmax,eigen(sb+1:sb+2*N),work,lwork,         &
+        &                                             iwork,liwork,ifail)
+
+        Bogo(sb+1:sb+2*N, sb+1:sb+2*N) = A(1:2*N,1:2*N)
 
         if(ifail.ne.0) then
           print *, 'WARNING: diagon failed in subroutine DiagByBlock.'
@@ -647,7 +658,6 @@ $NTR    endif
         endif
 
         Eqp(sb+1:sb+2*N) = eigen(sb+1:sb+2*N)
-        deallocate(A)
         ! Indices for the next block
         si = si +   N
         sb = sb + 2*N
@@ -758,13 +768,18 @@ $TR   particles = 2 * particles
       ! "idirsig" is the sign of steps needed to go into that direction.
 
       InitialBracket(:) = lambda
-      if ( N .lt. 0.0_dp ) then 
+      if ( N .lt. 0.0_dp ) then
         idir   =  2 ;  idirsig =  1
-      else 
+      else
         idir   =  1 ;  idirsig = -1
       endif
 
-      ! Try to find a boundary that brackets the Fermi energy in the direction 
+      ! Only the moving boundary needs a diagonalization per pass; the
+      ! value at the stationary boundary is already known (both boundaries
+      ! start at lambda, evaluated by the initial diagbyblock call).
+      FA = N ; FB = N
+
+      ! Try to find a boundary that brackets the Fermi energy in the direction
       ! into which the Fermi energy has to be changed.
       FailCount = -1 ;  Success = .false.
 
@@ -775,11 +790,17 @@ $TR   particles = 2 * particles
         InitialBracket(idir) = &
         &                 InitialBracket(idir) + idirsig * 0.01_dp*(FailCount+1)
 
-        FA = diagbyblock(H,blocks,config,Bogo,Eqp,InitialBracket(1),blocktype, &
-        &     blockconf, tag_overlaps, blocked_qp, partner_qp, qp_overlap,ifail)
-        FB = diagbyblock(H,blocks,config,Bogo,Eqp,InitialBracket(2),blocktype, &
-        &     blockconf, tag_overlaps, blocked_qp, partner_qp, qp_overlap,ifail)
-        FA = FA - targetparticles ; FB = FB - targetparticles
+        if(idir .eq. 1) then
+          FA = diagbyblock(H,blocks,config,Bogo,Eqp,InitialBracket(1),       &
+          &     blocktype, blockconf, tag_overlaps, blocked_qp, partner_qp,  &
+          &     qp_overlap,ifail)
+          FA = FA - targetparticles
+        else
+          FB = diagbyblock(H,blocks,config,Bogo,Eqp,InitialBracket(2),       &
+          &     blocktype, blockconf, tag_overlaps, blocked_qp, partner_qp,  &
+          &     qp_overlap,ifail)
+          FB = FB - targetparticles
+        endif
 
         ! check if N(epsilon_F) is a monotonically growing function.
         ! It should be, but who knows, pigs may fly ...
@@ -971,20 +992,20 @@ $TR   particles = 2 * particles
     enddo
     ! Output
     Lambda    = B ; particles = FB
-    
+
    !---------------------------------------------------------------------------
    ! output
+   !---------------------------------------------------------------------------
+   ! The transformation, configuration and quasiparticle energies in
+   ! storage are those of the last evaluated point, B (with FB fresh).
+   ! Only when the smaller |FA| selects A does its state have to be
+   ! recomputed; A was evaluated before Bogo was overwritten.
    !---------------------------------------------------------------------------
    if ( abs(FA) .lt. abs(FB) ) then
      FA = diagbyblock(H, blocks, config, Bogo,Eqp,A, blocktype,blockconf,      &
         &             tag_overlaps, blocked_qp, partner_qp, qp_overlap, ifail)
      FA = FA - targetparticles
      lambda = A
-   else
-     FB = diagbyblock(H, blocks, config, Bogo,Eqp,B, blocktype,blockconf,      &
-        &             tag_overlaps, blocked_qp, partner_qp, qp_overlap, ifail)
-     FB = FB - targetparticles
-     lambda = B
    endif
   end subroutine BrentBisection
 
