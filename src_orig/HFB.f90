@@ -1686,6 +1686,13 @@ $TR  Tphase = -1
     integer                    :: inda, indb, inda_global, indb_global
     real(KIND=dp)              :: val(2), stabfac
     real(KIND=dp), allocatable :: deltapsi(:,:)
+    ! Buffers for the BLAS-3 contraction of the gap matrix elements:
+    ! dpsi_all gathers the Delta|psi> of one block pair, G holds the
+    ! contractions <psi_b|Delta|psi_a> of the whole block pair.
+    real(KIND=dp), allocatable :: dpsi_all(:,:,:), G(:,:)
+    real(KIND=dp), pointer, contiguous :: psi_cols(:,:)
+    integer                    :: W2first, W2count
+    external :: dgemm
     ! Technical note: deltapsi HAS to be allocatable as opposed to an automatic
     !                 array, because the result of the function delta_action
     !                 is allocatable. This cannot be changed, because delta_action
@@ -1720,9 +1727,60 @@ $TR  Tphase = -1
       ! Add the stabilisation factor (stabfac = 1 if the pairing is not stabilized)
       stabfac = 1 + stabfactor((iso+3)/2)
 
+#if(USE_MPI == 0)
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Serial: apply Delta to every spwf of the first block, then contract
+      ! all combinations against the partner block with one DGEMM. The
+      ! spwf columns of hfpsi are memory-identical to a (4mv, T) matrix,
+      ! so the contraction operand needs no copy (see
+      ! Cholesky_orthonormalisation in wavefunctions.f90).
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      allocate(dpsi_all(mv,4,N)); dpsi_all = 0.0d0
+      do wave1=1,N   ! <---------- local index of the spwf
+        inda = si + wave1
+        deltapsi = delta_action_HFB(  hfpsi(:,:,  inda),                       &
+$N1DELTA  &                            hfdpsi(:,:,:,inda),                     &
+$N2DELTA  &                           hfddpsi(:,:,:,inda),                     &
+$N3DELTA  &                          hfdddpsi(:,:,:,inda),                     &
+$SYMDELTA &                        sx(:,inda), sy(:,inda), sz(:,inda),         &
+                                                                  iso,.false.,F)
+        dpsi_all(:,:,wave1) = deltapsi
+      enddo
+      ! Columns of the partner block ($NTR) or of the block itself ($TR)
+$NTR    psi_cols(1:4*mv,1:N2) => hfpsi(:,:,si+N+1:si+T)
+$TR     psi_cols(1:4*mv,1:N)  => hfpsi(:,:,si+1:si+N)
+$NTR    W2first = N+1 ; W2count = N2
+$TR     W2first = 1    ; W2count = N
+      allocate(G(W2count,N))
+      call dgemm('t','n',W2count,N,4*mv, dv*stabfac, psi_cols,4*mv,          &
+      &          dpsi_all,4*mv, 0.0d0, G,W2count)
+      ! Scatter with the sign conventions of the stored gap matrix
+      do wave1=1,N
+        inda = si + wave1
+        inda_global = spwf_map(inda)
+$NTR      do wave2=N+1,T
+$TR         do wave2=wave1,N
+          indb = si + wave2
+          indb_global = spwf_map(indb)
+
+          HFBgaps(inda_global,indb_global) = G(wave2-W2first+1,wave1)
+
+          ! Mystery sign that needs to be resolved - but requires a larger
+          !  refactoring of all things pairing in Hephaestos.
+$TR       HFBgaps(inda_global,indb_global) = - HFBgaps(inda_global,indb_global)
+
+          ! The full matrix Delta is antisymmetric...
+$NTR      HFBgaps(indb_global,inda_global) =  - HFBgaps(inda_global,indb_global)
+          ! ... but the stored matrix is symmetric when time-reversal is conserved
+$TR       HFBgaps(indb_global,inda_global) = HFBgaps(inda_global,indb_global)
+        enddo
+      enddo
+      deallocate(dpsi_all, G)
+      nullify(psi_cols)
+#else
       do wave1=1,N   ! <---------- local index of the spwf
         ! We always calculate the top-right corner of \Delta:
-        !  -> the first index "a" comes from the first symmetry block 
+        !  -> the first index "a" comes from the first symmetry block
         inda = si + wave1
 
         inda_global = spwf_map(inda)
@@ -1736,14 +1794,14 @@ $SYMDELTA &                        sx(:,inda), sy(:,inda), sz(:,inda),         &
         ! The second index "b" comes from the second symmetry block
 $NTR        do wave2=N+1,T
 $TR         do wave2=wave1,N
-          indb = si + wave2 
+          indb = si + wave2
           indb_global = spwf_map(indb)
 
           HFBgaps(inda_global,indb_global) = &
           &                          sum(hfpsi(:,:,indb)*deltapsi)*dv*stabfac
 
-          ! Mystery sign that needs to be resolved - but requires a larger 
-          !  refactoring of all things pairing in Hephaestos. 
+          ! Mystery sign that needs to be resolved - but requires a larger
+          !  refactoring of all things pairing in Hephaestos.
 $TR       HFBgaps(inda_global,indb_global) = - HFBgaps(inda_global,indb_global)
 
           ! The full matrix Delta is antisymmetric...
@@ -1752,6 +1810,7 @@ $NTR      HFBgaps(indb_global,inda_global) =  - HFBgaps(inda_global,indb_global)
 $TR       HFBgaps(indb_global,inda_global) = HFBgaps(inda_global,indb_global)
         enddo
       enddo
+#endif
       si = si + N + N2
    enddo
 
