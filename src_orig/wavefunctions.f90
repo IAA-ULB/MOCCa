@@ -1718,6 +1718,105 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     enddo
     call stop_timer(T_ortho)
   end subroutine Cholesky_orthonormalisation
+
+  subroutine CholeskyGS_orthonormalisation()
+    !---------------------------------------------------------------------------
+    ! Orthonormalize the spwfs of HFPsi block by block through a Cholesky
+    ! decomposition, reproducing the semantics of GramSchmidt: the active
+    ! columns are orthonormalized in order of ascending single-particle
+    ! energy (when diagsphamil; storage order otherwise), and locked spwfs
+    ! are left untouched, the active ones being orthonormalized against
+    ! them and mutually.
+    !
+    ! For a block with columns partitioned as Q = (Q_l, Q_a) (locked,
+    ! active, in energy order), the Gram-Schmidt outcome is
+    !    Q_l unchanged,   X_a = (Q_a - Q_l (Q_l^T Q_a)) Sc^-T
+    ! with Sc = Q_a^T Q_a - (Q_l^T Q_a)^T (Q_l^T Q_a) : the triangular
+    ! factor that classical Gram-Schmidt computes on the projected active
+    ! columns, so the energy ordering is a column permutation only and
+    ! the result equals GramSchmidt to rounding. All steps are BLAS-3 on
+    ! a (4mv, N) reshape of the gathered columns.
+    !
+    ! Technical note: like GramSchmidt, this routine is usable during
+    ! set-up when HFPsi lives on a smaller mesh (dv weighting throughout).
+    !---------------------------------------------------------------------------
+    real(KIND=dp), allocatable, target :: Xg(:,:,:), Lk(:,:,:)
+    real(KIND=dp), allocatable         :: Sc(:,:), Ql(:,:)
+    real(KIND=dp), pointer, contiguous :: x2D(:,:), t2D(:,:)
+    integer               :: indices(maxval(HFBlocks))
+    integer               :: b, i, k, si, N, nL, nA, info
+        external              :: DGEMM, DSYRK, DTRSM
+
+#if(USE_MPI>0)
+    call stp('CholeskyGS_orthonormalisation is not suited to MPI calculations.')
+#endif
+
+    call start_timer(T_ortho)
+
+    ! Workspaces for the largest block; allocated once per call
+    N = maxval(HFBlocks)
+    allocate(Xg(mv,4,N), Lk(mv,4,N), Sc(N,N), Ql(N,N))
+
+    si = 0
+    do b = 1, Blocks
+      N = HFBlocks(B) ; if(N.eq.0) cycle
+
+      if(diagsphamil) then
+        indices(1:N) = OrderSpwfsSym(b)
+      else
+        do i=1,N
+          indices(i) = si + i
+        enddo
+      endif
+
+      ! Partition the block into locked and active columns
+      nL = 0 ; nA = 0
+      do i=1,N
+        if(locked(indices(i))) then
+          nL = nL + 1 ; Lk(:,:,nL) = hfpsi(:,:,indices(i))
+        else
+          nA = nA + 1 ; Xg(:,:,nA)  = hfpsi(:,:,indices(i))
+        endif
+      enddo
+      if(nA.eq.0) then
+        si = si + N
+        cycle ! all spwfs of the block are locked: nothing to do
+      endif
+
+      x2D(1:4*mv,1:nA) => Xg(:,:,1:nA)
+      if(nL.gt.0) then
+        ! Project the active columns out of the locked subspace:
+        ! X_a <- X_a - Q_l (Q_l^T Q_a), all locked columns untouched.
+        t2D(1:4*mv,1:nL) => Lk(:,:,1:nL)
+        call dgemm('t','n',nL,nA,4*mv,dv,t2D,4*mv,x2D,4*mv,0.0d0,Ql,nL)
+        call dgemm('n','n',4*mv,nA,nL,-1.0d0,t2D,4*mv,Ql,nL,1.0d0,x2D,4*mv)
+      endif
+
+      ! Overlap matrix of the (projected) active columns and its Cholesky
+      ! factor; X_a <- X_a Sc^-T is then classical Gram-Schmidt.
+      call dsyrk('l','t',nA,4*mv,dv,x2D,4*mv,0.0d0,Sc,nA)
+      call dpotrf('l',nA,Sc,nA,info)
+      if(info.ne.0) then
+        print *, 'Issue with the Cholesky decomposition.'
+        print *, 'INFO = ', info
+      endif
+      call dtrsm('r','l','t','n',4*mv,nA,1.0d0,Sc,nA,x2D,4*mv)
+
+      ! Scatter the orthonormalized active columns back to their slots
+      nA = 0
+      do i=1,N
+        if(.not. locked(indices(i))) then
+          nA = nA + 1
+          hfpsi(:,:,indices(i)) = Xg(:,:,nA)
+        endif
+      enddo
+      si = si + N
+    enddo
+
+    deallocate(Xg, Lk, Sc, Ql)
+    call stop_timer(T_ortho)
+
+  end subroutine CholeskyGS_orthonormalisation
 !===============================================================================
 ! MPI-only routines
 !===============================================================================

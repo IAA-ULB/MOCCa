@@ -100,7 +100,10 @@ module evolution
 #if(USE_MPI > 0)
     character(len=20)               :: ortho_strategy = 'CHOLESKY'
 #else
-    character(len=20)               :: ortho_strategy = 'GRAMSCHMIDT'
+    ! Serial default: the energy-ordered, locked-aware Cholesky variant
+    ! (semantics of GramSchmidt, BLAS-3 cost). GRAMSCHMIDT remains
+    ! available as the reference implementation.
+    character(len=20)               :: ortho_strategy = 'CHOLESKY'
 #endif
     !
     ! Subspace rotation 
@@ -244,7 +247,13 @@ contains
             call stp('Implementation error')
 !            Orthonormalize => Loewdin
         elseif(adjustl(ortho_strategy) .eq. 'CHOLESKY') then
+#if(USE_MPI>0)
             Orthonormalize => Cholesky_orthonormalisation
+#else
+            ! Serial: the energy-ordered, locked-aware variant; same
+            ! semantics as GramSchmidt, BLAS-3 throughout.
+            Orthonormalize => CholeskyGS_orthonormalisation
+#endif
         else
             call stp('Orthonormalisation strategy not recognized.')
         endif
