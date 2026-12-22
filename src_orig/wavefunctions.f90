@@ -3120,6 +3120,7 @@ subroutine transform_spwfs_inplace_real(psi, transfo)
   real(KIND=dp), intent(inout) :: psi(mv,4,nwt_local)
   real(KIND=dp), intent(in)    :: transfo(nwt,nwt)
   real(KIND=dp), allocatable   :: C(:,:), P(:,:)
+  external dgemm
 
   call start_timer(T_Basistransfo)
 
@@ -3135,8 +3136,8 @@ subroutine transform_spwfs_inplace_real(psi, transfo)
         C(wave2,wave1) = Transfo(spwf_map(si+wave2), spwf_map(si+wave1))
       enddo
     enddo
-    P = reshape(psi(:,:,si+1:si+N), [mv*4, N])
-    P = matmul(P, C)
+    call dgemm('N','N', mv*4, N, N, 1.0d0, psi(:,:,si+1:si+N), mv*4, &
+    &          C, N, 0.0d0, P, mv*4)
     psi(:,:,si+1:si+N) = reshape(P, [mv, 4, N])
     deallocate(C, P)
 
@@ -3173,6 +3174,7 @@ subroutine transform_spwfs_inplace_complex(psi, transfo)
   complex(KIND=dp), intent(in) :: transfo(nwt,nwt)
   real(KIND=dp), allocatable   :: Cr(:,:), Ci(:,:), Pre(:,:), Pim(:,:), &
   &                              Pr_out(:,:), Pi_out(:,:)
+  external dgemm
 
   call start_timer(T_Basistransfo)
 
@@ -3192,8 +3194,10 @@ subroutine transform_spwfs_inplace_complex(psi, transfo)
     enddo
     Pre = reshape(psi(:,1:4:2,si+1:si+N), [2*mv, N])
     Pim = reshape(psi(:,2:4:2,si+1:si+N), [2*mv, N])
-    Pr_out = matmul(Pre, Cr) + matmul(Pim, Ci)
-    Pi_out = matmul(Pim, Cr) - matmul(Pre, Ci)
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pre, 2*mv, Cr, N, 0.0d0, Pr_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pim, 2*mv, Ci, N, 1.0d0, Pr_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pim, 2*mv, Cr, N, 0.0d0, Pi_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N, -1.0d0, Pre, 2*mv, Ci, N, 1.0d0, Pi_out, 2*mv)
     psi(:,1:4:2,si+1:si+N) = reshape(Pr_out, [mv, 2, N])
     psi(:,2:4:2,si+1:si+N) = reshape(Pi_out, [mv, 2, N])
     deallocate(Cr, Ci, Pre, Pim, Pr_out, Pi_out)

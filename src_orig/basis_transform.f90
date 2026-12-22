@@ -59,7 +59,8 @@ contains
   real(KIND=dp), intent(in)                :: transfo(nwt,nwt)
   real(KIND=dp), intent(out), allocatable  :: psi_out(:,:,:)
   integer                                  :: wave1, wave2, B, N, si
-  real(KIND=dp), allocatable               :: C(:,:), P(:,:)
+  real(KIND=dp), allocatable               :: C(:,:)
+  external dgemm
 
   if(.not.allocated(psi_out)) then
     allocate(psi_out(mv,4,nwt_local))
@@ -72,16 +73,15 @@ contains
     N = HFBlocks(B)  ;  if(N .eq. 0) cycle
     ! Gather the transformation coefficients of this block in local indexing;
     ! all spwf values of the block are then transformed by one BLAS-3 product.
-    allocate(C(N,N), P(mv*4,N))
+    allocate(C(N,N))
     do wave1=1,N
       do wave2=1,N
         C(wave2,wave1) = Transfo(spwf_map(si+wave2), spwf_map(si+wave1))
       enddo
     enddo
-    P = reshape(psi_in(:,:,si+1:si+N), [mv*4, N])
-    P = matmul(P, C)
-    psi_out(:,:,si+1:si+N) = reshape(P, [mv, 4, N])
-    deallocate(C, P)
+    call dgemm('N','N', mv*4, N, N, 1.0d0, psi_in(:,:,si+1:si+N), mv*4, &
+    &          C, N, 0.0d0, psi_out(:,:,si+1:si+N), mv*4)
+    deallocate(C)
     si = si +  N
   enddo
 
