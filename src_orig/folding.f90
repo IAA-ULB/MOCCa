@@ -89,7 +89,7 @@ contains
   return
  end function gamma_function
  
- subroutine gauss_1D(G, mesh, m, r0, p)
+ subroutine gauss_1D(G, mesh, m, r0, p, d)
     !---------------------------------------------------------------------------
     ! Function that constructs a matrix to fold in 1-D with a Gaussian of
     ! parameter r0 and symmetry sign p. 
@@ -125,7 +125,7 @@ contains
 
     real(KIND=dp)             :: G(m,m)
     integer, intent(in)       ::  m, p
-    real(KIND=dp), intent(in) :: r0, mesh(m)
+    real(KIND=dp), intent(in) :: r0, d, mesh(m)
     
     integer :: i,j, ind
     
@@ -149,8 +149,8 @@ contains
 #if(USE_Periodic==1) 
     do i=1,m
         do j=1,m          
-            G(i,j) = G(i,j) + Gaussian(mesh(i)-(1+p)*m*dx, mesh(j), r0)        &
-            &      +  Gaussian((1-2*p)*mesh(i)+(1+p)*m*dx, mesh(j), r0)
+            G(i,j) = G(i,j) + Gaussian(mesh(i)-(1+p)*m*d, mesh(j), r0)        &
+            &      +  Gaussian((1-2*p)*mesh(i)+(1+p)*m*d, mesh(j), r0)
         enddo
     enddo
 #endif
@@ -168,11 +168,11 @@ contains
     !                 is several points away from either boundary of the mesh.
     ind = m/2 + 1 
     
-    G(:,:) = G(:,:)/(sum(G(:,ind)*dx))
+    G(:,:) = G(:,:)/(sum(G(:,ind)*d))
  end subroutine gauss_1D
 
 
- subroutine gamma_1D(G, mesh, m, r0, p)
+ subroutine gamma_1D(G, mesh, m, r0, p, d)
     !---------------------------------------------------------------------------
     ! Function that constructs a matrix to fold in 1-D with the Gamma matrix
     ! coming from the exact interpolation of the folding of the density matrix
@@ -203,7 +203,7 @@ contains
 
     real(KIND=dp)             :: G(m,m), L 
     integer, intent(in)       ::  m, p
-    real(KIND=dp), intent(in) :: r0, mesh(m)
+    real(KIND=dp), intent(in) :: r0, d, mesh(m)
     integer :: i,j, N_total, n 
 
     ! Intializing to 0 the G array (Neccesary because of the sum over n)
@@ -218,7 +218,7 @@ contains
     endif 
     
     !Getting the total length of the box
-    L = 2*N_total*dx
+    L = 2*N_total*d
 
     ! Elements actually represented on the mesh
     do i=1,m
@@ -245,8 +245,8 @@ contains
     do i=1,m
         do j=1,m          
             do n=0, N_total-1
-                G(i,j) = G(i,j) + gamma_function(mesh(i)-(1+p)*m*dx, mesh(j), r0,n,L)*2_dp/L    &
-                &      +  gamma_function((1-2*p)*mesh(i)+(1+p)*m*dx, mesh(j), r0,n,L)*2_dp/L
+                G(i,j) = G(i,j) + gamma_function(mesh(i)-(1+p)*m*d, mesh(j), r0,n,L)*2_dp/L    &
+                &      +  gamma_function((1-2*p)*mesh(i)+(1+p)*m*d, mesh(j), r0,n,L)*2_dp/L
             enddo
         enddo
     enddo
@@ -525,14 +525,14 @@ contains
   index = 1 + (sy + 1)/2 ! index = 1 for sy = -1/0, index = 2 for sy = +1
   do k=1,mz
     do i=1,mx
-      folded(i,:,k) = matmul(Gy(:,:,index), folded(i,1:my,k))*dx
+      folded(i,:,k) = matmul(Gy(:,:,index), folded(i,1:my,k))*dy
     enddo
   enddo
   ! Then the Z-direction
   index = 1 + (sz + 1)/2 ! index = 1 for sz = -1/0, index = 2 for sz = +1
   do j=1,my
     do i=1,mx
-      folded(i,j,:) = matmul(Gz(:,:,index), folded(i,j,1:mz))*dx
+      folded(i,j,:) = matmul(Gz(:,:,index), folded(i,j,1:mz))*dz
     enddo
   enddo
   !-----------------------------------------------------------------------------
@@ -636,25 +636,25 @@ contains
 
     	  ! Neutrons
     	  if(rplus_n .ne. 0.0_dp) then
-    	    call gamma_1D(Gxn(:,:,index,1), meshx, nx, rplus_n, sign * reduX)
-    	    call gamma_1D(Gyn(:,:,index,1), meshy, ny, rplus_n, sign * reduY)
-    	    call gamma_1D(Gzn(:,:,index,1), meshz, nz, rplus_n, sign * reduZ)
+    	    call gamma_1D(Gxn(:,:,index,1), meshx, nx, rplus_n, sign * reduX, dx)
+    	    call gamma_1D(Gyn(:,:,index,1), meshy, ny, rplus_n, sign * reduY, dy)
+    	    call gamma_1D(Gzn(:,:,index,1), meshz, nz, rplus_n, sign * reduZ, dz)
     	  endif
     	  if(rmin_n .ne. 0.0_dp) then
-    	    call gamma_1D(Gxn(:,:,index,2), meshx, nx, rmin_n,  sign * reduX)
-    	    call gamma_1D(Gyn(:,:,index,2), meshy, ny, rmin_n,  sign * reduY)
-    	    call gamma_1D(Gzn(:,:,index,2), meshz, nz, rmin_n,  sign * reduZ)
+    	    call gamma_1D(Gxn(:,:,index,2), meshx, nx, rmin_n, sign * reduX, dx)
+    	    call gamma_1D(Gyn(:,:,index,2), meshy, ny, rmin_n, sign * reduY, dy)
+    	    call gamma_1D(Gzn(:,:,index,2), meshz, nz, rmin_n, sign * reduZ, dz)
     	  endif
     	  ! Protons
     	  if(rplus_p .ne. 0.0_dp) then
-    	    call gamma_1D(Gxp(:,:,index,1), meshx, nx, rplus_p, sign * reduX)
-    	    call gamma_1D(Gyp(:,:,index,1), meshy, ny, rplus_p, sign * reduY)
-    	    call gamma_1D(Gzp(:,:,index,1), meshz, nz, rplus_p, sign * reduZ)
+    	    call gamma_1D(Gxp(:,:,index,1), meshx, nx, rplus_p, sign * reduX, dx)
+    	    call gamma_1D(Gyp(:,:,index,1), meshy, ny, rplus_p, sign * reduY, dy)
+    	    call gamma_1D(Gzp(:,:,index,1), meshz, nz, rplus_p, sign * reduZ, dz)
     	  endif
     	  if(rmin_p .ne. 0.0_dp) then
-    	    call gamma_1D(Gxp(:,:,index,2), meshx, nx, rmin_p,  sign * reduX)
-    	    call gamma_1D(Gyp(:,:,index,2), meshy, ny, rmin_p,  sign * reduY)
-    	    call gamma_1D(Gzp(:,:,index,2), meshz, nz, rmin_p,  sign * reduZ)
+    	    call gamma_1D(Gxp(:,:,index,2), meshx, nx, rmin_p, sign * reduX, dx)
+    	    call gamma_1D(Gyp(:,:,index,2), meshy, ny, rmin_p, sign * reduY, dy)
+    	    call gamma_1D(Gzp(:,:,index,2), meshz, nz, rmin_p, sign * reduZ, dz)
     	  endif
     	enddo
     else
@@ -667,25 +667,25 @@ contains
 
     	  ! Neutrons
     	  if(rplus_n .ne. 0.0_dp) then
-    	    call gauss_1D(Gxn(:,:,index,1), meshx, nx, rplus_n, sign * reduX)
-    	    call gauss_1D(Gyn(:,:,index,1), meshy, ny, rplus_n, sign * reduY)
-    	    call gauss_1D(Gzn(:,:,index,1), meshz, nz, rplus_n, sign * reduZ)
+    	    call gauss_1D(Gxn(:,:,index,1), meshx, nx, rplus_n, sign * reduX, dx)
+    	    call gauss_1D(Gyn(:,:,index,1), meshy, ny, rplus_n, sign * reduY, dy)
+    	    call gauss_1D(Gzn(:,:,index,1), meshz, nz, rplus_n, sign * reduZ, dz)
     	  endif
     	  if(rmin_n .ne. 0.0_dp) then
-    	    call gauss_1D(Gxn(:,:,index,2), meshx, nx, rmin_n,  sign * reduX)
-    	    call gauss_1D(Gyn(:,:,index,2), meshy, ny, rmin_n,  sign * reduY)
-    	    call gauss_1D(Gzn(:,:,index,2), meshz, nz, rmin_n,  sign * reduZ)
+    	    call gauss_1D(Gxn(:,:,index,2), meshx, nx, rmin_n, sign * reduX, dx)
+    	    call gauss_1D(Gyn(:,:,index,2), meshy, ny, rmin_n, sign * reduY, dy)
+    	    call gauss_1D(Gzn(:,:,index,2), meshz, nz, rmin_n, sign * reduZ, dz)
     	  endif
     	  ! Protons
     	  if(rplus_p .ne. 0.0_dp) then
-    	    call gauss_1D(Gxp(:,:,index,1), meshx, nx, rplus_p, sign * reduX)
-    	    call gauss_1D(Gyp(:,:,index,1), meshy, ny, rplus_p, sign * reduY)
-    	    call gauss_1D(Gzp(:,:,index,1), meshz, nz, rplus_p, sign * reduZ)
+    	    call gauss_1D(Gxp(:,:,index,1), meshx, nx, rplus_p, sign * reduX, dx)
+    	    call gauss_1D(Gyp(:,:,index,1), meshy, ny, rplus_p, sign * reduY, dy)
+    	    call gauss_1D(Gzp(:,:,index,1), meshz, nz, rplus_p, sign * reduZ, dz)
     	  endif
     	  if(rmin_p .ne. 0.0_dp) then
-    	    call gauss_1D(Gxp(:,:,index,2), meshx, nx, rmin_p,  sign * reduX)
-    	    call gauss_1D(Gyp(:,:,index,2), meshy, ny, rmin_p,  sign * reduY)
-    	    call gauss_1D(Gzp(:,:,index,2), meshz, nz, rmin_p,  sign * reduZ)
+    	    call gauss_1D(Gxp(:,:,index,2), meshx, nx, rmin_p, sign * reduX, dx)
+    	    call gauss_1D(Gyp(:,:,index,2), meshy, ny, rmin_p, sign * reduY, dy)
+    	    call gauss_1D(Gzp(:,:,index,2), meshz, nz, rmin_p, sign * reduZ, dz)
     	  endif
     	enddo
     endif

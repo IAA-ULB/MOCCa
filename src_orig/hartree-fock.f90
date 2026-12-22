@@ -360,14 +360,14 @@ contains
 
     kz=1
     do while(.true.)
-      ez = hbm*(pi*kz/(2*nz*dx))**2
+      ez = hbm*(pi*kz/(2*nz*dz))**2
 
       checkz = 1.d0/(1.0d0 + exp(inversetemp*(ez - fermi))) 
       if(checkz.lt. 1d-8) exit
  
       ky = 1
       do while(.true.)
-        ey     = hbm*(pi*ky/(2*ny*dx))**2 
+        ey     = hbm*(pi*ky/(2*ny*dy))**2 
 
         checky = 1.d0/(1.0d0 + exp(inversetemp*(ey - fermi))) 
         if(checky.lt. 1d-8) exit
