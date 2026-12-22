@@ -3115,13 +3115,12 @@ subroutine transform_spwfs_inplace_real(psi, transfo)
   ! Output:
   !  psi     : transformed set of spwfs
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-  ! TODO: offload this to LAPACK
   !-----------------------------------------------------------------------------
   integer                      :: wave1, wave2, B, N, si
-  integer                      :: wave1_global, wave2_global
   real(KIND=dp), intent(inout) :: psi(mv,4,nwt_local)
   real(KIND=dp), intent(in)    :: transfo(nwt,nwt)
-  real(KIND=dp), allocatable   :: temp(:,:,:)
+  real(KIND=dp), allocatable   :: C(:,:), P(:,:)
+  external dgemm
 
   call start_timer(T_Basistransfo)
 
@@ -3129,19 +3128,18 @@ subroutine transform_spwfs_inplace_real(psi, transfo)
   do B=1,8
     N = HFBlocks(B)  ;  if(N .eq. 0) cycle
 
-    allocate(temp(mv,4,N))
-    temp = 0.0
-    do wave1=1,N    ! The local index of this spwf is si+wave1
-      do wave2=1,N  ! The local index of this spwf is si+wave2
-        wave1_global = spwf_map(si+wave1) ! Global index
-        wave2_global = spwf_map(si+wave2) ! Global index
-
-        temp(:,:,wave1) = temp(:,:,wave1) +                                    &
-        &                 Transfo(wave2_global,wave1_global) * psi(:,:,si+wave2)
+    ! Gather the transformation coefficients of this block in local indexing;
+    ! all spwf values of the block are then transformed by one BLAS-3 product.
+    allocate(C(N,N), P(mv*4,N))
+    do wave1=1,N
+      do wave2=1,N
+        C(wave2,wave1) = Transfo(spwf_map(si+wave2), spwf_map(si+wave1))
       enddo
     enddo
-    psi(:,:,si+1:si+N) =  temp
-    deallocate(temp)
+    call dgemm('N','N', mv*4, N, N, 1.0d0, psi(:,:,si+1:si+N), mv*4, &
+    &          C, N, 0.0d0, P, mv*4)
+    psi(:,:,si+1:si+N) = reshape(P, [mv, 4, N])
+    deallocate(C, P)
 
     si = si +  N
   enddo
@@ -3171,13 +3169,12 @@ subroutine transform_spwfs_inplace_complex(psi, transfo)
   !  psi     : transformed set of spwfs
   !               psi' = C^{\dagger} psi
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-  ! TODO: offload this to LAPACK
-  !-----------------------------------------------------------------------------
   integer                      :: wave1, wave2, B, N, si
-  integer                      :: wave1_global, wave2_global
   real(KIND=dp), intent(inout) :: psi(mv,4,nwt_local)
   complex(KIND=dp), intent(in) :: transfo(nwt,nwt)
-  real(KIND=dp), allocatable   :: temp(:,:,:)
+  real(KIND=dp), allocatable   :: Cr(:,:), Ci(:,:), Pre(:,:), Pim(:,:), &
+  &                              Pr_out(:,:), Pi_out(:,:)
+  external dgemm
 
   call start_timer(T_Basistransfo)
 
@@ -3185,38 +3182,25 @@ subroutine transform_spwfs_inplace_complex(psi, transfo)
   do B=1,8
     N = HFBlocks(B)  ;  if(N .eq. 0) cycle
 
-    allocate(temp(mv,4,N))
-    temp = 0.0
-    do wave1=1,N    ! The local index of this spwf is si+wave1
-      do wave2=1,N  ! The local index of this spwf is si+wave2
-        wave1_global = spwf_map(si+wave1) ! Global index
-        wave2_global = spwf_map(si+wave2) ! Global index
-
-        !  Complex multiplication (minus sign due to dagger!)
-        ! ( Re C - i Im C) * ( Re Psi + i Im Psi) = 
-        !      ( Re C Re Psi + Im C Im Psi ) + i ( - Im C Re Psi + Re C Im Psi )
-        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-        ! Spin up
-        temp(:,1,wave1) = temp(:,1,wave1)                                      &
-        &        +  DBLE(Transfo(wave2_global,wave1_global))*psi(:,1,si+wave2) &
-        &        +  IMAG(Transfo(wave2_global,wave1_global))*psi(:,2,si+wave2) 
-    
-        temp(:,2,wave1) = temp(:,2,wave1)                                      &
-        &        -  IMAG(Transfo(wave2_global,wave1_global))*psi(:,1,si+wave2) &
-        &        +  DBLE(Transfo(wave2_global,wave1_global))*psi(:,2,si+wave2) 
-        ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-        ! Spin down
-        temp(:,3,wave1) = temp(:,1,wave1)                                      &
-        &        +  DBLE(Transfo(wave2_global,wave1_global))*psi(:,3,si+wave2) &
-        &        +  IMAG(Transfo(wave2_global,wave1_global))*psi(:,4,si+wave2) 
-    
-        temp(:,4,wave1) = temp(:,2,wave1)                                      &
-        &        -  IMAG(Transfo(wave2_global,wave1_global))*psi(:,3,si+wave2) &
-        &        +  DBLE(Transfo(wave2_global,wave1_global))*psi(:,4,si+wave2) 
+    ! Gather the real and imaginary transformation coefficients of this block
+    ! in local indexing; all spwf values of the block are then transformed by
+    ! four BLAS-3 products (psi stores real/imaginary parts interleaved).
+    allocate(Cr(N,N), Ci(N,N), Pre(2*mv,N), Pim(2*mv,N), Pr_out(2*mv,N), Pi_out(2*mv,N))
+    do wave1=1,N
+      do wave2=1,N
+        Cr(wave2,wave1) = DBLE(Transfo(spwf_map(si+wave2), spwf_map(si+wave1)))
+        Ci(wave2,wave1) = IMAG(Transfo(spwf_map(si+wave2), spwf_map(si+wave1)))
       enddo
     enddo
-    psi(:,:,si+1:si+N) =  temp
-    deallocate(temp)
+    Pre = reshape(psi(:,1:4:2,si+1:si+N), [2*mv, N])
+    Pim = reshape(psi(:,2:4:2,si+1:si+N), [2*mv, N])
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pre, 2*mv, Cr, N, 0.0d0, Pr_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pim, 2*mv, Ci, N, 1.0d0, Pr_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N,  1.0d0, Pim, 2*mv, Cr, N, 0.0d0, Pi_out, 2*mv)
+    call dgemm('N','N', 2*mv, N, N, -1.0d0, Pre, 2*mv, Ci, N, 1.0d0, Pi_out, 2*mv)
+    psi(:,1:4:2,si+1:si+N) = reshape(Pr_out, [mv, 2, N])
+    psi(:,2:4:2,si+1:si+N) = reshape(Pi_out, [mv, 2, N])
+    deallocate(Cr, Ci, Pre, Pim, Pr_out, Pi_out)
 
     si = si +  N
   enddo
