@@ -97,3 +97,8 @@ hand-maintained contracts and gotchas. Regenerate the index with
 - `$`-marker semantics live in `src_heph/heph_substitute.py` and
   `heph_symmetries.py`; per-CONFIG build discipline is in the
   "$-markers" section of AGENTS.md.
+- LAPACK workspace reuse: `diagbyblock` (HFB_direct) allocates one
+  max-block matrix for all symmetry blocks — the DSYEVD calls must pass
+  `lda = Nmax`, never the block's own `2N`, or LAPACK reads a strided
+  misinterpretation of the block and the particle counts come out
+  garbage (~100x too large) instead of failing.
