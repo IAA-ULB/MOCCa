@@ -213,6 +213,87 @@ def initdensities():
     TR.signature_z  = np.array([-1])
     TR.name         = 'T'
     
+def OptimizeDensityExpression(expr, wave_var, der_var):
+    """
+    Post-process a generated density expression string to precompute wavefunction
+    and derivative array elements into local variables.
+
+    Finds all array accesses of the form:
+      DenPsi(i,N,wave)            -> psi{N}
+      DendPsi(i,N,M,der_index)    -> d{N}{M}
+      DenddPsi(i,N,M,der_index)   -> dd{N}{M}
+      DendddPsi(i,N,M,der_index)  -> ddd{N}{M}
+
+    Returns:
+      (optimized_expr, declarations)
+    where declarations is Fortran code declaring the local variables, and
+    optimized_expr has a precompute block prepended plus all array accesses
+    replaced by the local variable names.
+    """
+    import re
+
+    # Find all unique array accesses
+    # Pattern: ArrayName(i,spin[,der],wave_or_der)
+    accesses = {}  # (array_name, spin, der_or_None) -> local_var_name
+
+    # DenPsi(i,N,wave) — no derivative index
+    for m in re.finditer(r'DenPsi\(i,(\d+),%s\)' % wave_var, expr):
+        spin = int(m.group(1))
+        key = ('DenPsi', spin, None)
+        accesses[key] = 'psi%d' % spin
+
+    # DendPsi / DenddPsi / DendddPsi (i,spin,der,der_index)
+    for arr, prefix in [('DendPsi', 'd'), ('DenddPsi', 'dd'), ('DendddPsi', 'ddd')]:
+        for m in re.finditer(r'%s\(i,(\d+),(\d+),%s\)' % (arr, der_var), expr):
+            spin = int(m.group(1))
+            der = int(m.group(2))
+            key = (arr, spin, der)
+            accesses[key] = '%s%d%d' % (prefix, spin, der)
+
+    if not accesses:
+        return expr, ''
+
+    # Generate declarations
+    decl_lines = ['    ! Precomputed wavefunction values for the inner density sweep']
+    # Group by prefix for compact declarations
+    by_prefix = {}
+    for (arr, spin, der), var in sorted(accesses.items(), key=lambda x: x[1]):
+        pfx = var.rstrip('0123456789')
+        by_prefix.setdefault(pfx, []).append(var)
+    for pfx, vars_list in sorted(by_prefix.items()):
+        decl_lines.append('    real(KIND=dp) :: ' + ', '.join(vars_list))
+    declarations = '\n'.join(decl_lines) + '\n'
+
+    # Generate precompute block
+    pre_lines = ['        ! Precompute wavefunction and derivative values into locals']
+    # Group assignments two per line for compactness
+    items = sorted(accesses.items(), key=lambda x: x[1])
+    for i in range(0, len(items), 2):
+        pair = items[i:i+2]
+        parts = []
+        for (arr, spin, der), var in pair:
+            if arr == 'DenPsi':
+                parts.append('%s = DenPsi(i,%d,%s)' % (var, spin, wave_var))
+            else:
+                parts.append('%s = %s(i,%d,%d,%s)' % (var, arr, spin, der, der_var))
+        pre_lines.append('        ' + ' ; '.join(parts))
+    precompute = '\n'.join(pre_lines) + '\n'
+
+    # Replace array accesses in the expression with local variable names
+    optimized = expr
+    for (arr, spin, der), var in accesses.items():
+        if arr == 'DenPsi':
+            pattern = r'DenPsi\(i,%d,%s\)' % (spin, wave_var)
+        else:
+            pattern = r'%s\(i,%d,%d,%s\)' % (arr, spin, der, der_var)
+        optimized = re.sub(pattern, var, optimized)
+
+    # Prepend precompute block to the expression
+    optimized = precompute + optimized
+
+    return optimized, declarations
+
+
 def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation, dry_run=False, verbose=True):
     """
     Master routine calling the other routines based on a list of densities.
@@ -464,6 +545,16 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
     
     if(verbose):
         print (line)
+
+    # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    # Optimize the inner density sweep: precompute wavefunction and derivative
+    # array elements into local variables at the top of the do i=1,mv loop,
+    # then use the locals in all density expressions. This reduces memory
+    # traffic since the same array elements are read multiple times per
+    # iteration (e.g. DenPsi(i,1,wave) appears in ~10 different products).
+    # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    (Expression, expr_decls) = OptimizeDensityExpression(Expression, 'wave', 'der_index')
+    Spwf_Declaration = Spwf_Declaration + '\n' + expr_decls
 
     # Substitute into the densities.f90 file.
     dic={}
