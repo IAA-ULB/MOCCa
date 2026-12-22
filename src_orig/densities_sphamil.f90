@@ -45,7 +45,11 @@ module function calc_sphamil_me(denpsi, dendpsi, denddpsi, Fs, Fa, onthefly) res
     !             of the mean-field potentials
     !   Fa      : potential vector containing the ANTISYMMETRIC linearised response
     !             of the mean-field potentials
-    !   onthefly: [NOT IMPLEMENTED YET ]
+    !   onthefly: when .true., the derivatives of the spwfs are recomputed
+    !             on the fly into per-thread scratch slots (left spwf = slot 1,
+    !             right spwf = its own scratch slot) instead of being read from the stored
+    !             arrays. For calc_delta_me this is only valid when the
+    !             generated expressions contain no derivative references.
     !
     ! Output:
     ! -------
@@ -91,7 +95,11 @@ module function calc_sphamil_me_sym( denpsi, dendpsi, denddpsi, F,  onthefly) re
     !   denddpsi: their second order derivatives
     !    F      : potential vector containing the SYMMETRIC linearised response
     !             of the mean-field potentials
-    !   onthefly: [NOT IMPLEMENTED YET ]
+    !   onthefly: when .true., the derivatives of the spwfs are recomputed
+    !             on the fly into per-thread scratch slots (left spwf = slot 1,
+    !             right spwf = its own scratch slot) instead of being read from the stored
+    !             arrays. For calc_delta_me this is only valid when the
+    !             generated expressions contain no derivative references.
     !
     ! Output:
     ! -------
@@ -102,7 +110,12 @@ module function calc_sphamil_me_sym( denpsi, dendpsi, denddpsi, F,  onthefly) re
     type(PotentialVector), intent(in) :: F
 
     complex(KIND=dp), allocatable     :: sphamil_me(:,:)
-    integer                           :: it, B, si, N, wave_i, wave_j, i
+    integer                           :: it, B, si, N, wave_i, wave_j, i, k, c, jc, nw
+    ! On-the-fly scratch: the I side (right wave) sits in one thread-
+    ! private slot; the J side is the shared chunk cache (kcach wave
+    ! sets, slot index c in the on-the-fly expressions).
+    real(KIND=dp), allocatable        :: DendPsiJ(:,:,:,:), DenddPsiJ(:,:,:,:)
+    real(KIND=dp), allocatable        :: DendPsiI(:,:,:,:), DenddPsiI(:,:,:,:)
 
 $SPWF_DECLARATION
 
@@ -110,6 +123,70 @@ $SPWF_DECLARATION
 
     ! initialize
     allocate(sphamil_me(nwt,nwt)) ; sphamil_me = 0.0d0
+    if(onthefly) allocate(DendPsiJ(mv,3,4,kcach), DenddPsiJ(mv,6,4,kcach))
+
+    if(onthefly) then
+!$OMP PARALLEL PRIVATE(si, B, N, it, i, k, c, jc, nw, wave_i, wave_j, &
+$OMP_DENSITY_VARS
+!$OMP                 ) &
+!$OMP          SHARED ( HFBlocks, F, mv, dv, sphamil_me, &
+!$OMP                   denpsi, sx, sy, sz, &
+!$OMP                   DendPsiJ, DenddPsiJ) DEFAULT(PRIVATE)
+      allocate(DendPsiI(mv,3,4,1), DenddPsiI(mv,6,4,1))
+      do B=1,8
+        N = HFBlocks(B); if(N.eq.0) cycle
+        si = sum(HFBlocks(1:B-1)) ! offset has to be calculated explicitly for OMP
+        it = 1 ; if(B.ge.5) it = 2
+        do jc = si, si+N-1, kcach
+          nw = min(kcach, si+N-jc)
+!$OMP DO SCHEDULE(STATIC)
+          do c = 1, nw
+            wave_j = jc + c
+#if(USE_Periodic==0)
+            do k=1,4
+              call Derive_tot(denpsi(:,k,wave_j), sx(k,wave_j), sy(k,wave_j), sz(k,wave_j), &
+            &                 DendPsiJ(:,:,k,c), DenddPsiJ(:,:,k,c))
+            enddo
+#else
+            do k=1,2
+              call Derive_tot_periodic(denpsi(:,(2*k-1):2*k,wave_j), &
+            &                 sx((2*k-1):2*k,wave_j), sy((2*k-1):2*k,wave_j), &
+            &                 sz((2*k-1):2*k,wave_j), &
+            &                 DendPsiJ(:,:,(2*k-1):2*k,c), DenddPsiJ(:,:,(2*k-1):2*k,c))
+            enddo
+#endif
+          enddo
+!$OMP END DO
+          ! implicit barrier: the chunk cache is complete
+!$OMP DO SCHEDULE(STATIC)
+          do wave_i = si+1, si+N
+#if(USE_Periodic==0)
+            do k=1,4
+              call Derive_tot(denpsi(:,k,wave_i), sx(k,wave_i), sy(k,wave_i), sz(k,wave_i), &
+            &                 DendPsiI(:,:,k,1), DenddPsiI(:,:,k,1))
+            enddo
+#else
+            do k=1,2
+              call Derive_tot_periodic(denpsi(:,(2*k-1):2*k,wave_i), &
+            &                 sx((2*k-1):2*k,wave_i), sy((2*k-1):2*k,wave_i), &
+            &                 sz((2*k-1):2*k,wave_i), &
+            &                 DendPsiI(:,:,(2*k-1):2*k,1), DenddPsiI(:,:,(2*k-1):2*k,1))
+            enddo
+#endif
+            do c = 1, nw
+              wave_j = jc + c
+              do i = 1, mv
+$EXPRESSION_SPH_SYM_OTF
+              enddo
+              sphamil_me(wave_j, wave_i) = sphamil_me(wave_j, wave_i) * dv
+            enddo
+          enddo
+!$OMP END DO
+        enddo ! chunk loop
+      enddo
+      deallocate(DendPsiI, DenddPsiI)
+!$OMP END PARALLEL
+    else
 
 !$OMP PARALLEL PRIVATE(si, B, N, it, i,             &
 !$OMP                  wave_i, wave_j,              &
@@ -140,6 +217,7 @@ $EXPRESSION_SPH_SYM
       !$OMP END DO
     enddo
 !$OMP END PARALLEL
+    endif
     call stop_timer(T_spme_perturbed_sym)
 
   end function calc_sphamil_me_sym
@@ -170,7 +248,11 @@ module function calc_sphamil_me_antisym( denpsi, dendpsi, denddpsi, F,  onthefly
     !   denddpsi: their second order derivatives
     !    F      : potential vector containing the ANTISYMMETRIC linearised response
     !             of the mean-field potentials
-    !   onthefly: [NOT IMPLEMENTED YET ]
+    !   onthefly: when .true., the derivatives of the spwfs are recomputed
+    !             on the fly into per-thread scratch slots (left spwf = slot 1,
+    !             right spwf = its own scratch slot) instead of being read from the stored
+    !             arrays. For calc_delta_me this is only valid when the
+    !             generated expressions contain no derivative references.
     !
     ! Output:
     ! -------
@@ -181,7 +263,11 @@ module function calc_sphamil_me_antisym( denpsi, dendpsi, denddpsi, F,  onthefly
     type(PotentialVector), intent(in) :: F
 
     complex(KIND=dp), allocatable     :: sphamil_me(:,:)
-    integer                           :: it, B, si, N, wave_i, wave_j, i
+    integer                           :: it, B, si, N, wave_i, wave_j, i, k, c, jc, nw
+    ! On-the-fly scratch: same convention as in calc_sphamil_me_sym:
+    ! thread-private slot for the I side, shared chunk cache for J.
+    real(KIND=dp), allocatable        :: DendPsiJ(:,:,:,:), DenddPsiJ(:,:,:,:)
+    real(KIND=dp), allocatable        :: DendPsiI(:,:,:,:), DenddPsiI(:,:,:,:)
 
 $SPWF_DECLARATION
 
@@ -189,6 +275,70 @@ $SPWF_DECLARATION
 
     ! initialize
     allocate(sphamil_me(nwt,nwt)) ; sphamil_me = 0.0d0
+    if(onthefly) allocate(DendPsiJ(mv,3,4,kcach), DenddPsiJ(mv,6,4,kcach))
+
+    if(onthefly) then
+!$OMP PARALLEL PRIVATE(si, B, N, it, i, k, c, jc, nw, wave_i, wave_j, &
+$OMP_DENSITY_VARS
+!$OMP                 ) &
+!$OMP          SHARED ( HFBlocks, F, mv, dv, sphamil_me, &
+!$OMP                   denpsi, sx, sy, sz, &
+!$OMP                   DendPsiJ, DenddPsiJ) DEFAULT(PRIVATE)
+      allocate(DendPsiI(mv,3,4,1), DenddPsiI(mv,6,4,1))
+      do B=1,8
+        N = HFBlocks(B); if(N.eq.0) cycle
+        si = sum(HFBlocks(1:B-1) ) ! offset has to be calculated explicitly for OMP
+        it = 1 ; if(B.ge.5) it = 2
+        do jc = si, si+N-1, kcach
+          nw = min(kcach, si+N-jc)
+!$OMP DO SCHEDULE(STATIC)
+          do c = 1, nw
+            wave_j = jc + c
+#if(USE_Periodic==0)
+            do k=1,4
+              call Derive_tot(denpsi(:,k,wave_j), sx(k,wave_j), sy(k,wave_j), sz(k,wave_j), &
+            &                 DendPsiJ(:,:,k,c), DenddPsiJ(:,:,k,c))
+            enddo
+#else
+            do k=1,2
+              call Derive_tot_periodic(denpsi(:,(2*k-1):2*k,wave_j), &
+            &                 sx((2*k-1):2*k,wave_j), sy((2*k-1):2*k,wave_j), &
+            &                 sz((2*k-1):2*k,wave_j), &
+            &                 DendPsiJ(:,:,(2*k-1):2*k,c), DenddPsiJ(:,:,(2*k-1):2*k,c))
+            enddo
+#endif
+          enddo
+!$OMP END DO
+          ! implicit barrier: the chunk cache is complete
+!$OMP DO SCHEDULE(STATIC)
+          do wave_i = si+1, si+N
+#if(USE_Periodic==0)
+            do k=1,4
+              call Derive_tot(denpsi(:,k,wave_i), sx(k,wave_i), sy(k,wave_i), sz(k,wave_i), &
+            &                 DendPsiI(:,:,k,1), DenddPsiI(:,:,k,1))
+            enddo
+#else
+            do k=1,2
+              call Derive_tot_periodic(denpsi(:,(2*k-1):2*k,wave_i), &
+            &                 sx((2*k-1):2*k,wave_i), sy((2*k-1):2*k,wave_i), &
+            &                 sz((2*k-1):2*k,wave_i), &
+            &                 DendPsiI(:,:,(2*k-1):2*k,1), DenddPsiI(:,:,(2*k-1):2*k,1))
+            enddo
+#endif
+            do c = 1, nw
+              wave_j = jc + c
+              do i = 1, mv
+$EXPRESSION_SPH_ANTISYM_OTF
+              enddo
+              sphamil_me(wave_j, wave_i) = sphamil_me(wave_j, wave_i) * dv
+            enddo
+          enddo
+!$OMP END DO
+        enddo ! chunk loop
+      enddo
+      deallocate(DendPsiI, DenddPsiI)
+!$OMP END PARALLEL
+    else
 
 !$OMP PARALLEL PRIVATE(si, B, N, it, i,             &
 !$OMP                  wave_i, wave_j,              &
@@ -220,6 +370,7 @@ $EXPRESSION_SPH_ANTISYM
 !$OMP END DO
     enddo
 !$OMP END PARALLEL
+    endif
     call stop_timer(T_spme_perturbed_asym)
 
   end function calc_sphamil_me_antisym
@@ -239,7 +390,11 @@ $EXPRESSION_SPH_ANTISYM
     !   dendpsi : their first order derivatives
     !   denddpsi: their second order derivatives
     !    F      : potential vector containing the linearised pairing potentials
-    !   onthefly: [NOT IMPLEMENTED YET ]
+    !   onthefly: when .true., the derivatives of the spwfs are recomputed
+    !             on the fly into per-thread scratch slots (left spwf = slot 1,
+    !             right spwf = its own scratch slot) instead of being read from the stored
+    !             arrays. For calc_delta_me this is only valid when the
+    !             generated expressions contain no derivative references.
     !
     !
     ! Output:
