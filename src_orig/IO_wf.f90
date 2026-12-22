@@ -574,6 +574,10 @@ module IO_wf
     read(chan,iostat=io)
     read(Chan,iostat=io) filenx,fileny,filenz, filedx
     filemv = filenx*fileny*filenz
+    ! The binary .wf format predates the anisotropic mesh and stores a single
+    ! spacing; a file in this format is isotropic by construction.
+    filedy = filedx
+    filedz = filedx
 
     if(file_version .eq. 1) then
       read(Chan,iostat=io)

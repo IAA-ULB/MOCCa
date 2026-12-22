@@ -109,7 +109,7 @@ jobs:
       matrix:
         COMPILER: [gfortran, ifx]
     env:
-      SUFFIX: NLO.${{ matrix.COMPILER }}.NUCLEI.SERIAL
+      SUFFIX: NLO.${{ matrix.COMPILER }}.NUCLEI.serial
 
     steps:
       - name: Checkout code

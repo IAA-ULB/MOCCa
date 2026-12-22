@@ -42,7 +42,7 @@ submodule(derivatives) derivatives_fd
  !
  !==============================================================================
 
- use geninfo, only: nx, ny, nz, dx, stp, reduX, reduY, reduZ
+ use geninfo, only: nx, ny, nz, dx, dy, dz, stp, reduX, reduY, reduZ
 
  implicit none
 
@@ -204,11 +204,16 @@ contains
 
     integer, intent(in)        :: sx, sy, sz
     integer                    :: i,j,k,l, ox, oy, oz, trash
+    real(KIND=dp)              :: cx2, cy2, cz2
 
     ! Statement to stop the compiler complaining about unused dummy arguments
     trash = sx ; trash = sy ; trash = sz
 
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
+
+    ! Per-axis inverse squared spacings: every axis' stencil carries its own
+    ! spacing, the Laplacian is anisotropic.
+    cx2 = 1.0_dp/(dx*dx) ; cy2 = 1.0_dp/(dy*dy) ; cz2 = 1.0_dp/(dz*dz)
 
     lf = 0.0_dp
 #if(USE_Periodic==0)
@@ -218,7 +223,7 @@ contains
         do j=oy+1,oy+ny
             do i=1+BC,nx+ox
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i+l,j,k)
+                 lf(i,j,k) = lf(i,j,k) + cx2*CoulCoefs(l+BC+1) * f(i+l,j,k)
               enddo
             enddo
         enddo
@@ -232,11 +237,11 @@ contains
           do i=1,BC
             ! Forwards and backwards difference without plane reflection
             do l=-i+1,BC
-              lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i+l,j,k)
+              lf(i,j,k) = lf(i,j,k) +      cx2*CoulCoefs(l+BC+1)  * f(i+l,j,k)
             enddo
             ! Backwards difference (with plane reflection)
             do l=-BC,-i
-              lf(i,j,k) = lf(i,j,k) + sx * CoulCoefs(l+BC+1) * f(-i-l+1,j,k)
+              lf(i,j,k) = lf(i,j,k) + sx * cx2*CoulCoefs(l+BC+1) * f(-i-l+1,j,k)
             enddo
           enddo
         enddo
@@ -249,7 +254,7 @@ contains
         do j=1+BC,ny+oy
             do i=ox+1,ox+nx
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j+l,k)
+                 lf(i,j,k) = lf(i,j,k) + cy2*CoulCoefs(l+BC+1) * f(i,j+l,k)
               enddo
             enddo
         enddo
@@ -261,11 +266,11 @@ contains
           do i=ox+1,ox+nx
             ! Forwards and backwards difference without plane reflection
             do l=-j+1,BC
-              lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j+l,k)
+              lf(i,j,k) = lf(i,j,k) +      cy2*CoulCoefs(l+BC+1)  * f(i,j+l,k)
             enddo
             ! Backwards difference (with plane reflection)
             do l=-BC,-j
-              lf(i,j,k) = lf(i,j,k) + sy * CoulCoefs(l+BC+1) * f(i,-j-l+1,k)
+              lf(i,j,k) = lf(i,j,k) + sy * cy2*CoulCoefs(l+BC+1) * f(i,-j-l+1,k)
             enddo
           enddo
         enddo
@@ -279,7 +284,7 @@ contains
         do j=oy+1,oy+ny
             do i=ox+1,ox+nx
               do l=-BC,+BC
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+BC+1) * f(i,j,k+l)
+                 lf(i,j,k) = lf(i,j,k) + cz2*CoulCoefs(l+BC+1) * f(i,j,k+l)
               enddo
             enddo
         enddo
@@ -291,11 +296,11 @@ contains
           do i=ox+1,ox+nx
             ! Forwards and backwards difference without plane reflection
             do l=-k+1,BC
-              lf(i,j,k) = lf(i,j,k) +      CoulCoefs(l+BC+1)  * f(i,j,k+l)
+              lf(i,j,k) = lf(i,j,k) +      cz2*CoulCoefs(l+BC+1)  * f(i,j,k+l)
             enddo
             ! Backwards difference (with plane reflection)
             do l=-BC,-k
-              lf(i,j,k) = lf(i,j,k) + sz * CoulCoefs(l+BC+1) * f(i,j, -k-l+1)
+              lf(i,j,k) = lf(i,j,k) + sz * cz2*CoulCoefs(l+BC+1) * f(i,j, -k-l+1)
             enddo
           enddo
         enddo
@@ -312,23 +317,23 @@ contains
         do j=1,ny
             do i=1+fd_order,nx-fd_order
               do l=-fd_order,+fd_order
-                lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+fd_order+1) * f(i+l,j,k)
+                lf(i,j,k) = lf(i,j,k) + cx2*CoulCoefs(l+fd_order+1) * f(i+l,j,k)
               enddo
             enddo
             do i=1,fd_order
               !derivatives without extrapoints from boundary conditions
               do l=-i+1,fd_order
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i+l,j,k)
-                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+fd_order+1)*f(nx+1-i-l,j,k)
+                lf(i,j,k)     =     lf(i,j,k)+cx2*CoulCoefs(l+fd_order+1) *f(i+l,j,k)
+                lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx2*CoulCoefs(-l+fd_order+1)*f(nx+1-i-l,j,k)
               enddo
               !Boundary conditions
               do l=-fd_order,-i
                 if(reduX == 1) then
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(1-i-l,j,k)
-                  lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+fd_order+1)*f(nx+i+l,j,k)
+                  lf(i,j,k)     =     lf(i,j,k)+cx2*CoulCoefs(l+fd_order+1) *f(1-i-l,j,k)
+                  lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx2*CoulCoefs(-l+fd_order+1)*f(nx+i+l,j,k)
                 else
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(nx+i+l,j,k)
-                  lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+CoulCoefs(-l+fd_order+1)*f(1-i-l,j,k)
+                  lf(i,j,k)     =     lf(i,j,k)+cx2*CoulCoefs(l+fd_order+1) *f(nx+i+l,j,k)
+                  lf(nx+1-i,j,k)=lf(nx+1-i,j,k)+cx2*CoulCoefs(-l+fd_order+1)*f(1-i-l,j,k)
                 endif
               enddo
             enddo
@@ -342,21 +347,21 @@ contains
         do i=1,nx
             do j=1+fd_order,ny-fd_order
               do l=-fd_order,+fd_order
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+fd_order+1) * f(i,j+l,k)
+                 lf(i,j,k) = lf(i,j,k) + cy2*CoulCoefs(l+fd_order+1) * f(i,j+l,k)
               enddo
             enddo
             do j=1,fd_order
               do l=-j+1,fd_order
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,j+l,k)
-                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+fd_order+1)*f(i,ny+1-j-l,k)
+                lf(i,j,k)     =     lf(i,j,k)+cy2*CoulCoefs(l+fd_order+1) *f(i,j+l,k)
+                lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy2*CoulCoefs(-l+fd_order+1)*f(i,ny+1-j-l,k)
               enddo
               do l=-fd_order,-j
                 if(reduY == 1) then
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,1-j-l,k)
-                  lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+fd_order+1)*f(i,ny+j+l,k)
+                  lf(i,j,k)     =     lf(i,j,k)+cy2*CoulCoefs(l+fd_order+1) *f(i,1-j-l,k)
+                  lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy2*CoulCoefs(-l+fd_order+1)*f(i,ny+j+l,k)
                 else
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,ny+j+l,k)
-                  lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+CoulCoefs(-l+fd_order+1)*f(i,1-j-l,k)
+                  lf(i,j,k)     =     lf(i,j,k)+cy2*CoulCoefs(l+fd_order+1) *f(i,ny+j+l,k)
+                  lf(i,ny+1-j,k)=lf(i,ny+1-j,k)+cy2*CoulCoefs(-l+fd_order+1)*f(i,1-j-l,k)
                 endif
               enddo
             enddo
@@ -371,21 +376,21 @@ contains
         do i=1,nx
             do k=1+fd_order,nz-fd_order
               do l=-fd_order,+fd_order
-                 lf(i,j,k) = lf(i,j,k) + CoulCoefs(l+fd_order+1) * f(i,j,k+l)
+                 lf(i,j,k) = lf(i,j,k) + cz2*CoulCoefs(l+fd_order+1) * f(i,j,k+l)
               enddo
             enddo
             do k=1,fd_order
               do l=-k+1,fd_order
-                lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,j,k+l)
-                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+fd_order+1)*f(i,j,nz+1-k-l)
+                lf(i,j,k)     =     lf(i,j,k)+cz2*CoulCoefs(l+fd_order+1) *f(i,j,k+l)
+                lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz2*CoulCoefs(-l+fd_order+1)*f(i,j,nz+1-k-l)
               enddo
               do l=-fd_order,-k
                 if(reduZ == 1) then
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,j,1-k-l)
-                  lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+fd_order+1)*f(i,j,nz+k+l)
+                  lf(i,j,k)     =     lf(i,j,k)+cz2*CoulCoefs(l+fd_order+1) *f(i,j,1-k-l)
+                  lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz2*CoulCoefs(-l+fd_order+1)*f(i,j,nz+k+l)
                 else
-                  lf(i,j,k)     =     lf(i,j,k)+CoulCoefs(l+fd_order+1) *f(i,j,nz+k+l)
-                  lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+CoulCoefs(-l+fd_order+1)*f(i,j,1-k-l)
+                  lf(i,j,k)     =     lf(i,j,k)+cz2*CoulCoefs(l+fd_order+1) *f(i,j,nz+k+l)
+                  lf(i,j,nz+1-k)=lf(i,j,nz+1-k)+cz2*CoulCoefs(-l+fd_order+1)*f(i,j,1-k-l)
                 endif
               enddo
             enddo
@@ -394,7 +399,7 @@ contains
 #endif
 
     !---------------------------------------------------------------------------
-    lf = lf/(dx**2)
+    ! The per-axis scalings cx2/cy2/cz2 applied above carry the units.
 
   end function coulomb_laplacian
 
