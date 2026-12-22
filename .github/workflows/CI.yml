@@ -134,7 +134,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: anisotropic_mesh-${{ env.SUFFIX }}.logs
-          path: testing/integration/logs/anisotropic_mesh.${{ env.SUFFIX }}.out
+          path: testing/integration/logs/anisotropic_mesh.${{ env.SUFFIX }}.out.?
           retention-days: 2
 
   #-----------------------------------------------------------------------------
