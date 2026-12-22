@@ -142,7 +142,7 @@ program generate_nilson
 
   10 format('-----------------------------------------------------------------')
   11 format(' Nilsson generating program')
-  12 format(' (nx,ny,nz,dx)    = ', 3i3, f8.3, ' fm')
+  12 format(' (nx,ny,nz)       = ', 3i3, /, ' (dx,dy,dz)       = ', 3f8.3, ' fm')
   13 format(' oscillator freq. = ', 3f8.3)
   14 format(' nwn, nwp         = ', 2i3)
   15 format(' N, Z             = ', 2i3)
@@ -161,13 +161,13 @@ program generate_nilson
 
   !-----------------------------------------------------------------------------
   ! Input phase
-  namelist /nil/  nx, ny, nz, dx, neutrons, protons, nwn, nwp,  &
+  namelist /nil/  nx, ny, nz, dx, dy, dz, neutrons, protons, nwn, nwp,  &
   &                   osc_x, osc_y, osc_z, fname, selection, timereversal
 
   read(unit=*, NML=nil)
   print 10
   print 11
-  print 12,nx,ny,nz,dx
+  print 12,nx,ny,nz,dx,dy,dz
   print 13, osc_x, osc_y, osc_z
   print 14, nwn, nwp
   print 15, int(neutrons), int(protons)
@@ -187,7 +187,9 @@ program generate_nilson
 
   !-----------------------------------------------------------------------------
   ! Initializing everything in the code
-  dv = (dx**3)*8
+  if(dy <= 0.0d0) dy = dx
+  if(dz <= 0.0d0) dz = dx
+  dv = dx*dy*dz*8
   mv = nx*ny*nz
   call inimesh(meshx, meshy, meshz, nx, ny,nz, meshgrid, 0.0d0,0.0d0, 0.0d0)
   call inimesh(meshx_shifted, meshy_shifted, meshz_shifted, nx, ny,nz, meshgrid_shifted, 0.0d0,0.0d0, 0.0d0)

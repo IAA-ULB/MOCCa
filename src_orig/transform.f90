@@ -103,13 +103,13 @@ contains
      &   /,8x,'| Symmetry-transformation of the input                     |', &
      &   /,8x,'| On file:                                                 |', &
      &   /,8x,'|    nx, ny, nz    = ', 3i5, '                       |', &
-     &   /,8x,'|    dx            = ', f10.7, ' (fm)                       |', &
+     &   /,8x,'|    dx, dy, dz    = ', 3f10.7, ' (fm)               |', &
      &   /,8x,'|    nwn, nwp      = ', 2i7 , '                        |', &
      &   /,8x,'|    (n+,n-)       = (', 4i5, ')                |', &
      &   /,8x,'|    (p+,p-)       = (', 4i5, ')                |', &
      &   /,8x,'| This calculation:                                        |' , &
      &   /,8x,'|    nx, ny, nz    = ', 3i5, '                       |'       , &
-     &   /,8x,'|    dx            = ', f10.7, '(fm)                        |', &
+     &   /,8x,'|    dx, dy, dz    = ', 3f10.7, '(fm)                        |', &
      &   /,8x,'|    nwn, nwp      = ', 2i7, '                        |'      , &
      &   /,8x,'|    (n+,n-)       = (', 4i5, ')                |', &
      &   /,8x,'|    (p+,p-)       = (', 4i5, ')                |', &
@@ -708,15 +708,15 @@ contains
 
     !---------------------------------------------------------------------------
     if(MPI_RANK.eq.0) then
-      print 5, oldnx, oldny, oldnz, dx, sum(blocks(1:4)), sum(blocks(5:8)),    &
-      &       blocks, nx,ny,nz,dx,nwn,nwp, hfblocks
+      print 5, oldnx, oldny, oldnz, dx, dy, dz, sum(blocks(1:4)), sum(blocks(5:8)), &
+      &       blocks, nx,ny,nz,dx,dy,dz,nwn,nwp, hfblocks
     endif
 
     deallocate(temp) ! just for safety, because this is a huge array
   end subroutine Transformspwfs
 
   subroutine TransformInput(filenx,fileny,filenz,filenwn,filenwp, filedx,      &
-  &                         fblocks_in, fhfb_in, file_spwf_map,        &
+  &                         filedy, filedz, fblocks_in, fhfb_in, file_spwf_map,        &
   &                          file_rank_map, file_spwf_inverse,extraspwfs)
     !---------------------------------------------------------------------------
     ! Transform the input from file to the parameters of the new calculation.
@@ -739,13 +739,13 @@ contains
      &   /,8x,'| Transformation of the input                              |', &
      &   /,8x,'| On file:                                                 |', &
      &   /,8x,'|    nx, ny, nz    = ', 3i5, '                       |', &
-     &   /,8x,'|    dx            = ', f10.7, ' (fm)                       |', &
+     &   /,8x,'|    dx, dy, dz    = ', 3f10.7, ' (fm)               |', &
      &   /,8x,'|    nwn, nwp      = ', 2i7 , '                        |', &
      &   /,8x,'|    (n+,n-)       = (', 4i5, ')                |', &
      &   /,8x,'|    (p+,p-)       = (', 4i5, ')                |', &
      &   /,8x,'| This calculation:                                        |' , &
      &   /,8x,'|    nx, ny, nz    = ', 3i5, '                       |'       , &
-     &   /,8x,'|    dx            = ', f10.7, '(fm)                        |', &
+     &   /,8x,'|    dx, dy, dz    = ', 3f10.7, '(fm)                        |', &
      &   /,8x,'|    nwn, nwp      = ', 2i7, '                        |'      , &
      &   /,8x,'|    (n+,n-)       = (', 4i5, ')                |', &
      &   /,8x,'|    (p+,p-)       = (', 4i5, ')                |', &
@@ -764,7 +764,7 @@ contains
     ! would change under us the moment hfblocks is updated.
     integer                    :: fileblocks(8), file_HFB_blocks(8)
 
-    real(KIND=dp), intent(in)  :: filedx
+    real(KIND=dp), intent(in)  :: filedx, filedy, filedz
     real(KIND=dp), allocatable :: extended(:,:,:), newenergy(:), temp(:)
     real(KIND=dp), allocatable :: mom_extended(:,:,:), temp_dispersions(:)
     real(KIND=dp), allocatable :: temp2(:,:), U(:,:), V(:,:), temp_qp(:)
@@ -783,14 +783,14 @@ contains
     fileblocks      = fblocks_in
     file_HFB_blocks = fhfb_in
     !---------------------------------------------------------------------------
-    ! Change of box size (unchanged dx but changed nx/ny/nz)
+    ! Change of box size (unchanged dx/dy/dz but changed nx/ny/nz)
     ChangeBoxSize = .false.
-    if ( dx .eq. filedx ) then
+    if ( dx .eq. filedx .and. dy .eq. filedy .and. dz .eq. filedz ) then
       if(nx.ne.filenx .or. ny .ne.fileny .or. nz .ne. filenz) then
         ChangeBoxSize = .true.
       endif
     else
-      call stp(' Interpolation (changing of dx) not yet allowed.')
+      call stp(' Interpolation (changing of mesh spacing) not yet allowed.')
     endif
 
     if ( ChangeBoxSize ) then
@@ -1248,8 +1248,8 @@ $PBROKEN  enddo
       spwf_inverse = file_spwf_inverse
     endif
 
-    print 1, filenx, fileny, filenz, filedx, filenwn, filenwp,                &
-    &        fileblocks(1:8), nx,ny,nz,dx,nwn,nwp, hfblocks(1:8)
+    print 1, filenx, fileny, filenz, filedx, filedy, filedz, filenwn, filenwp,&
+    &        fileblocks(1:8), nx,ny,nz,dx,dy,dz,nwn,nwp, hfblocks(1:8)
 
   end subroutine TransformInput
 

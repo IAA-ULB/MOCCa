@@ -39,7 +39,7 @@ module nil8
 contains
 
 subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
- &                   dx,osc_freq, spwf_map)
+ &                   dx,dy,dz,osc_freq, spwf_map)
     !---------------------------------------------------------------------------
     ! Subroutine taken from nil8.1.0.0.f, written by 
     !         Bonche, Flocard and Heenen 
@@ -91,7 +91,7 @@ subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
     !       parameters
     !   mx,my,mz
     !       number of mesh points in the x/y/z direction (on the EV8 mesh )
-    !   dx 
+    !   dx, dy, dz 
     !       mesh spacing on the EV8 mesh
     !   homegax,homegay,homegaz
     !       harmonic oscillator parameters
@@ -117,10 +117,10 @@ subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
     integer              , intent(in)        :: npp, npn
     integer, allocatable, intent(inout)      :: kparz(:)
     real(KIND=dp), allocatable, intent(inout):: wfs(:,:,:), esp1(:)
-    real(KIND=dp), intent(in)                :: osc_freq(3), dx
+    real(KIND=dp), intent(in)                :: osc_freq(3), dx, dy, dz
     integer, allocatable, intent(in)         :: spwf_map(:)
 
-    real(KIND=dp)              :: hox, hoy, hoz
+    real(KIND=dp)              :: hox, hoy, hoz, dcur
     real(KIND=dp), allocatable :: h(:,:), s(:,:), d(:), wd(:), e(:)
     real(KIND=dp), allocatable :: he(:,:,:) , a(:), work(:)
     real(KIND=dp)              :: psi(mx,my,mz,4), hbm(2), cf(2)
@@ -339,9 +339,12 @@ subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
     nn = max(mx,my,mz)
 
     do ndd=1,3
+        dcur = dx
+        if (ndd.eq.2) dcur = dy
+        if (ndd.eq.3) dcur = dz
         if (ndd.eq.1) xho = sqrt(hox)*dx
-        if (ndd.eq.2) xho = sqrt(hoy)*dx
-        if (ndd.eq.3) xho = sqrt(hoz)*dx
+        if (ndd.eq.2) xho = sqrt(hoy)*dy
+        if (ndd.eq.3) xho = sqrt(hoz)*dz
         xho = xho * sqrt(cf(it))
         do j=1,nmax
             nn1 = 2*j - 1
@@ -367,8 +370,8 @@ subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
                         x1 = x1 + he(nn1,i,ndd)*he(nnn1,i,ndd)
                         x2 = x2 + he(nn2,i,ndd)*he(nnn2,i,ndd)
                     enddo
-                    x1 = x1*dx*2.0d0
-                    x2 = x2*dx*2.0d0
+                    x1 = x1*dcur*2.0d0
+                    x2 = x2*dcur*2.0d0
                     do i=1,nn
                         he(nn1,i,ndd) = he(nn1,i,ndd) - x1*he(nnn1,i,ndd)
                         he(nn2,i,ndd) = he(nn2,i,ndd) - x2*he(nnn2,i,ndd)
@@ -381,8 +384,8 @@ subroutine nilsson (wfs,kparz,esp1,meven,modd,nwt,nwp,nwn,npp,npn,mx,my,mz,   &
                 x1 = x1 + he(nn1,i,ndd)**2
                 x2 = x2 + he(nn2,i,ndd)**2
             enddo
-            x1 = sqrt(0.5d0/(dx*x1))
-            x2 = sqrt(0.5d0/(dx*x2))
+            x1 = sqrt(0.5d0/(dcur*x1))
+            x2 = sqrt(0.5d0/(dcur*x2))
             do i=1,nn
                 he(nn1,i,ndd) = x1*he(nn1,i,ndd)
                 he(nn2,i,ndd) = x2*he(nn2,i,ndd)

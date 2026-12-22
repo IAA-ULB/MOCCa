@@ -1552,12 +1552,15 @@ def GenerateAction(field, symmetrize, so):
         dic["RMULT"] = ""
 
         master_rarg = []
-        # Each rarg group gets its own sweep over the mesh; the first group
-        # of four lines covers all four spinor slots, so it initializes temp
-        # instead of accumulating into it (the old temp = 0.0 wipe is gone).
+        # All rarg groups of one true_larg accumulate into the same temp:
+        # emit one sweep over the mesh carrying every group's four
+        # contribution lines, instead of one sweep per group. The first
+        # group of four lines covers all four spinor slots, so it
+        # initializes temp instead of accumulating into it (the old
+        # temp = 0.0 wipe is gone).
         first_group = True
+        expression = expression + ts.position_loop
         for rarg in rargs:
-            expression = expression + ts.position_loop
 
             rarg_uncontracted = []
             if RightOperator.dimension == 0:
@@ -1701,9 +1704,9 @@ def GenerateAction(field, symmetrize, so):
                     else:
                         expression = expression + ts.action.substitute(dic)
                 first_group = False
-            # ---------------------------------------------------------------
-            # End of true_rarg loop: close this group's sweep over the mesh.
-            expression = expression + ts.position_end
+        # -----------------------------------------------------------------------
+        # End of the rarg loop: close the single sweep over the mesh.
+        expression = expression + ts.position_end
         # -----------------------------------------------------------------------
         # End of rarg loop.
         # -----------------------------------------------------------------------
