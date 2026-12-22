@@ -43,8 +43,8 @@ module IO_wf
   !==============================================================================
 
   use compilation
-  use GenInfo,       only: nx, ny, nz, dp, NPROCS, MPI_RANK, stp
-  use wavefunctions, only: HFBLOCKS
+  use GenInfo,       only: nx, ny, nz, dp, NPROCS, MPI_RANK, stp, to_upper
+  use wavefunctions, only: HFBLOCKS, nwn, nwp
   use functional,    only: ini_name_param
   use pairing,      only: pairingtype, HFBGaps, FermiEnergy
   use BCS,          only: BCSGaps
@@ -91,7 +91,7 @@ module IO_wf
   integer              :: filenwt
   integer              :: fileblocks_global(8), fileblocks(8)
   integer, allocatable :: file_spwf_map(:),file_rank_map(:),file_spwf_inverse(:)
-  real(KIND=dp)        :: filedx, fileneutrons, fileprotons
+  real(KIND=dp)        :: filedx, filedy, filedz, fileneutrons, fileprotons
   !-----------------------------------------------------------------------------
   ! Did we succeed in reading a HFB configuration from file? 
   logical       :: readHFBinfofile= .false.
@@ -172,7 +172,6 @@ module IO_wf
     integer, intent(in)          :: chan
     character(len=*), intent(in) :: ifn
     character(len=20)            :: func_name_check
-    character(len=26)            :: SYM_CODE_CHECK
     integer                      :: io,i, wave, wfcounter, targetrank
     logical                      :: exists
     real(KIND=dp)                :: Omega_file(3)
@@ -193,10 +192,6 @@ module IO_wf
     &         'On file: nwn= ', i3, ' nwp=', i3,                      / &
     &         'In data: nwn= ', i3, ' nwp=', i3)
 
-    3 format (' The symmetry choices  on file cannot be handled.')
-    4 format (' SYM_CODE   = ', a26)
-    5 format (' TRANS_CODE = ', a26)
-    6 format (' ON FILE    = ', a26)
  
     if(MPI_RANK.eq.0) then
       !-------------------------------------------------------------------------
@@ -208,42 +203,7 @@ module IO_wf
  
       open (chan,form='unformatted',file=ifn)
 
-      read(chan, iostat=io) file_version
-      if(file_version .gt. version_number) then
-        call stp('Unsupported version number of the .wf file.')
-      endif
-
-      ! Convergence information                                (NOT IMPLEMENTED)
-      read(chan,iostat=io) 
-      !Parameters of the mesh
-      read(Chan,iostat=io) filenx,fileny,filenz, filedx
-      filemv = filenx*fileny*filenz
-
-      ! Symmetry information       
-      if(file_version .eq. 1) then 
-        ! No symmetry information in version 1, only EV8-style calculations  
-        read(Chan,iostat=io) 
-      else
-        read(Chan,iostat=io) SYM_CODE_CHECK
-
-        if(SYM_CODE_CHECK .eq. SYM_CODE) then
-          sym_transfo_needed = .false.
-        elseif(SYM_CODE_CHECK .eq. TRANS_CODE) then
-          sym_transfo_needed = .true.
-        else
-          print 3
-          print 4, SYM_CODE 
-          print 5, TRANS_CODE
-          print 6, SYM_CODE_CHECK
-          call stp('')
-        endif
-      endif
-
-      !Number of protons and neutrons
-        read(Chan,iostat=io) fileneutrons, fileprotons
-      ! HFBLocks information 
-      read(Chan,iostat=io) filenwn, filenwp, fileblocks_global
-      filenwt = filenwn + filenwp
+      call read_wf_header(chan)
     endif
 
     !---------------------------------------------------------------------------
@@ -256,6 +216,8 @@ module IO_wf
     call MPI_BCAST(filenz, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(filemv, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(filedx, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(filedy, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(filedz, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 
     call MPI_BCAST(fileprotons , 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(fileneutrons, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
@@ -569,7 +531,7 @@ module IO_wf
       check_z = (nz .ne. filenz) .and. (nz .ne. 2*filenz)
 
       check_nwn = (nwn .ne. filenwn) .and. (nwn .ne. 2*filenwn)
-      check_nwp = (nwn .ne. filenwn) .and. (nwn .ne. 2*filenwn)
+      check_nwp = (nwp .ne. filenwp) .and. (nwp .ne. 2*filenwp)
 
       if(sym_transfo_needed) then
        if(check_x .or. check_y .or. check_z) then 
@@ -579,9 +541,145 @@ module IO_wf
         call stp("Please don't combine symmetry transformations and adding wavefunctions.")
        endif  
       endif
+      if($EXPANDX .and. sym_transfo_needed .and. nx .ne. 2*filenx) then
+        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.')
+      endif
+      if($EXPANDY .and. sym_transfo_needed .and. ny .ne. 2*fileny) then
+        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.')
+      endif
+      if($EXPANDZ .and. sym_transfo_needed .and. nz .ne. 2*filenz) then
+        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.')
+      endif
     endif
   end subroutine read_mocca_wf
- 
+
+  subroutine read_wf_header(chan)
+    !---------------------------------------------------------------------------
+    ! Reads the header of a .wf file: the version, the mesh parameters, the
+    ! symmetry code, the particle numbers and the spwf counts. These are the
+    ! quantities required to set up a calculation before the spwfs themselves
+    ! are read, so they can be gleaned from the file without touching the
+    ! (large) arrays stored further down the file.
+    ! The caller must have opened the file on chan.
+    !---------------------------------------------------------------------------
+    integer, intent(in) :: chan
+    character(len=26)   :: SYM_CODE_CHECK
+    integer             :: io
+
+    read(chan, iostat=io) file_version
+    if(file_version .gt. version_number) then
+      call stp('Unsupported version number of the .wf file.')
+    endif
+
+    read(chan,iostat=io)
+    read(Chan,iostat=io) filenx,fileny,filenz, filedx
+    filemv = filenx*fileny*filenz
+    ! The binary .wf format predates the anisotropic mesh and stores a single
+    ! spacing; a file in this format is isotropic by construction.
+    filedy = filedx
+    filedz = filedx
+
+    if(file_version .eq. 1) then
+      read(Chan,iostat=io)
+    else
+      read(Chan,iostat=io) SYM_CODE_CHECK
+
+      if(SYM_CODE_CHECK .eq. SYM_CODE) then
+        sym_transfo_needed = .false.
+      elseif(SYM_CODE_CHECK .eq. TRANS_CODE) then
+        sym_transfo_needed = .true.
+      else
+        3 format (' The symmetry choices  on file cannot be handled.')
+        4 format (' SYM_CODE   = ', a26)
+        5 format (' TRANS_CODE = ', a26)
+        6 format (' ON FILE    = ', a26)
+        print 3
+        print 4, SYM_CODE
+        print 5, TRANS_CODE
+        print 6, SYM_CODE_CHECK
+        call stp('')
+      endif
+    endif
+
+    read(Chan,iostat=io) fileneutrons, fileprotons
+    read(Chan,iostat=io) filenwn, filenwp, fileblocks_global
+    filenwt = filenwn + filenwp
+
+  end subroutine read_wf_header
+
+  subroutine peek_wf_header(ifn)
+    !---------------------------------------------------------------------------
+    ! Reads the header of a wavefunction file without touching the spwfs,
+    ! storing the mesh parameters, spwf counts and symmetry blocks in the
+    ! file_* module variables and setting sym_transfo_needed. This allows
+    ! the input quantities that are duplicated on the file to be resolved
+    ! before the mesh is initialized.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Input:
+    !   ifn : character, filename of the wavefunction file
+    !---------------------------------------------------------------------------
+#if(USE_HDF5 > 0)
+    use HDF5
+    use HDF5_auxiliary, only : hdf5_read_attr_char, hdf5_read_attr_double,   &
+    &                          hdf5_read_attr_integer, hdf5_read_attr_integer_1d
+#endif
+    character(len=*), intent(in) :: ifn
+    logical                      :: exists
+    integer                      :: lenchar
+    character(len=len(ifn))      :: standardized
+    character(len=26)            :: SYM_CODE_CHECK
+#if(USE_HDF5 > 0)
+    integer                      :: h5ferr
+    integer(HID_T)               :: file_id
+#endif
+
+    inquire(file=ifn, exist=exists)
+    if(.not.exists) then
+      call stp('Input file specified does not exist!')
+    endif
+
+    standardized = to_upper(ifn)
+    lenchar = len_trim(standardized)
+    if(lenchar .ge. 5 .and. standardized(lenchar-4:lenchar) .eq. '.HDF5') then
+#if(USE_HDF5 > 0)
+      call h5open_f(h5ferr)
+      call h5fopen_f(trim(ifn), H5F_ACC_RDONLY_F, file_id, h5ferr)
+      if(h5ferr .ne. 0) call stp('Error opening HDF5 file.')
+
+      call hdf5_read_attr_integer(file_id, 'nx', filenx)
+      call hdf5_read_attr_integer(file_id, 'ny', fileny)
+      call hdf5_read_attr_integer(file_id, 'nz', filenz)
+      call hdf5_read_attr_double (file_id, 'dx', filedx)
+      call hdf5_read_attr_integer(file_id, 'nwn', filenwn)
+      call hdf5_read_attr_integer(file_id, 'nwp', filenwp)
+      call hdf5_read_attr_integer_1d(file_id, 'HFBlocks', fileblocks_global, 8)
+      call hdf5_read_attr_char(file_id, 'SYM_CODE', SYM_CODE_CHECK,           &
+      &                        len(SYM_CODE_CHECK, kind=8))
+
+      if(SYM_CODE_CHECK .eq. SYM_CODE) then
+        sym_transfo_needed = .false.
+      elseif(SYM_CODE_CHECK .eq. TRANS_CODE) then
+        sym_transfo_needed = .true.
+      else
+        call stp('The symmetry choices on file cannot be handled.')
+      endif
+
+      filemv = filenx*fileny*filenz
+      filenwt = filenwn + filenwp
+
+      call h5fclose_f(file_id, h5ferr)
+      call h5close_f(h5ferr)
+#else
+      call stp('HDF5 support was not enabled at compilation.')
+#endif
+    else
+      open(12, form='unformatted', file=ifn)
+      call read_wf_header(12)
+      close(12)
+    endif
+
+  end subroutine peek_wf_header
+
 #if( $FAM == 0 )
   subroutine write_mocca_wf(chan, ofn)
     !---------------------------------------------------------------------------
@@ -885,7 +983,7 @@ module IO_wf
     use HDF5_auxiliary, only : hdf5_write_attr_double, hdf5_write_attr_double_1d
     use HDF5_auxiliary, only : hdf5_write_attr_char, hdf5_write_attr_char_1d
 
-    use geninfo,        only : dx, nx, ny, nz, protons, neutrons
+    use geninfo,        only : dx, dy, dz, nx, ny, nz, protons, neutrons
     use functional,     only : func_name, name_param
     use pairing,        only : PairingType, FermiEnergy, pairingscheme
     use pairing,        only : BlockLowest, BlockType, BlockIndices
@@ -916,8 +1014,8 @@ module IO_wf
     ! numbers; it is already in the .HDF5 files to be compatible with
     ! other mesh codes.
     call hdf5_write_attr_double( file_id, 'dx', dx)
-    call hdf5_write_attr_double( file_id, 'dy', dx)
-    call hdf5_write_attr_double( file_id, 'dz', dx)
+    call hdf5_write_attr_double( file_id, 'dy', dy)
+    call hdf5_write_attr_double( file_id, 'dz', dz)
 
     ! Type of boundary conditions/mesh
 #if(USE_Periodic == 0)
@@ -1219,6 +1317,39 @@ module IO_wf
 
     ! Close file and FORTRAN interface
     call h5fclose_f(file_id, h5ferr)
+
+    ! Sanity checks if transformation is not allowed
+    if(.not. AllowTransform) then
+      if((filenx.ne.nx).or. (fileny.ne.ny) .or. (filenz.ne.nz)) then
+          print 1, filenx, fileny, filenz, nx,ny,nz
+          call stp('')
+      endif
+      if(filenwn.ne.nwn .or. filenwp.ne.nwp) then
+          print 2, filenwn, filenwp, nwn, nwp
+          call stp('')
+      endif
+    else
+      if(sym_transfo_needed) then
+        if(((nx .ne. filenx) .and. (nx .ne. 2*filenx)) .or.             &
+        &  ((ny .ne. fileny) .and. (ny .ne. 2*fileny)) .or.             &
+        &  ((nz .ne. filenz) .and. (nz .ne. 2*filenz))) then
+          call stp("Please don't combine symmetry transformations and mesh modifications.")
+        endif
+        if(((nwn .ne. filenwn) .and. (nwn .ne. 2*filenwn)) .or.         &
+        &  ((nwp .ne. filenwp) .and. (nwp .ne. 2*filenwp))) then
+          call stp("Please don't combine symmetry transformations and adding wavefunctions.")
+        endif
+      endif
+      if($EXPANDX .and. sym_transfo_needed .and. nx .ne. 2*filenx) then
+        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.')
+      endif
+      if($EXPANDY .and. sym_transfo_needed .and. ny .ne. 2*fileny) then
+        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.')
+      endif
+      if($EXPANDZ .and. sym_transfo_needed .and. nz .ne. 2*filenz) then
+        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.')
+      endif
+    endif
     call h5close_f(h5ferr)
 
     call stop_timer(T_wfinput)
@@ -1279,8 +1410,9 @@ module IO_wf
     call hdf5_read_attr_integer(file_id, 'ny', fileny)
     call hdf5_read_attr_integer(file_id, 'nz', filenz)
 
-    ! Read dx from file; note that information on dy and dz is discarded  
     call hdf5_read_attr_double( file_id, 'dx', filedx)
+    call hdf5_read_attr_double( file_id, 'dy', filedy)
+    call hdf5_read_attr_double( file_id, 'dz', filedz)
 
     ! Number of wavefunctions for neutrons and protons
     call hdf5_read_attr_integer(file_id, 'nwn', filenwn)

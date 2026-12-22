@@ -84,11 +84,9 @@ module wavefunctions
  use nil8
  use timing
 
-#if(USE_MPI > 0)
-  use geninfo
-  ! This include statement is not particularly elegant, but appending it with an 
-  ! 'only'-list seems to generate behaviour that is not consistent across compilers.
-#endif
+ ! GenInfo is used directly: derivatives imports the mesh geometry only,
+ ! so its former blanket re-export of GenInfo is gone.
+ use geninfo
 
  implicit none 
  
@@ -181,7 +179,8 @@ module wavefunctions
  integer, parameter   :: Blocks                  = 8  ! This can always be fixed
  integer              :: HFBlocks(Blocks)        = 0
  integer              :: HFBlocks_global(Blocks) = 0
- integer              :: nwn = 6, nwp = 6, nwt = 12, nwt_local =12
+ !Negative nwn/nwp signal "take the spwf counts from the wavefunction file"
+ integer              :: nwn = -1, nwp = -1, nwt = -2, nwt_local = -1
  integer, allocatable :: rank_map(:), spwf_map(:), spwf_inverse(:)
  ! The number of MPI ranks assigned to each symmetry block
  integer              :: ranks_per_block(Blocks)
@@ -923,7 +922,7 @@ end subroutine loadbalance
     call initialise_wavefunctions(HFPsi,                                &
     &              kparz,spenergies,nshells_ev,nshells_ev-1,            &
     &              ININWT,ININWP,ININWN,floor(neutrons),floor(protons), &
-    &              ININX,ININY,ININZ,dx,osc_freq,spwf_map)
+    &              ININX,ININY,ININZ,dx,dy,dz,osc_freq,spwf_map)
 
     ! Based on the information in kparz, we construct the correct symmetry 
     ! properties and initialize the GLOBAL sizes of the symmetry blocks.
@@ -949,7 +948,7 @@ end subroutine loadbalance
     call initialise_wavefunctions(HFPsi,                                &
     &              kparz,spenergies,nshells_ev,nshells_ev-1,            &
     &              ININWT,ININWP,ININWN,floor(neutrons),floor(protons), &
-    &              ININX,ININY,ININZ,dx,osc_freq,spwf_map)
+    &              ININX,ININY,ININZ,dx,dy,dz,osc_freq,spwf_map)
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! b) and now we go on to populate more symmetry information
@@ -1035,7 +1034,7 @@ end subroutine loadbalance
   end subroutine iniwavefunctions
 
   subroutine randomspwfs(psi,par,spe,nshells_even, nshells_odd, &
-  &                      nw,nwp,nwn,neut,prot,mx,my,mz,dx,osc_freq,map)
+  &                      nw,nwp,nwn,neut,prot,mx,my,mz,dx,dy,dz,osc_freq,map)
      !--------------------------------------------------------------------------
      ! Generate a set of single-particle wavefunctions randomly. 
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1056,7 +1055,7 @@ end subroutine loadbalance
      !--------------------------------------------------------------------------
      real(KIND=dp), allocatable, intent(inout) :: psi(:,:,:), spe(:)
      real(KIND=dp)                             :: trash(mv,4), scalar_trash
-     real(KIND=dp), intent(in)                 :: dx, osc_freq(3)
+     real(KIND=dp), intent(in)                 :: dx, dy, dz, osc_freq(3)
      integer, intent(inout), allocatable       :: par(:)
      integer, intent(in)                       :: nw,nwn,nwp,mx,my,mz,neut,prot
      integer, intent(in)                       :: nshells_even, nshells_odd
@@ -1066,7 +1065,7 @@ end subroutine loadbalance
      integer, allocatable                      :: seed(:)
      !---------------------------------------------------------------------------
      ! Use these dummy arguments to stop compiler complaints
-     scalar_trash = mx*my*mz*dx*product(osc_freq)*nshells_even*nshells_odd
+     scalar_trash = mx*my*mz*dx*dy*dz*product(osc_freq)*nshells_even*nshells_odd
      scalar_trash = neut * prot
 
      if(allocated(par)) deallocate(par)

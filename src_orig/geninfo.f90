@@ -67,7 +67,8 @@ module GenInfo
   integer, parameter                     :: reduZ = $REDUZ
   !-----------------------------------------------------------------------------
   !Number of points in every direction and total number of points
-  integer :: nx = 30, ny = 30, nz = 30, mv
+  !The -1 sentinels signal "read from the wavefunction file" on restarts
+  integer :: nx = -1, ny = -1, nz = -1, mv
   !-----------------------------------------------------------------------------
   !Number of protons and neutrons in the nucleus
   real(KIND=dp) :: Neutrons = 10, Protons = 10
@@ -76,9 +77,12 @@ module GenInfo
   ! .... which is signalled by this particular flag
   logical       :: fixfermi = .false.
   !-----------------------------------------------------------------------------
-  ! Line element and volume element of the box. dx is in fm, dv in fm^3.
-  real(KIND=dp)  :: dx = 0.8_dp
-  real(KIND=dp)  :: dv = (0.8_dp**3)*(2**$NUMSYM)
+  ! Line element and volume element of the box. dx, dy and dz are in fm, dv in fm^3.
+  ! A negative dx is the sentinel for "read from the wavefunction file";
+  ! a negative dy or dz means "default to dx".
+  real(KIND=dp)  :: dx = -1.0_dp
+  real(KIND=dp)  :: dy = -1.0_dp, dz = -1.0_dp
+  real(KIND=dp)  :: dv
   !-----------------------------------------------------------------------------
   ! k_sh -- shift of the wavefunctions to be periodic
   real(KIND=dp) :: k_shx, k_shy, k_shz
@@ -235,7 +239,7 @@ contains
     &                  energy_prec, moment_prec, disp_prec, pairing_prec,      &
     &                  store_derivatives, fermi_prec, block_factor_row,        &
     &                  block_factor_col, simulate_spherical_bc, angmom_prec
-    Namelist /mesh/ nx, ny, nz, dx
+    Namelist /mesh/ nx, ny, nz, dx, dy, dz
 
     if (MPI_rank == 0) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -286,6 +290,8 @@ contains
     call MPI_BCAST(ny, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(nz, 1, MPI_integer, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(dx, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(dy, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(dz, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! content of /nucleus/ namelist
     ! a) particle numbers
@@ -312,13 +318,30 @@ contains
     call MPI_BCAST(block_factor_col, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 #endif
 
-    ! Some bookkeeping operations, to be executed by all MPIranks
+    ! dy and dz default to dx when not specified; done in setup_mesh, which
+    ! also owns the derived quantities (mv, dv, k_sh) since restarts may
+    ! take the mesh from a wavefunction file.
+  end subroutine ReadGenInfo
+
+  subroutine setup_mesh()
+    !---------------------------------------------------------------------------
+    ! Computes the quantities derived from the mesh: the total number of mesh
+    ! points, the volume element, the periodic-shift parameters and the mesh
+    ! coordinates themselves.
+    !
+    ! This is kept apart from ReadGenInfo because restarts may take the mesh
+    ! from a wavefunction file, in which case the mesh is only known after
+    ! all namelists have been read.
+    !---------------------------------------------------------------------------
+
+    if (dy <= 0.0_dp) dy = dx
+    if (dz <= 0.0_dp) dz = dx
     mv = nx*ny*nz
-    dv = (dx**3)*(2**$NUMSYM)
+    dv = dx*dy*dz*(2**$NUMSYM)
     ! NS: Shift of the wavefunctions applied
     k_shx = pi/($LINESIZEX*dx)
-    k_shy = pi/($LINESIZEY*dx)
-    k_shz = pi/($LINESIZEZ*dx)
+    k_shy = pi/($LINESIZEY*dy)
+    k_shz = pi/($LINESIZEZ*dz)
 
     call inimesh(meshx, meshy, meshz, nx, ny, nz, meshgrid, 0.0d0, 0.0d0, 0.0d0)
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -327,7 +350,7 @@ contains
     call inimesh(meshx_shifted, meshy_shifted, meshz_shifted, nx, ny, nz, &
     &            meshgrid_shifted, 0.0d0, 0.0d0, 0.0d0)
 
-  end subroutine ReadGenInfo
+  end subroutine setup_mesh
 
   function vector_product(mu) result(indices)
     !---------------------------------------------------------------------------
@@ -398,15 +421,15 @@ contains
     if (reduY == 1) then
       startY = 1/2.0_dp
     else
-      startY = -(my/2 - 1/2.0_dp) - shifty/dx
-      ! divided by dx, because we will multiply after
+      startY = -(my/2 - 1/2.0_dp) - shifty/dy
+      ! divided by dy, because we will multiply after
     end if
 
     if (reduZ == 1) then
       startZ = 1/2.0_dp
     else
-      startZ = -(mz/2 - 1/2.0_dp) - shiftz/dx
-      ! divided by dx, because we will multiply after
+      startZ = -(mz/2 - 1/2.0_dp) - shiftz/dz
+      ! divided by dz, because we will multiply after
     end if
 
     do i = 1, mx
@@ -414,10 +437,10 @@ contains
     end do
 
     do i = 1, my
-      y(i) = (starty + (i - 1))*dx
+      y(i) = (starty + (i - 1))*dy
     end do
     do i = 1, mz
-      z(i) = (startz + (i - 1))*dx
+      z(i) = (startz + (i - 1))*dz
     end do
 
     mesh = 0
@@ -645,8 +668,8 @@ contains
     type(mesh_axis), intent(out) :: ax, ay, az
 
     ax%mesh = meshx;  ax%dx = dx;  ax%redu = reduX;  ax%s = sx
-    ay%mesh = meshy;  ay%dx = dx;  ay%redu = reduY;  ay%s = sy
-    az%mesh = meshz;  az%dx = dx;  az%redu = reduZ;  az%s = sz
+    ay%mesh = meshy;  ay%dx = dy;  ay%redu = reduY;  ay%s = sy
+    az%mesh = meshz;  az%dx = dz;  az%redu = reduZ;  az%s = sz
 
   end subroutine fold_mesh_axes
 end module GenInfo

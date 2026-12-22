@@ -32,6 +32,13 @@ module SCFiteration
   use functional
   use densities
   use evolution, only : locking_treshold, diagsphamil
+#if(USE_MPI > 0)
+  ! The MPI entities of the parameter broadcasts below, reached through
+  ! GenInfo's re-export chain before the split of the densities imports;
+  ! imported directly now.
+  use geninfo, only : MPI_RANK
+  use mpi_f08, only : MPI_Bcast, MPI_COMM_WORLD, MPI_INTEGER, MPI_REAL8
+#endif
 
   implicit none
   

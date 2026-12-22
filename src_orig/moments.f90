@@ -292,6 +292,9 @@ module moments
   ! Default values are the ones from K. Rutz et al, Nucl. Phys. A590 (1995) 690
   !-----------------------------------------------------------------------------
   real(KIND=dp) :: radd = 4._dp,acut=0.4_dp, cutfac = 10.0d0
+  ! Reference radius (fm) for beta_lm; 0 (default) = 1.2 * A**(1/3).
+  ! Set R0 > 0 to override, e.g. a cell radius in pasta calculations.
+  real(KIND=dp) :: R0 = 0.0_dp
   !-----------------------------------------------------------------------------
   !Cutoff function
   ! For 1) Neutrons, 2) Protons
@@ -356,8 +359,8 @@ contains
 
     6 format ('Cutoff parameters')
     7 format ('  CutoffType = ', i2)
-   71 format ('  Spherical cutoff' )
-   72 format ('  Density dependent cutoff')
+   71 format ('  Density dependent cutoff')
+   72 format ('  Spherical cutoff' )
    73 format ('  No cutoff')
     8 format ('  radd       = ', e9.2,/, &
     &         '  acut       = ', e9.2,/, &
@@ -433,7 +436,7 @@ contains
     ! multipole moments Qlm and the dimensionless Blm.
     ! 
     !  Beta_lm  = 4 * pi /( 3 * R_0**l * A) < Q_{lm} >
-    !           where R0 = 1.2A**(1/3)
+    !           where R0 = 1.2A**(1/3), unless R0 is set in MomentParam
     !
     ! Note: the routine returns zero as a safeguard when particles == 0.
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -452,8 +455,12 @@ contains
     integer, intent(in)       :: ell
     real(KIND=dp)             :: R
   
-    ! Reference radius of a liquid drop: R_0 A^{1/3} with R_0 = 1.2 fm
-    R      = 1.2d0 * A**(1.0_dp/3.0_dp)
+    ! Reference radius: the MomentParam R0 if set, else the liquid drop
+    if(R0 .gt. 0.0_dp) then
+      R = R0
+    else
+      R = 1.2d0 * A**(1.0_dp/3.0_dp)
+    endif
     
     if(particles .gt. 0.0d0) then
       factor = 4.0_dp * pi /(3.0_dp * R**ell * particles)
@@ -752,7 +759,17 @@ $NTR    enddo
               enddo
             enddo
           enddo
-
+        elseif(current%l .eq. -4) then
+          ! Fourth radial moment
+          do k=1,nz
+            do j=1,ny
+              do i=1,nx
+                harm_3D(i,j,k) = (meshx_shifted(i)**2 &
+                &              + meshy_shifted(j)**2 &
+                &              + meshz_shifted(k)**2)**2
+              enddo
+            enddo
+          enddo
         endif
       endif
     enddo
@@ -1295,8 +1312,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       linear_den(k) = sum(DBLE(den(:,:,k))) ! DBLE ensures conversion to real 
                                             ! for FAM calculations
     enddo
-    ! Volume element is dx^2  * factors 2 for symmetry
-    linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+    ! Volume element is dx*dy * factors 2 for symmetry
+    linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
     
     ! Determine limits for z_0: between the maxima of the density along the 
     !  negative and positive z-axis
@@ -1369,16 +1386,16 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       do k=1,nz
         linear_den(k) = sum(den(:,:,k))
       enddo
-      ! Volume element is dx^2  * factors 2 for symmetry
-      linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+      ! Volume element is dx*dy * factors 2 for symmetry
+      linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
       Tocalculate%value(it) = calc_neck(linear_den, z0)
     enddo
     ! Charge density
     do k=1,nz
       linear_den(k) = sum(R%chargedensity(:,:,k))
     enddo
-    ! Volume element is dx^2  * factors 2 for symmetry
-    linear_den = linear_den *dx**2 * 2**(reduX) * 2**(reduY)
+    ! Volume element is dx*dy * factors 2 for symmetry
+    linear_den = linear_den *dx*dy * 2**(reduX) * 2**(reduY)
 
     ToCalculate%ChargeValue = calc_neck(linear_den, z0)
     !---------------------------------------------------------------------------
@@ -1428,135 +1445,9 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       gauss2 = exp(-(meshz + z0)**2/(neck_length**2))
       neck   = neck + sum(linear_den * gauss2) 
     endif
-    neck = neck * dx ! Volume element
+    neck = neck * dz ! Volume element
   end function calc_neck
-!-------------------------------------------------------------------------------
-! These routines were nice in theory, but in practice often fail to converge.
-!-------------------------------------------------------------------------------
-!    function minimize_z0(linear_den, zmin, zmax) result(z0)
-!      !-------------------------------------------------------------------------
-!      ! Find the parameter z0  such that 
-!      !       int dz exp(-[z - z0]^2/a^2) rho(z)
-!      ! is minimal. 
-!      !  a            ->  neck_length, a parameter.
-!      !  rho(z)       ->  a 'linear' density
-!      !  [zmin, zmax] ->  interval to search for
-!      !
-!      ! Input:
-!      !   linear_den :  linear density
-!      !   zmin, zmax : bounds on the interval
-!      !-------------------------------------------------------------------------
-!      integer       :: iter
-!      real(KIND=dp) :: z0, grad, neck, hess, stepsize
-!      real(KIND=dp), intent(in) :: linear_den(:), zmin, zmax
 
-!      print *, 'ENTRY', zmax, zmin
-!      print *, 'LINEAR DEN', linear_den
-!      print *, sum(linear_den) *dx * 2
-!      z0 = zmax ! starting point
-
-!      do iter=1,100
-!        grad = grad_z0(linear_den, z0)
-!        neck = calc_neck(linear_den, z0)
-!        hess = hess_z0(linear_den,z0)
-
-!        print *, 'ITER', iter, z0, grad, hess, neck
-!        if(hess .gt. 0 .and. abs(grad/hess).lt.0.2) then
-!          z0  = z0 - grad/hess
-!        else
-!          z0  = z0 - 0.1*grad
-!        endif
-!        print *, z0
-!        if(abs(grad).lt. 1e-9) exit     ! converge to within 0.01 fm
-!        if(z0 .ge. zmax ) exit    
-!!        if(z0 .le. zmin ) exit    
-!      enddo
-!      if(iter.eq.101) then  
-!        print *, "Minimization of z0 did not succeed."
-!        print *, "Calculation of expectation value of neck operator compromised."
-!      endif
-
-!  end function minimize_z0
-!  function grad_z0(linear_den, z0)
-!    !---------------------------------------------------------------------------
-!    ! Calculate the gradient of the expectation value of a neck operator 
-!    ! centered at z0 for a given linear density with respect to z0.
-!    ! 
-!    !  \nabla_{z0} <Q_N> = 2 a^{-2} int dz (z-z0) exp(-[z - z0]^2/a^2) rho(z)
-!    !
-!    ! This is a separate function, because there is a gotcha: even if the 
-!    ! nuclear configuration is symmetric, the integrand is not when z_0 is 
-!    ! different from zero. Hence the need to explicitly integrate over both the 
-!    ! part of the axis that is represented (positive z) and the part that is 
-!    ! not (negative z).
-!    ! 
-!    ! Input :
-!    !   linear_den : linear density
-!    !   z0         : location of the neck
-!    !
-!    ! Output:
-!    !   grad_z0    : \nabla_{z0} <Q_N>
-!    !---------------------------------------------------------------------------
-!    real(KIND=dp)              :: grad_z0
-!    real(KIND=dp), allocatable :: gauss1(:), gauss2(:)
-!    real(KIND=dp), intent(in)  :: z0, linear_den(:)
-!  
-!    gauss1   = exp(-(meshz - z0)**2/(neck_length**2))
-!    if(reduz .eq. 1) then
-!      gauss2 = exp(-(meshz + z0)**2/(neck_length**2))
-!    else
-!      gauss2 = 0.0
-!    endif
-!    grad_z0 = &
-!    &         2.0/(neck_length**2) * sum(linear_den * gauss1 * ( meshz - z0)) 
-!    grad_z0 = grad_z0 + &
-!    &         2.0/(neck_length**2) * sum(linear_den * gauss2 * (-meshz - z0)) 
-!    grad_z0 = grad_z0 * dx 
-!  
-!  end function grad_z0
-
-!  function hess_z0(linear_den, z0)
-!    !---------------------------------------------------------------------------
-!    ! Calculate the second derivative of the expectation value of a neck 
-!    ! operator centered at z0 for a given linear density with respect to z0.
-!    ! 
-!    ! \nabla^2_{z0} <Q_N> = - 2 a^{-2} int dz          exp(-[z - z0]^2/a^2) rho(z)
-!    !                     +   4 a^{-4} int dz (z-z0)^2 exp(-[z - z0]^2/a^2) rho(z)
-!    !
-!    ! This is a separate function, because there is a gotcha: even if the 
-!    ! nuclear configuration is symmetric, the integrand is not when z_0 is 
-!    ! different from zero. Hence the need to explicitly integrate over both the 
-!    ! part of the axis that is represented (positive z) and the part that is 
-!    ! not (negative z).
-!    ! 
-!    ! Input :
-!    !   linear_den : linear density
-!    !   z0         : location of the neck
-!    !
-!    ! Output:
-!    !   hess_z0    : \nabla^2_{z0} <Q_N>
-!    !---------------------------------------------------------------------------
-!    real(KIND=dp)              :: hess_z0
-!    real(KIND=dp), allocatable :: gauss1(:), gauss2(:)
-!    real(KIND=dp), intent(in)  :: z0, linear_den(:)
-!  
-!    gauss1   = exp(-(meshz - z0)**2/(neck_length**2))
-!    if(reduz .eq. 1) then
-!      gauss2 = exp(-(meshz + z0)**2/(neck_length**2))
-!    else
-!      gauss2 = 0.0
-!    endif
-!    hess_z0 =        -2.0/(neck_length**2) * sum(linear_den * gauss1) 
-!    hess_z0 =hess_z0 -2.0/(neck_length**2) * sum(linear_den * gauss2) 
-
-!    hess_z0 = hess_z0 + &
-!    &         4.0/(neck_length**4) * sum(linear_den * gauss1 * ( meshz - z0)**2)
-!    hess_z0 = hess_z0 + & 
-!    &         4.0/(neck_length**4) * sum(linear_den * gauss2 * (-meshz - z0)**2)
-
-!    hess_z0 = hess_z0 * dx  
-!  end function hess_z0
-  
   subroutine CalcBeta(Mom)
   !-----------------------------------------------------------------------------
   ! Function that calculates the beta_lm deformation parameters associated with
@@ -1587,26 +1478,31 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     !---------------------------------------------------------------------------
     type(Moment),pointer :: Q20, RQ22 , IQ22, RQ21, IQ21
     integer              :: i
+    real(KIND=dp)        :: Q20val(2), RQ22val(2)
 
     ! Finding the moments. Note that moments that are not allowed will not be
     ! found and the pointers will be null.
     Q20 =>FindMoment(2,0,.false.     )
-    RQ21=>FindMoment(2,1,.false., Q20)
-    IQ21=>FindMoment(2,1,.true. , Q20)
-    RQ22=>FindMoment(2,2,.false., Q20)
-    IQ22=>FindMoment(2,2,.true. , Q20)
+    RQ21=>FindMoment(2,1,.false.     )
+    IQ21=>FindMoment(2,1,.true.      )
+    RQ22=>FindMoment(2,2,.false.     )
+    IQ22=>FindMoment(2,2,.true.      )
 
     QCartesian = 0.0_dp
+    Q20val  = 0.0_dp
+    RQ22val = 0.0_dp
+    if(associated(Q20))  Q20val  = Q20%Value
+    if(associated(RQ22)) RQ22val = RQ22%Value
 
     !Cartesian Moments
     do i=1,2
       ! a) Diagonal elements
       QCartesian(1,1,i) = - (sqrt(5.0_dp/( 4.0_dp * pi)))**(-1)  * &
-      &         ( Q20%Value(i) - sqrt(6.0_dp) * RQ22%Value(i) )
+      &         ( Q20val(i) - sqrt(6.0_dp) * RQ22val(i) )
       QCartesian(2,2,i) = - (sqrt(5.0_dp/( 4.0_dp * pi)))**(-1)  * &
-      &         ( Q20%Value(i) + sqrt(6.0_dp) * RQ22%Value(i) )
+      &         ( Q20val(i) + sqrt(6.0_dp) * RQ22val(i) )
       QCartesian(3,3,i) =   (sqrt(5.0_dp/(16.0_dp * pi)))**(-1)  * &
-      &           Q20%Value(i)
+      &           Q20val(i)
 
       ! b) Off-diagonal elements
       if(associated(RQ21)) then
@@ -1837,12 +1733,14 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
   
     integer             :: iostat, iteration
     integer             :: l,m, ConstraintType, isoswitch
-    real(KIND=dp)       :: Constraint, iq1=-1000000d0, iq2=-1000000d0, Intensity
+    real(KIND=dp)       :: Constraint, Beta_lm, fac, Intensity
+    real(KIND=dp)       :: iq1=-1000000d0, iq2=-1000000d0
     real(KIND=dp)       :: scalefactor = 1.0d0, intensityfactor = 1.0d0
+    real(KIND=dp), parameter :: unset = 1.0d30
     logical             :: MoreConstraints=.false., Impart, MultfromFile
-    logical             :: continue
+    logical             :: continue, legacy_set
     type(Moment),pointer      ::  Current
-    real(KIND=dp), allocatable:: LegacyCon(:)
+    real(KIND=dp)       :: LegacyCon(2)
 #if(USE_MPI>0)
     integer                   :: mpi_err
 #endif
@@ -1850,6 +1748,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     NameList /MomentParam/                                                     &
     &           MaxMoment,                                  &  ! General options
     &           radd, acut, cutfac, cutofftype,             &  ! Cutoff options
+    &           R0,                                         &  ! beta_lm reference radius
     &           ContinueAll,                                &
     &           follow_COM, maxmoment_mag, maxmoment_divJ,  &
     &           neck_length,                                &  
@@ -1857,7 +1756,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       
     NameList /MomentConstraint/                                                &
     &          l,m, Impart,                    & ! Defining the multipole moment 
-    &          Constraint,Intensity, ConstraintType, & ! Defining the constraint 
+    &          Constraint,Beta_lm,Intensity, ConstraintType, & ! Defining the constraint 
     &          iq1, iq2, Iteration, multfromfile, continue,                    &
     &          scalefactor, intensityfactor, isoswitch,                        &
     &          MoreConstraints        ! Signal that more constraints will follow
@@ -1905,6 +1804,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     call MPI_Bcast(acut      , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(cutfac    , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(cutofftype, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(R0        , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
 #endif
 
     !Initialising the linked list containing all multipole moments
@@ -1934,8 +1834,9 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       !-----------------------------------------------------------------------
       ! Initialisation
       l=0; m=0; Impart=.false.  ; Intensity      = 0.0_dp
-      Constraint=0.0_dp         ; MoreConstraints=.false.   
+      Constraint=unset          ; Beta_lm=unset ; MoreConstraints=.false.   
       ConstraintType=2          ; MultfromFile   =.false. ; continue = .false.
+      legacy_set = .false.
       iq1=-1000000_dp           ; iq2=-1000000_dp ; iteration = -1 
       scalefactor = 1.0d0       ; intensityfactor = 1.0d0
       isoswitch   = 0
@@ -1979,6 +1880,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
 
       ! b) constraints
       call MPI_Bcast(constraint     , 1, MPI_REAL8  ,0,MPI_COMM_WORLD,mpi_err)
+      call MPI_Bcast(Beta_lm        , 1, MPI_REAL8  ,0,MPI_COMM_WORLD,mpi_err)
       call MPI_Bcast(intensity      , 1, MPI_REAL8  ,0,MPI_COMM_WORLD,mpi_err)
       call MPI_Bcast(iq1            , 1, MPI_REAL8  ,0,MPI_COMM_WORLD,mpi_err)
       call MPI_Bcast(iq2            , 1, MPI_REAL8  ,0,MPI_COMM_WORLD,mpi_err)
@@ -2019,8 +1921,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
         endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         ! Convert (iq1, iq2) input into Q20, Q22
-        allocate(LegacyCon(2))
         LegacyCon = LegacyQuad(iq1,iq2)
+        legacy_set = .true.
       endif
       !-----------------------------------------------------------------------
       ! Setting the parameters of this multipole moment
@@ -2040,16 +1942,38 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       if(ConstraintType.ne.0) then
           !-------------------------------------------------------------------
           ! Deal with legacy input
-          if( allocated(LegacyCon)                                       &
+          if( legacy_set                                         &
           &  .and. l.eq. 2 .and. m.eq.2 .and. .not. Impart) then
              ! Constraint on Q22 as dictated by iq1/iq2
              Current%Constraint    = LegacyCon(2)
-          elseif(allocated(LegacyCon)                                    &
+          elseif(legacy_set                                      &
           &  .and. l.eq. 2 .and. m.eq.0 .and. .not. Impart) then
             ! Constraint on Q20 as dictated by iq1/iq2
             Current%Constraint     = LegacyCon(1)
           else
-            Current%Constraint = Constraint
+            ! Constraint in Q_lm units; Beta_lm is the dimensionless
+            ! deformation, converted with the same factor as the output
+            if(Beta_lm.ne.unset) then
+              if(Constraint.ne.unset) then
+                call stp('Specify either Constraint or Beta_lm, not both.')
+              endif
+              select case(isoswitch)
+              case(0)
+                fac = Multipolefactor(neutrons+protons, neutrons+protons, l)
+              case(1)
+                fac = Multipolefactor(neutrons, neutrons+protons, l)
+              case(2)
+                fac = Multipolefactor(protons, neutrons+protons, l)
+              end select
+              if(fac.eq.0.0_dp) then
+                call stp('Beta_lm constraint with zero particle number.')
+              endif
+              Current%Constraint = Beta_lm/fac
+            elseif(Constraint.ne.unset) then
+              Current%Constraint = Constraint
+            else
+              Current%Constraint = 0.0_dp
+            endif
           endif
           Current%MultFromFile = MultFromFile
           Current%Continue     = Continue
@@ -2796,7 +2720,7 @@ $NTR endif
            &    (rho_3d(i,j+1,k,it).ge.Treshold(it)))) then
             !In this case the surface lies somewhere between j and j+1
             InterY = Y +                                                       &
-            & dx*(Treshold(it)-rho_3d(i,j,k,it))/                              &
+            & dy*(Treshold(it)-rho_3d(i,j,k,it))/                              &
             & (rho_3d(i,j+1,k,it)-rho_3d(i,j,k,it))
             T = T + 1
             Surface(1,T) = X
@@ -2811,7 +2735,7 @@ $NTR endif
            &   (rho_3d(i,j,k+1,it).ge.Treshold(it)) ) ) then
             !In this case the surface lies somewhere between k and k+1
             InterZ = Z +                                                       &
-            & dx*(Treshold(it)-rho_3d(i,j,k,it))/                              &
+            & dz*(Treshold(it)-rho_3d(i,j,k,it))/                              &
             & (rho_3d(i,j,k+1,it) - rho_3d(i,j,k,it))
             T = T + 1
             Surface(1,T) = X
@@ -2953,6 +2877,9 @@ $NTR endif
     !---------------------------------------------------------------------------
     ! Finding moment.
     Mom => FindMoment(l,m,Impart)
+    if(.not.associated(Mom)) then
+      call stp('Wavefunction file holds a moment missing from the moment list.')
+    endif
     !---------------------------------------------------------------------------
     ! Assigning correct values
     if(ContinueAll  .or. mom%continue) then    
@@ -2976,8 +2903,7 @@ $NTR endif
     integer, intent(in)       :: Ochan
     integer                   :: io
 
-    io = 0
-    write(OChan)                Mom%l,Mom%m,Mom%Impart, Mom%constrainttype,  &
+    write(OChan, iostat=io)     Mom%l,Mom%m,Mom%Impart, Mom%constrainttype,  &
     &                           Mom%value, Mom%constraint,Mom%deviation,     &
     &                           Mom%multiplier, Mom%Intensity       
     
@@ -3018,8 +2944,8 @@ $NTR endif
                             print 2, 'Im', current%l, current%m
                     else
                             print 2, 'Re', current%l, current%m
-                            print 3, iter
                     endif
+                    print 3, iter
                     print 4
             endif
     enddo
@@ -3053,11 +2979,9 @@ $NTR endif
     !---------------------------------------------------------------------------
     ! We calculate the center-of-mass coordinates of the nucleus.
     !
-    ! Note that 
-    ! * Currently implemented symmetries imply that <x> = 0 and <y> = 0  
-    ! * We don't bother with selecting on a combination of 
-    !      (symmetries, quantisation axis)
-    !   we simply check which of the possible Q_1m exists and use that.
+    ! Note that
+    ! * Currently implemented symmetries imply that <x> = 0 and <y> = 0,
+    !   so only the z-coordinate follows from the Q10 moment.
     !---------------------------------------------------------------------------
     type(DensityVector), intent(in) :: R
     real(KIND=dp), intent(out)      :: shiftx, shifty, shiftz
@@ -3070,28 +2994,6 @@ $NTR endif
     fac    = sqrt(4.0d0 * pi/3.0d0) ! prefactor between z and Q10
     
     Q1m=>Findmoment(1,0,.false.)
-    if(associated(Q1m)) then
-      if(follow_com ) then
-        call Q1m%calculate(Q1m,R)
-        C = sum(Q1m%value)
-      else
-        C = Q1m%constraint
-      endif
-      shiftz = C/(protons+neutrons) * fac
-    endif
-
-    Q1m=>Findmoment(1,1,.false.)
-    if(associated(Q1m)) then
-      if(follow_com ) then
-        call Q1m%calculate(Q1m,R)
-        C = sum(Q1m%value)
-      else
-        C = Q1m%constraint
-      endif
-      shiftz = C/(protons+neutrons) * fac
-    endif
-
-    Q1m=>Findmoment(1,1,.true.)
     if(associated(Q1m)) then
       if(follow_com ) then
         call Q1m%calculate(Q1m,R)

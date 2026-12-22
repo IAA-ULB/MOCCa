@@ -70,7 +70,13 @@ See [&mesh](namelists/mesh.md) for a complete list of options.
 **Basic parameters:**
 
 - `nx`, `ny`, `nz` — number of mesh points in each Cartesian direction
-- `dx` — mesh spacing in femtometers (fm)
+- `dx`, `dy`, `dz` — mesh spacing in femtometers (fm) in each Cartesian direction; `dy` and `dz` default to `dx`, so specifying only `dx` yields a cubic mesh
+
+**Note:** when restarting from a wavefunction file, the mesh parameters may
+be omitted; they are then taken from the file. Mesh parameters that are
+specified explicitly take precedence and are checked against the file.
+When not restarting from a wavefunction file, all mesh parameters are
+mandatory.
 
 ---
 
@@ -155,7 +161,12 @@ See [&wfs](namelists/wfs.md) for a complete list of options.
 - `nwn`, `nwp` — number of neutron and proton wavefunctions
 - `osc_freq` — harmonic oscillator frequencies for Nilsson orbital generation (when starting from scratch)
 
-**Important:** These numbers must match the input `.wf` file if restarting from a previous calculation (modulo symmetry transformation rules).
+**Note:** when restarting from a wavefunction file (`.wf` or `.hdf5`), the
+spwf counts may be omitted; they are then taken from the file. With
+`AllowTransform = .true.` and `extraspwfs`, the target counts are derived
+from the file's symmetry blocks and the requested additions. Explicitly
+specified counts take precedence and are checked against the file. When
+not restarting from a wavefunction file, both counts are mandatory.
 
 ---
 
