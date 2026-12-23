@@ -321,9 +321,11 @@ $OMP_DENSITY_VARS
           &      rho(wave_global_i, wave_global_j) - rho(wave_global_j, wave_global_i))
 $TR       weight_asym = 2 * weight_asym ! <------ factor two for time-reversal symmetry
 
-          do i=1,mv
+          if (abs(weight_asym) >= 1e-10_dp) then
+            do i=1,mv
 $EXPRESSION_OFFDIAG_ANTISYMMETRIC
-          enddo
+            enddo
+          endif
         enddo
       enddo
 !$OMP END DO
@@ -376,9 +378,11 @@ $EXPRESSION_OFFDIAG_ANTISYMMETRIC
               weight_asym = 0.5d0*(rho(wave_global_i,wave_global_j) &
                                  - rho(wave_global_j,wave_global_i))
 $TR       weight_asym = 2 * weight_asym ! <------ factor two for TR symmetry
-              do i = 1, mv
+              if (abs(weight_asym) >= 1e-10_dp) then
+                do i = 1, mv
 $EXPRESSION_OFFDIAG_ANTISYMMETRIC_OTF
-              enddo
+                enddo
+              endif
             enddo
           enddo
 !$OMP END DO
