@@ -84,13 +84,14 @@ module evolution
     !---------------------------------------------------------------------------
     ! Strategy determination for the evolution of the spwfs
     ! Strategy = the "global" selection of algorithm 
-    !   IMTIME    => Gradient Descent/Imaginary Time
-    !   HEAVYBALL => Heavy-ball dynamics
-    !   HBSANE    => "Sane" heavy-ball dynamics
+    !   IMTIME        => Gradient Descent/Imaginary Time
+    !   HEAVYBALL     => Heavy-ball dynamics (reference implementation)
+    !   HEAVYBALL_BLAS=> Heavy-ball dynamics with BLAS-3 block contractions (default, serial)
+    !   HBSANE        => "Sane" heavy-ball dynamics
 #if(USE_MPI > 0)
     character(len=20) :: Strategy = 'HBSANE'
 #else
-    character(len=20) :: Strategy = 'HEAVYBALL'
+    character(len=20) :: Strategy = 'HEAVYBALL_BLAS'
 #endif
     !
     ! Orthonormalisation strategy
@@ -232,6 +233,9 @@ contains
             Evolve_subspace => Evolve_graddesc
         elseif(adjustl(Strategy) .eq. 'HEAVYBALL') then
             Evolve_subspace => Evolve_momentum
+        elseif(adjustl(Strategy) .eq. 'HEAVYBALL_BLAS' .or. &
+               adjustl(Strategy) .eq. 'HEAVYBBLAS') then
+            Evolve_subspace => Evolve_momentum_blas
         elseif(adjustl(Strategy) .eq. 'HBSANE') then
             Evolve_subspace => Evolve_momentum_sane
         else
@@ -650,8 +654,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               enddo
               call stop_timer(T_Hortho)
               ! The norm of the gradient can always be calculated as a 
-              ! convergence measure.
-              gradientnorm = gradientnorm + sum(hpsi**2)*dv
+              ! convergence measure.              gradientnorm = gradientnorm + sum(hpsi**2)*dv
             endif
 
             !-------------------------------------------------------------------
@@ -787,7 +790,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       type(PotentialVector), intent(in) :: F
       integer, intent(in)        :: iteration
-      integer                    :: si, m, B, N, iso, wave, inner_iter
+      integer                    :: si, m, B, N, iso, wg, inner_iter
       real(KIND=dp), allocatable :: hpsi(:,:,:)
       logical                    :: on_the_fly = .false.
 #if(USE_MPI > 0)
@@ -814,7 +817,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           N = HFBlocks(B) ; if(N.eq.0) cycle
           iso = -1        ; if(B.gt.4) iso = +1
           allocate(hpsi(mv,4,N))
-          wave = spwf_map(si+1)-1 !  global index = wave +1 , local_index = si+1
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Obtain the action of the s.p.h. on the spwfs using precomputed derivatives
           if(inner_iter .eq. 1) then
@@ -836,14 +838,14 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Construct the residual
           do m=1,N
-            ! TODO: replace by BLAS call
+            wg = spwf_map(si+m)
             hpsi(:,:,m)=hpsi(:,:,m) - sum(hpsi(:,:,m)*HFpsi(:,:,si+m))*dv*HFPsi(:,:,si+m)
-            dispersions(wave+m) =sum(hpsi(:,:,m)**2)*dv
+            dispersions(wg) = sum(hpsi(:,:,m)**2)*dv
             select case(pairingtype)
             case(0,1)
-                d2h          = d2h + rho_can(si+m)*dispersions(si+m)
+                d2h          = d2h + rho_can(wg)*dispersions(wg)
             case(2)
-                d2h          = d2h + rho_pairing(si+m,si+m)*dispersions(si+m)
+                d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
             end select
           enddo
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -890,6 +892,280 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       call stop_timer(T_evolution)
     end subroutine Evolve_momentum_sane 
+
+    subroutine Evolve_momentum_blas(F, iteration)
+      !-----------------------------------------------------------------------
+      ! Evolution of the single-particle wavefunctions in memory through
+      ! heavy-ball dynamics, using BLAS-3 operations for the block contractions.
+      !
+      ! Alternate to Evolve_momentum with identical mathematical semantics,
+      ! but the O(N^2) hand-rolled loops over wave pairs are replaced by
+      ! DGEMM calls over each symmetry block:
+      !
+      !   1. sphamil matrix elements: sphamil(wg2,wg) = <psi_wg2|h|psi_wg> * dv
+      !      becomes one DGEMM per block on the (mv*4, N) reshaped arrays.
+      !   2. Gradient orthogonalisation (non-diagsphamil):
+      !      hpsi -= sum_j sphamil(wg,wg2) |psi_wg2> becomes one DGEMM per block.
+      !   3. Momentum and wavefunction updates remain axpy sweeps.
+      !
+      ! Locking, diagsphamil, PASTA and HF-transfo logic mirrors Evolve_momentum.
+      ! MPI is not supported (same restriction as Evolve_momentum).
+      !-----------------------------------------------------------------------
+      use wavefunctions
+
+      external :: DSYEV
+
+      type(PotentialVector), intent(in) :: F
+      type(PotentialVector)             :: Fcombined
+      integer, intent(in)               :: iteration
+
+      integer               :: wave, B, si, N, wg, wg2, lwork, ifail
+      integer               :: N_active, ai, aj, der_index, iso
+      integer, allocatable  :: active_list(:), order_indices(:)
+      logical               :: on_the_fly, all_lower_converged
+      real(KIND=dp), allocatable :: work(:)
+      real(KIND=dp), allocatable :: hpsi_block(:,:,:)
+      real(KIND=dp), allocatable :: sph_block(:,:)
+      real(KIND=dp), allocatable :: psi_mat(:,:)
+      real(KIND=dp), allocatable :: hpsi_mat(:,:)
+
+      call start_timer(T_evolution)
+
+      if(.not.allocated(Momentum_Updates)) then
+        allocate(Momentum_Updates(nx*ny*nz,4,nwt_local))
+        Momentum_Updates = 0.0_dp
+      endif
+
+      if(.not.allocated(sphamil)) then
+        allocate(sphamil(nwt,nwt)) ; sphamil = 0.0d0
+      endif
+
+      ! Locking: a spwf is locked if all lower-energy spwfs in its block
+      ! have dispersion below locking_treshold.
+      locked = .false.
+      if(locking_treshold > 0) then
+        si = 0
+        do B=1,8
+          N = HFBlocks(B)
+          if(N.eq.0) cycle
+          allocate(order_indices(N))
+          order_indices = OrderSpwfsSym(B)
+          do ai=1,N
+            all_lower_converged = .true.
+            do aj=1,ai
+              if(dispersions(order_indices(aj)) > locking_treshold) then
+                all_lower_converged = .false.
+              endif
+            enddo
+            if(all_lower_converged) locked(order_indices(ai)) = .true.
+          enddo
+          deallocate(order_indices)
+          si = si + N
+        enddo
+      endif
+
+      if(EstimateParams) call IterativeEstimation(F,iteration)
+
+      si           = 0
+      gradientnorm = 0.0_dp
+      d2h          = 0.0_dp
+
+      do wave=1,nwt
+        if(locked(wave)) cycle
+        hftransfo(wave,:) = 0.0d0
+        hftransfo(:,wave) = 0.0d0
+        spenergies(wave)  = 0.0d0
+        dispersions(wave) = 0.0d0
+        sphamil(wave,:)   = 0.0d0
+        sphamil(:,wave)   = 0.0d0
+      enddo
+
+      Fcombined = F
+      call combine_potentials(Fcombined)
+
+      do B=1,8
+        N = HFblocks(B) ; if(N.eq.0) cycle
+        iso = -1
+        if(B.gt.4) iso = +1
+
+        ! Build the list of active (unlocked) local indices in this block
+        allocate(active_list(N))
+        N_active = 0
+        do wave=si+1,si+N
+          if(.not.locked(wave)) then
+            N_active = N_active + 1
+            active_list(N_active) = wave
+          endif
+        enddo
+
+        if(N_active > 0) then
+          allocate(hpsi_block(mv,4,N_active))
+          allocate(sph_block(N_active,N_active))
+          allocate(psi_mat(mv*4,N_active))
+          allocate(hpsi_mat(mv*4,N_active))
+
+          ! Apply the s.p. Hamiltonian to each active spwf and pack into
+          ! (mv*4, N_active) matrices for DGEMM.
+          do ai=1,N_active
+            wave = active_list(ai)
+            wg = spwf_map(wave)
+
+            if(store_derivatives) then
+              on_the_fly = .false.
+              der_index  = wave
+            else
+              on_the_fly = .true.
+              der_index  = 1
+            endif
+
+            hpsi_block(:,:,ai) = apply_sphamil_prec(  &
+                hfpsi(:,:,wave),                      &
+                hfdpsi(:,:,:,der_index),              &
+                hfddpsi(:,:,:,der_index),             &
+$N3           &              hfdddpsi(:,:,:,der_index),             &
+                sx(:,wave), sy(:,wave), sz(:,wave), iso, on_the_fly, Fcombined)
+
+            psi_mat(:,ai)  = reshape(hfpsi(:,:,wave), [mv*4])
+            hpsi_mat(:,ai) = reshape(hpsi_block(:,:,ai), [mv*4])
+          enddo
+
+#if(PASTA == 0)
+          ! sphamil matrix elements: sph_block = psi_mat^T * hpsi_mat * dv
+          call DGEMM('T','N', N_active, N_active, mv*4, dv, &
+                     psi_mat, mv*4, hpsi_mat, mv*4, 0.0d0, sph_block, N_active)
+          ! In constrained runs the derivative arrays are stale with respect
+          ! to hfpsi (FeasibleProject shifts the spwfs without refreshing
+          ! them), so the raw product is not symmetric; symmetrize the block
+          ! as Evolve_momentum does: each pair keeps the matrix element
+          ! computed with the lower-index ket (mirror the lower triangle).
+          do ai=1,N_active
+            do aj=ai+1,N_active
+              sph_block(ai,aj) = sph_block(aj,ai)
+            enddo
+          enddo
+#else
+          ! PASTA: only the diagonal is needed, and it equals spenergies.
+          sph_block = 0.0d0
+#endif
+
+          ! Extract spenergies and dispersions, accumulate d2h
+          do ai=1,N_active
+            wave = active_list(ai)
+            wg = spwf_map(wave)
+#if(PASTA == 0)
+            spenergies(wg) = sph_block(ai,ai)
+#else
+            spenergies(wg) = sum(hfpsi(:,:,wave) * hpsi_block(:,:,ai)) * dv
+            sph_block(ai,ai) = spenergies(wg)
+#endif
+            dispersions(wg) = sum(hpsi_block(:,:,ai)**2)*dv - spenergies(wg)**2
+
+            select case(pairingtype)
+            case(0,1)
+              d2h = d2h + rho_can(wg)*dispersions(wg)
+            case(2)
+              d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+            end select
+          enddo
+
+#if(PASTA == 0)
+          ! Scatter sph_block into the global sphamil array
+          do ai=1,N_active
+            wg = spwf_map(active_list(ai))
+            do aj=1,N_active
+              wg2 = spwf_map(active_list(aj))
+              sphamil(wg,wg2) = sph_block(ai,aj)
+            enddo
+          enddo
+#endif
+
+          ! Construct the gradient
+          if(diagsphamil) then
+            ! hpsi -= spenergies * psi  (diagonal subtraction, per column)
+            do ai=1,N_active
+              hpsi_mat(:,ai) = hpsi_mat(:,ai) - spenergies(spwf_map(active_list(ai))) * psi_mat(:,ai)
+            enddo
+          else
+            ! hpsi -= psi * sph_block  (full orthogonalisation via DGEMM)
+            call start_timer(T_Hortho)
+            call DGEMM('N','N', mv*4, N_active, N_active, -1.0d0, &
+                       psi_mat, mv*4, sph_block, N_active, 1.0d0, hpsi_mat, mv*4)
+            call stop_timer(T_Hortho)
+            ! gradientnorm from the orthogonalised hpsi
+            do ai=1,N_active
+              gradientnorm = gradientnorm + sum(hpsi_mat(:,ai)**2)*dv
+            enddo
+          endif
+
+          ! Momentum update: mom = momentum*mom - dt/hbar * hpsi
+          do ai=1,N_active
+            wave = active_list(ai)
+            momentum_updates(:,:,wave) = momentum*momentum_updates(:,:,wave) - &
+              dt/hbar * reshape(hpsi_mat(:,ai), [mv,4])
+          enddo
+
+          ! Wavefunction update: psi += mom
+          do ai=1,N_active
+            wave = active_list(ai)
+            hfpsi(:,:,wave) = hfpsi(:,:,wave) + momentum_updates(:,:,wave)
+          enddo
+
+          deallocate(hpsi_block, sph_block, psi_mat, hpsi_mat)
+        endif
+
+        ! d2h contribution from locked wavefunctions
+        do wave=si+1,si+N
+          if(.not.locked(wave)) cycle
+          wg = spwf_map(wave)
+          select case(pairingtype)
+          case(0,1)
+            d2h = d2h + rho_can(wg)*dispersions(wg)
+          case(2)
+            d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+          end select
+        enddo
+
+        deallocate(active_list)
+        si = si + N
+      enddo
+
+      ! Bookkeeping
+      gradientnorm = sqrt(gradientnorm)
+      d2h          = d2h/(neutrons+protons)
+
+      ! Orthonormalize the new spwf basis
+      call orthonormalize
+
+#if(USE_MPI > 0)
+      call stp('Evolve_momentum_blas is not yet ready for MPI calculations.')
+#endif
+
+      ! HF transformation
+      si = 0
+      do B=1,8
+        N = HFblocks_global(B) ; if(N.eq.0) cycle
+        if(diagsphamil) then
+          do wave=1,N
+            hftransfo(si+wave,si+wave) = 1.0d0
+          enddo
+        else
+          call start_timer(T_HFdiag)
+          HFtransfo(si+1:si+N,si+1:si+N) = sphamil(si+1:si+N, si+1:si+N)
+          lwork = -1; allocate(work(1))
+          call DSYEV('V','U',N,HFtransfo(si+1:si+N,si+1:si+N),N, &
+                     spenergies(si+1:si+N),work,lwork,ifail)
+          lwork = int(work(1)); deallocate(work); allocate(work(lwork))
+          call DSYEV('V','U',N,HFtransfo(si+1:si+N,si+1:si+N),N, &
+                     spenergies(si+1:si+N),work,lwork,ifail)
+          deallocate(work)
+          call stop_timer(T_HFdiag)
+        endif
+        si = si + N
+      enddo
+
+      call stop_timer(T_evolution)
+
+    end subroutine Evolve_momentum_blas
 
     subroutine update_sphamil_constraints(sph)
         !-----------------------------------------------------------------------

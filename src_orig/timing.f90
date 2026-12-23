@@ -54,7 +54,8 @@ module timing
   !-----------------------------------------------------------------------------
   ! Timer IDs. These are set to values by add_timer().
   integer :: T_wfini, T_wfoutput, T_wfinput
-  integer :: T_derivatives, T_derivatives_can, T_evolution, T_ortho, T_MOCCa
+  integer :: T_derivatives, T_derivatives_can, T_evolution, T_ortho, T_MOCCa, T_scf
+  integer :: T_scf_book, T_scf_adj, T_scf_save, T_scf_admin
   integer :: T_subspace_rotation, T_subrot_transfo, T_subrot_diag
   integer :: T_calc_sph, T_calc_sph_me, T_update_sph
   integer :: T_densities, T_potentials, T_energy, T_pairing, T_den_ph, T_den_pp
@@ -553,6 +554,11 @@ contains
       logical, intent(in), optional :: fam
 
       call add_timer('MOCCa', T_MOCCa)
+      call add_timer('SCF iterations', T_scf)
+      call add_timer('SCF: bookkeeping', T_scf_book)
+      call add_timer('SCF: constraint/cranking adjust', T_scf_adj)
+      call add_timer('SCF: save potential history', T_scf_save)
+      call add_timer('SCF: administration', T_scf_admin)
       call add_timer('Wavefunction initialisation', T_wfini)
       call add_timer('Wavefunction output', T_wfoutput)
       call add_timer('Wavefunction reading', T_wfinput)

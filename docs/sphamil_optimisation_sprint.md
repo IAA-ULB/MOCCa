@@ -1,5 +1,64 @@
 # Sprint: apply_sphamil optimisation (branch `optimize_sphamil`)
 
+## HIGH PRIORITY (2026-12-22): the top-level MOCCa internal remainder
+
+Second opaque block from the same benchmark series (Pu240 HFB, 18^3 dx=0.8,
+5ec434f7, `results/pu240_hfb/pu240_hfb_Pu240_Elbereth_18x18dx0.80_5ec434f7.csv`):
+of the 34.9 s MOCCa total, only ~29.8 s falls under registered top-level
+timers; **~5.1 s (15%) is the top-level `(internal)`** — code running
+outside every registered timer. What it contains is currently guesswork;
+candidates are the SCF driver loop itself, per-iteration energy functional
+evaluation, SCF mixing, and I/O outside the (timed) wavefunction
+initialisation/output.
+
+Plan: instrument before optimising. Identify the SCF iteration structure
+(`src_orig/scfiteration.f90`) and register timers for the un-timed stages
+between the existing ones (energy evaluation, mixing, whatever the driver
+does per iteration), re-run the Pu240 case, and rank. Do this together with
+the `T_Hortho`/`T_HFdiag`/matrix-element registration in the item below —
+one rerun covers both.
+
+## HIGH PRIORITY (2026-12-22): the sphamil matrix-element contraction in Evolve_momentum
+
+Benchmark evidence (Pu240 HFB, unconstrained, BXL, Elbereth, 50 iterations,
+serial OMP; records in mocca_benchmarks `results/pu240_hfb/`): after the
+canonical-basis DGEMM work landed (5ec434f7), the largest unoptimised cost
+is the untimed internal part of `T_evolution` in `Evolve_momentum`
+(`src_orig/evolution.f90`):
+
+- 18^3 dx=0.8: `T_evolution` 11.13 s = 6.70 s internal + 2.85 s
+  `Sp. Hamiltonian` + 1.58 s orthonormalization. The internal part is the
+  single largest unoptimised block in the run.
+- 16^3 dx=1.0: 7.65 s = 4.53 s internal + 2.09 + 1.02.
+
+The internal part consists of:
+
+1. the `sphamil` matrix-element construction
+   (`sphamil(wg2,wg) = sum(hfpsi(:,:,wave2) * hpsi(:,:)) * dv`,
+   per evolved spwf against all higher spwfs of its block — hand-rolled
+   reductions over the whole mesh, same shape as the contractions already
+   converted to DGEMM in the pairing-gaps and canonical-basis work);
+2. the gradient orthogonalisation loop (`T_Hortho`, same block-contraction
+   shape);
+3. the momentum and wavefunction updates (axpy sweeps, memory-bound);
+4. per-block DSYEV of the small sphamil (`T_HFdiag`).
+
+Plan, in order:
+
+- **Step 0 — instrumentation.** `T_Hortho` and `T_HFdiag` have
+  start/stop calls in `evolution.f90` but are not registered with
+  `add_timer` in `src_orig/timing.f90`, so they never appear in
+  `print_all_timers`. Register both, and add a timer around the sphamil
+  matrix-element loop (and consider one around the momentum-update axpy
+  block). Re-run the Pu240 case to split the 6.7 s internal remainder.
+- **Step 1 — BLASification.** Convert the sphamil matrix-element loop and
+  the `T_Hortho` projection loop to DGEMM/GEMV over the spwf block, as was
+  done for the gap-matrix contraction (bd6b9b02) and the canonical basis
+  transformation (14b61105, 5ec434f7). Watch the small-matrix regime: on
+  this workload OpenBLAS engages no threads (verified: OPENBLAS_NUM_THREADS
+  makes no difference at these block sizes), so the win must come from
+  removing hand-loop overhead and improving locality, not from threading.
+
 ## Scope and motivation
 
 `apply_sphamil` (in `src_orig/functional.f90`, body emitted by Hephaestos for
