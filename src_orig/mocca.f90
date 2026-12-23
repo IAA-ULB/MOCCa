@@ -46,7 +46,7 @@ contains
       use version,       only: print_header
       use derivatives,   only: inilag
       use timing,        only: start_timer, stop_timer, print_all_timers, T_MOCCa,&
-           &                   initialize_all_timers
+           &                   initialize_all_timers, T_scf
 #if(USE_MPI > 0)
       use geninfo,       only: NPROCS
       use mpi_f08
@@ -105,7 +105,9 @@ contains
       call PrintInput(file_number, input_file)
       !------------------------------------------------------------------------------
       ! Go out and try to reach convergence, only to fail time and time again....
+      call start_timer(T_scf)
       call run_mean_field(iteration, iomsg)
+      call stop_timer(T_scf)
       !------------------------------------------------------------------------------
       ! Perform analysis on the final many-body state
       ! (i) calculate and print the collective moment of inertias
@@ -325,7 +327,8 @@ contains
       ! derivatives module stopped re-exporting GenInfo.
       use geninfo,       only: MaxIter, FreezeIter
 
-      use timing,        only: start_timer, stop_timer
+      use timing,        only: start_timer, stop_timer, T_scf_book, T_scf_adj,    &
+           &                   T_scf_save, T_scf_admin
       use cranking,      only: check_cranking, crank_smooth
       use cranking,      only: updateAM, readjustCranking, check_cranking
 
@@ -347,6 +350,7 @@ contains
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! First, do some bookkeeping
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+         call start_timer(T_scf_book)
          ! (1) update the arrays containing stuff at the last iteration
          call update_E_history()
          !     Save Fermi energy
@@ -355,6 +359,7 @@ contains
          call TurnOffConstraints(iter)
          ! (3) and decide whether we are constraining stuff or not
          projectpresent = checkconstraints() .or. check_cranking()
+         call stop_timer(T_scf_book)
 
          !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Then, we update the reduced subspace spanned by our spwfs
@@ -393,6 +398,7 @@ contains
          ! Calculate the value of all multipole moments
          call CalculateMoments(Density, .true.)
          ! ...and readjust any constraints on them
+         call start_timer(T_scf_adj)
          call ReadjustAllMoments(1) ! TODO: remove the input dependence here...
          call ReadjustAllMoments(2)
          ! Update value of the average angular momentum
@@ -403,6 +409,7 @@ contains
          call updateAM(Density, .true.)
          ! .... and readjust any constraints on it
          call ReadjustCranking
+         call stop_timer(T_scf_adj)
 
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Do a double take when constraints are present: use the updated
@@ -450,7 +457,9 @@ contains
             ! Save the information to memory, throwing out older information.
             ! This information is not used in any further part of the evolution
             ! if mixingscheme = 0.
+            call start_timer(T_scf_save)
             call save_potential_history(potentials, potentials_out)
+            call stop_timer(T_scf_save)
 
             select case (mixingscheme)
             case (0)
@@ -489,7 +498,9 @@ contains
 
          call CalcEnergy(Density, Potentials, calc_expensive)
          ! Calculate the average pairing gap
+         call start_timer(T_scf_admin)
          call calc_avg_gap()
+         call stop_timer(T_scf_admin)
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Check for convergence or a failed calculation
          ! TODO: what is this?
@@ -509,6 +520,7 @@ contains
          end if
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          !  update all spwf properties first to ensure correct printout of spwfs
+         call start_timer(T_scf_admin)
 #if(PASTA == 0)
          ! the memory and CPU time requirements of these routine scale very badly...
          print_all_spwf_properties = (print_adv_spwf_properties .or. &
@@ -529,6 +541,7 @@ contains
          if (iprint == 1) then
             call full_printout(iter, convergenceachieved, print_all_spwf_properties)
          end if
+         call stop_timer(T_scf_admin)
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! Exit the loop if convergence is achieved.
          if (ConvergenceAchieved) then
