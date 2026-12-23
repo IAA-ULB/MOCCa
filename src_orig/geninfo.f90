@@ -526,9 +526,20 @@ contains
     !     msg    : character, message to display.
     !     routine: character, optional. Name of the routine from which stp
     !              was called.
+    !
+    ! Besides the human-readable message, a machine-readable tag line
+    ! "MOCCA-ERROR: <routine>: <message>" (or "MOCCA-ERROR: <message>" when
+    ! routine is absent) is printed, so error-path tests can grep a stable
+    ! tag instead of the prose.
     !---------------------------------------------------------------------------
     character(len=*), intent(in)           :: msg
     character(len=*), intent(in), optional :: routine
+
+    if (present(routine)) then
+      print '(A)', 'MOCCA-ERROR: ' // trim(routine) // ': ' // trim(msg)
+    else
+      print '(A)', 'MOCCA-ERROR: ' // trim(msg)
+    end if
 
 #if(USE_MPI>0)
     integer :: mpi_err
