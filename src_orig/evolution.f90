@@ -654,8 +654,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               enddo
               call stop_timer(T_Hortho)
               ! The norm of the gradient can always be calculated as a 
-              ! convergence measure.
-              gradientnorm = gradientnorm + sum(hpsi**2)*dv
+              ! convergence measure.              gradientnorm = gradientnorm + sum(hpsi**2)*dv
             endif
 
             !-------------------------------------------------------------------
@@ -1029,6 +1028,14 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
           ! sphamil matrix elements: sph_block = psi_mat^T * hpsi_mat * dv
           call DGEMM('T','N', N_active, N_active, mv*4, dv, &
                      psi_mat, mv*4, hpsi_mat, mv*4, 0.0d0, sph_block, N_active)
+          ! The discretised h is not exactly self-adjoint, so symmetrize the
+          ! block as Evolve_momentum does: each pair keeps the matrix element
+          ! computed with the lower-index ket (mirror the lower triangle).
+          do ai=1,N_active
+            do aj=ai+1,N_active
+              sph_block(ai,aj) = sph_block(aj,ai)
+            enddo
+          enddo
 #else
           ! PASTA: only the diagonal is needed, and it equals spenergies.
           sph_block = 0.0d0
@@ -1042,6 +1049,7 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
             spenergies(wg) = sph_block(ai,ai)
 #else
             spenergies(wg) = sum(hfpsi(:,:,wave) * hpsi_block(:,:,ai)) * dv
+            sph_block(ai,ai) = spenergies(wg)
 #endif
             dispersions(wg) = sum(hpsi_block(:,:,ai)**2)*dv - spenergies(wg)**2
 
@@ -1071,9 +1079,9 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
               hpsi_mat(:,ai) = hpsi_mat(:,ai) - spenergies(spwf_map(active_list(ai))) * psi_mat(:,ai)
             enddo
           else
-            ! hpsi -= psi * sph_block^T  (full orthogonalisation via DGEMM)
+            ! hpsi -= psi * sph_block  (full orthogonalisation via DGEMM)
             call start_timer(T_Hortho)
-            call DGEMM('N','T', mv*4, N_active, N_active, -1.0d0, &
+            call DGEMM('N','N', mv*4, N_active, N_active, -1.0d0, &
                        psi_mat, mv*4, sph_block, N_active, 1.0d0, hpsi_mat, mv*4)
             call stop_timer(T_Hortho)
             ! gradientnorm from the orthogonalised hpsi
