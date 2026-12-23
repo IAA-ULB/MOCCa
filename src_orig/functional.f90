@@ -80,9 +80,9 @@ module functional
  !                                                     (n,p)
  !
  !==============================================================================
- use compilation, only: dp
+ use compilation, only: dp, pi
  use geninfo, only: dv, dx, inversetemp, meshgrid, meshindex,          &
-                    mpi_rank, mv, neutrons, nx, ny, nz, pi, protons,   &
+                    mpi_rank, mv, neutrons, nx, ny, nz, protons,      &
                     reduZ, rps, simulate_spherical_bc,                 &
                     store_derivatives, stp
  use densities, only: CompNablaMelements, denddpsi, denpsi,              &
@@ -104,6 +104,7 @@ module functional
                             rotcorrC, Vibcorr, vibcorrB, vibcorrD,   &
                             vibcorrL, pow, lr_pow,                   &
                             $COUPLINGS
+ use nucleon_charge_form_factors, only: nucleon_ff_active
  use pairing, only: Bogoliubov, CalcEntropy, calcpairingenergy,           &
                    CanTransfo, entropy, FermiEnergy, kappa_can,         &
                    PairingType, rho_can, rho_pairing
@@ -156,6 +157,10 @@ module functional
     ! Separation of 2-body Centre-of-mass correction into particle-hole
     ! and pairing parts for diagnostic printing
     real(KIND=dp) :: COM2pp(2), COM2ph(2)
+    ! The Coulomb exchange residual of the spwf energy reconstruction
+    ! (calcspwfenergy): completes 0.5 Int rho U_x to the exchange energy;
+    ! E_x/3 for the point-Slater exchange (coulomb_exchange_spwf_residual).
+    real(KIND=dp) :: SpwfExchangeResidual = 0.0_dp
     ! Debugging quantities for the COM2body correction: a separation of all
     ! these energies according to Cartesian direction
     real(KIND=dp) :: COM2_pp_debug(3,2), COM2_ph_debug(3,2)
@@ -713,7 +718,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
     complex(KIND=dp)                  :: pot(mv,4)
 #endif
     pot = 0.0d0    
-    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.     &
+    if((.not. nucleon_ff_active()) .or.                                    &
       &                             (.not. nucleonsize_selfconsistent)) then
 
       !------------------------------------------------------------------------
@@ -726,7 +731,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
             if(.not. exchange) then
               pot(meshindex(i,j,k),2)=  F%CoulombPotential(i+ox,j+oy,k+oz)
             else
-              pot(meshindex(i,j,k),2)=  F%ExchangePotential(i,j,k)
+              pot(meshindex(i,j,k),2)=  F%ExchangePotential(i,j,k,2)
             endif
           enddo
         enddo
@@ -747,7 +752,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
               if(.not. exchange) then
                 pot(meshindex(i,j,k),it)= F%FoldedCoul(i,j,k,it)
               else
-                pot(meshindex(i,j,k),it)= F%FoldedExchange(i,j,k,it)
+                pot(meshindex(i,j,k),it)= F%ExchangePotential(i,j,k,it)
               endif
             enddo
           enddo
@@ -782,7 +787,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
     Type(PotentialVector), intent(inout) :: F
     integer                              :: i,j,k, ox, oy, oz, it
 
-    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.     &
+    if((.not. nucleon_ff_active()) .or.                                    &
       &                             (.not. nucleonsize_selfconsistent)) then
       !------------------------------------------------------------------------
       ! Protons and neutrons are treated as point particles

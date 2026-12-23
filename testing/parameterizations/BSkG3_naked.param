@@ -3,7 +3,11 @@
 ! A modified BSkG3 parameterization: only the Skyrme part is active, with no
 ! Coulomb nor any collective correction.
 !
-! ATTENTION: THIS PARAMETERIZATION FILE IS FOR TESTING PURPOSES ONLY!
+! ATTENTION: TEST FIXTURE, not a physics parameterization (BSkG3 with
+! no Coulomb and no collective corrections). Sole vehicle of the
+! boundary_conditions integration test; despite the name it carries
+! finite nucleon sizes. Lives in testing/parameterizations/ so it does
+! not mix with the physics parameterizations.
 !
 ! Original publication:
 !    G. Grams et al., EPJA 59, 270 (2023).
@@ -57,8 +61,9 @@ hbm(1)     =  20.73553000,  20.73553000,
 COM1Body   = 0                               ! No COM correction
 COM2Body   = 0                               ! No COM correction
 e2         = 1.43996446, 
-Protonsize = 0.895, 0.0 
-Neutronsize= 0.387, 0.467  
+Protonsize = 0.895, 0.0
+Neutronsize= 0.387, 0.467
+exact_coulomb_folding = .false.               ! Legacy folding: used by the periodic boundary_conditions test
 HOcomform  = .false. 
 nucleonsize_selfconsistent=.false.
 CoulTreatment = 0                            ! Disabled Coulomb

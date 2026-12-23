@@ -357,7 +357,8 @@ $N1          &               F%G_I_NS(i,mu,nu,1), F%G_I_NS(i,mu,nu,2)
       do j=1,ny
         do i=1,nx
           F%CoulombPotential(i+ox,j+oy,k+oz)  = Vc(meshindex(i,j,k))
-          F%ExchangePotential(i+ox,j+oy,k+oz) = Ec(meshindex(i,j,k))
+          ! The .pot file stores the exchange of the charge (proton) block
+          F%ExchangePotential(i+ox,j+oy,k+oz,2) = Ec(meshindex(i,j,k))
         enddo
       enddo
     enddo

@@ -26,12 +26,14 @@ module compilation
   ! Module to propagate the definition of a double and single precision real
   !-----------------------------------------------------------------------------
 
-  implicit none (type, external)
+  implicit none(type, external)
 
   public
 
   integer, parameter :: dp = selected_real_kind(15, 307)
   integer, parameter :: sp = selected_real_kind(6, 37)
+
+  real(kind=dp), parameter :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
 
 end module compilation
 

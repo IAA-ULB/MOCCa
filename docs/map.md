@@ -13,13 +13,13 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | Module | File | Procedures | Uses |
 |---|---|---|---|
 | BCS | `BCS.f90` | uv_from_occupation, solvepairing_BCS, CalcBCSGaps, BCSFindFermiEnergy, BCSConstructConfiguration, BCSQPEnergies, ... +5 more | pairingcutoffs, vectors, wavefunctions |
-| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange_potential, ... +8 more | derivatives, geninfo |
-| GenInfo | `geninfo.f90` | ReadGenInfo, setup_mesh, vector_product, inimesh, find_nml_error, stp, ... +5 more | - |
+| Coulombmod | `coulomb.f90` | solve_coulomb, solve_coulomb_linear_response, solve_coulomb_worker_real, solve_coulomb_worker_complex, coulomb_solver, calculate_coulomb_exchange, ... +9 more | derivatives, geninfo |
+| GenInfo | `geninfo.f90` | ReadGenInfo, setup_mesh, vector_product, inimesh, find_nml_error, stp, ... +6 more | - |
 | HDF5_auxiliary | `hdf5_auxiliary.f90` | hdf5_write_attr_char, hdf5_write_attr_char_1d, hdf5_write_attr_integer, hdf5_write_attr_integer_1d, hdf5_write_attr_double, hdf5_write_attr_double_1d, ... +12 more | HDF5, geninfo |
 | HFB | `HFB.f90` | solvepairing_HFB_direct, solvepairing_HFB_gradient, figure_out_blocking_structure, figure_out_blocking_structure_EFA, obtain_eqp, correct_ordering_eqp, ... +13 more | HFB_direct, HFB_gradient, geninfo, pairingcutoffs, vectors, wavefunctions |
 | HFB_direct | `HFB_direct.f90` | ConstructConfiguration, find_partner, FindFermi_secant, diagbyblock, FindFermi_Brent, BrentBisection, ... +2 more | parameterization, wavefunctions |
 | HFB_gradient | `HFB_gradient.f90` | gradient_step, find_fermi_brent, diagonalise_H_free, permute_columns, occupation_blocks, symmetrize_bogo | wavefunctions |
-| IO | `IO.f90` | ReadInput, resolve_restart_input, ReadIOInput, PrintInput, Readwavefunction, write_header, ... +19 more | Coulombmod, Cranking, IO_wf, fission_MOI, functional, geninfo, moments, momentsofinertia, pairing, transform, wavefunctions |
+| IO | `IO.f90` | ReadInput, resolve_restart_input, ReadIOInput, PrintInput, Readwavefunction, write_header, ... +19 more | Coulombmod, Cranking, IO_wf, fission_MOI, functional, geninfo, moments, momentsofinertia, nucleon_charge_form_factors, pairing, transform, wavefunctions |
 | IO_aux | `IO_aux.f90` |  | - |
 | IO_wf | `IO_wf.f90` | read_mocca_wf, read_wf_header, peek_wf_header, write_mocca_wf, write_mocca_hdf5, write_hdf5_attributes, ... +9 more | BCS, GenInfo, compilation, functional, pairing, transform, wavefunctions |
 | MOCCa | `mocca.f90` | Run_MOCCa, run_mean_field, set_up_mean_field, iterate_mean_field, iterate_spectrum, printsummary, ... +5 more | - |
@@ -29,27 +29,30 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | compilation | `compilation.f90` |  | - |
 | constants | `constants.f90` |  | compilation |
 | convergence | `convergence.f90` | Converged | geninfo |
+| coulomb_exchange_dressing | `coulomb_exchange_dressing.f90` | build_exchange_dressing, build_factor_tables, reset_exchange_dressing, exchange_dressing_active, build_species_table | compilation, gaussian_expansions |
 | cranking | `cranking.f90` | check_cranking, readcranking, updateAM, printcranking_init, PrintCranking, crank_spin_potential, ... +2 more | compilation, densities, derivatives, geninfo, nil8, pairing, wavefunctions |
 | densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo |
-| derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | geninfo |
+| derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | compilation, geninfo |
 | evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_momentum_sane, update_sphamil_constraints, ... +8 more | HFB, functional, preconditioning, timing, wavefunctions |
 | fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing |
 | fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, pairing |
 | fission_MOI | `fission_MOI.f90` | print_collective_inertia, calc_collective_inertia, Ksum_Mij_HF, Ksum_Mij, Ksum_Mij_BCS, calc_Q20, ... +2 more | BCS, densities, geninfo, moments, pairing, parameterization, timing |
-| folding | `folding.f90` | gauss_1D, gamma_1D, fold_form_factor_real, fold_form_factor_complex, fold_form_factor_reverse_real, fold_form_factor_reverse_complex, ... +3 more | geninfo |
+| folding | `folding.f90` | fold_form_factor_real, fold_form_factor_complex, fold_form_factor_reverse_real, fold_form_factor_reverse_complex, fold_gaussian_terms | compilation, gaussian_expansions, nucleon_charge_form_factors |
 | functional | `functional.f90` | readfunctional, printfunctional, printedfcoefs, PrintEnergy, effmass_pot, transfer_coulomb_mesh, ... +9 more | compilation, geninfo |
+| gaussian_expansions | `gaussian_expansions.f90` | gauss_laguerre, laguerre_eval, laguerre_bisect, laguerre_terms, expansion_q_error, single_gaussian_terms, ... +2 more | compilation |
 | gmres | `fam_gmres.f90` | alloc_gmres, dealloc_gmres, set_left_precond, init_gmres, iterate_gmres, minimize_residual, ... +1 more | geninfo |
 | hartreefock | `hartree-fock.f90` | NaiveFill, FiniteTemperatureHF, FToccupations, gasoccupations, CalcHFgaps | vectors, wavefunctions |
-| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +30 more | Densities, geninfo, sphericalharmonics |
+| moments | `moments.f90` | PrintMoment_init, IniMoments, shift_multipoles, NewMoment_Electric, NewMoment_divJ, NewMoment_magnetic, ... +30 more | Densities, compilation, geninfo, sphericalharmonics |
 | momentsofinertia | `momentsofinertia.f90` | setBelyaevProcedure, calcrigid, calcJ2andBelyaev_HF, calcJ2andBelyaev_BCS, calcJ2andBelyaev_HFB, calcJ20, ... +3 more | BCS, densities, geninfo, pairing, parameterization |
 | nil8 | `nil8.f90` | nilsson | compilation |
 | nilsson_extra | `gennilsson.f90` | nilsson_print | - |
+| nucleon_charge_form_factors | `nucleon_charge_form_factors.f90` | nucleon_ff_active, nucleon_ff_selection, nucleon_ff_expansions, gaussian_terms_from_sizes, dipole_gauss_terms, galster_gauss_terms, ... +4 more | compilation, gaussian_expansions |
 | pairing | `pairing.f90` | initpairing, printpairing_init, initializeGaps, SolvePairing, calc_avg_gap, printpairing, ... +6 more | BCS, HFB, HFB_gradient, compilation, geninfo, hartreefock, pairing_strengths, pairingcutoffs, parameterization, timing, wavefunctions |
-| pairing_strengths | `pairing_strengths.f90` | print_micro_pairing_info, vmicro_complex, vmicro_real, Cao, integrand, tanh_sinh, ... +5 more | geninfo, parameterization |
+| pairing_strengths | `pairing_strengths.f90` | print_micro_pairing_info, vmicro_complex, vmicro_real, Cao, integrand, tanh_sinh, ... +5 more | compilation, geninfo, pairingcutoffs, parameterization, timing |
 | pairingcutoffs | `pairingcutoffs.f90` | ComputePairingCutoffs, clean_pairingcutoffs | wavefunctions |
-| parameterization | `parameterization.f90` | readparameterization, build_folding_matrices, resetparameterization, printparameterization | pairingcutoffs |
+| parameterization | `parameterization.f90` | readparameterization, hocomform_width, resetparameterization, printparameterization | geninfo, nucleon_charge_form_factors, pairingcutoffs |
 | preconditioning | `precondition.f90` | PreconditionPotential, PreconditionPotentialCG, KerkerPreconditionPotential, preconoperator | compilation, geninfo |
-| sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | geninfo |
+| sphericalharmonics | `sphericalharmonics.f90` | figure_out_multipole_moments, generate_spherical_harmonics, legendre_pnm | compilation, geninfo |
 | timing | `timing.f90` | add_timer, clear_timers, allocate_timers, start_timer, stop_timer, calc_total_time, ... +4 more | compilation, geninfo |
 | transform | `transform.f90` | Transformspwfs, TransformInput, ChangeBoxSizeSpwf, changeboxsize_function_real, changeboxsize_function_complex | geninfo, pairing, wavefunctions |
 | vectors | `vectors.f90` | construct_charge_density, memory_for_densities | geninfo |
@@ -79,8 +82,9 @@ hand-maintained contracts and gotchas. Regenerate the index with
   "take from the wavefunction file". `resolve_restart_input` (IO.f90) runs
   after `ReadIOInput` (only then is `InputFileName` known), peeks the file
   header via `peek_wf_header` (IO_wf.f90), resolves the sentinels and then
-  calls `setup_mesh` (geninfo.f90) and `build_folding_matrices`
-  (parameterization.f90). Consequence: `setup_mesh` must be called exactly
+  calls `setup_mesh` (geninfo.f90). Folding matrices are built lazily on
+  first use, keyed by the mesh (`nucleon_charge_form_factors`).
+  Consequence: `setup_mesh` must be called exactly
   once per run, and everything before `resolve_restart_input` sees the
   sentinel values; nothing between `ReadGenInfo` and
   `resolve_restart_input` may use the mesh, the folding matrices or the

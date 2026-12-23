@@ -127,7 +127,8 @@ module derivatives
  ! the rest of MOCCa; the explicit only-list keeps GenInfo's other entities
  ! from leaking to every consumer of the derivatives module.
  ! k_shx/y/z back the phase shift of the periodic LF derivative matrices.
- use geninfo, only: nx, ny, nz, dx, dy, dz, pi
+ use geninfo, only: nx, ny, nz, dx, dy, dz
+ use compilation, only: pi
 #if(USE_Periodic>0)
  use geninfo, only: k_shx, k_shy, k_shz
 #endif

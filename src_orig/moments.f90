@@ -143,6 +143,7 @@ module moments
   use geninfo
   use sphericalharmonics
   use Densities
+  use compilation, only: pi
 
   implicit none
   

@@ -42,6 +42,7 @@ module sphericalharmonics
 !
 !===============================================================================
  use geninfo
+ use compilation, only: pi
 
  implicit none
  

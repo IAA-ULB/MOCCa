@@ -19,15 +19,11 @@
 #
 # Targets: Mass_Table_BSkG{1,2,3,4,5}.dat, rows Z=82, N=126 (doubly magic, so
 # the tabulated HFB values have vanishing pairing gaps and HF reproduces them).
+# The BSkG1/2 targets include the hocomform correction to the nucleon size,
+# which their .param files request; the .param files drive this entirely.
 #
 # Not part of CI: realistic battery of tests; requires the BXL and BXL-N2LO
 # executables (~minutes per functional).
-#
-# Known deviation: the published tables include the harmonic-oscillator COM
-# correction to the nucleon size (hocomform), which the folding routines of
-# the form_factors branch do not implement (item 042). This script disables
-# hocomform in its work copies of the .param files; the rc comparison
-# documents the deviation until that correction is reimplemented.
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
 # ------
@@ -97,7 +93,7 @@ EOF
 
   E=$(get_total_energy_stdout $outfile)
   rmsarr=(`grep "RMS radius" $outfile | tail -1`)
-  rc=${rmsarr[3]}
+  rc=${rmsarr[4]}
 
   echo "$1/$2: E = $E MeV (target $3), rc = $rc fm (target $4)"
   if compare_floats $E $3 0.001 && compare_floats $rc $4 0.005; then
@@ -108,9 +104,8 @@ EOF
 
 # Each run lives in a subshell: setup_test_env cds into work/, and the
 # relative paths of the next call must resolve from testing/validation again.
-# While the hocomform reimplementation is pending (item 042), deviations from
-# the tables are expected; the battery runs all five functionals and fails
-# at the end, so the full deviation picture is documented.
+# The BSkG1/2 runs exercise the hocomform reimplementation; the .param files
+# determine which corrections are applied.
 FAILED=0
 (run_test BSkG1 BXL      -1637.9557 5.4970) || FAILED=$((FAILED+1))
 (run_test BSkG2 BXL      -1637.2193 5.5030) || FAILED=$((FAILED+1))

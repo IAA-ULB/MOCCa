@@ -57,6 +57,10 @@ module GenInfo
 
   public
 
+  ! Private copy: the canonical pi lives in compilation; keeping this one
+  ! private prevents geninfo from re-exporting it through its bare `public`.
+  real(kind=dp), parameter, private :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
+
   character(len=$SYMLEN), parameter      :: SYMSTRING = "$SYMSTRING"
   integer, parameter                     :: reduX = $REDUX
   integer, parameter                     :: reduY = $REDUY
@@ -79,9 +83,6 @@ module GenInfo
   real(KIND=dp)  :: dx = -1.0_dp
   real(KIND=dp)  :: dy = -1.0_dp, dz = -1.0_dp
   real(KIND=dp)  :: dv
-  !-----------------------------------------------------------------------------
-  ! Pi is always practical (delicious) to have.
-  real(KIND=dp), parameter  :: pi = 4.0_dp*atan2(1.0_dp, 1.0_dp)
   !-----------------------------------------------------------------------------
   ! k_sh -- shift of the wavefunctions to be periodic
   real(KIND=dp) :: k_shx, k_shy, k_shz
@@ -652,4 +653,23 @@ contains
     end if
 
   end subroutine clean_geninfo
+
+  subroutine fold_mesh_axes(sx, sy, sz, ax, ay, az)
+    !---------------------------------------------------------------------------
+    ! Assemble the mesh_axis descriptions (see gaussian_expansions) of the
+    ! three axes of this symmetry block, for the folding routines of the
+    ! folding module. sx/sy/sz are the reflection signs of the density block
+    ! the folding is applied to; the 1D folding matrices are built with the
+    ! reflection sign s*redu internally.
+    !---------------------------------------------------------------------------
+    use gaussian_expansions, only: mesh_axis
+
+    integer, intent(in)          :: sx, sy, sz
+    type(mesh_axis), intent(out) :: ax, ay, az
+
+    ax%mesh = meshx;  ax%dx = dx;  ax%redu = reduX;  ax%s = sx
+    ay%mesh = meshy;  ay%dx = dy;  ay%redu = reduY;  ay%s = sy
+    az%mesh = meshz;  az%dx = dz;  az%redu = reduZ;  az%s = sz
+
+  end subroutine fold_mesh_axes
 end module GenInfo

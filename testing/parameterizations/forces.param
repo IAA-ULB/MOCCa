@@ -1,9 +1,12 @@
 !-------------------------------------------------------------------------------
-! BSK27 parameterization
-! From: 
-! S. Goriely, N. Chamel and J. M. Pearson, Phys. Rev. C  88, 061302(R) (2013).
-!
-! Note: the pairing parameters are not included!
+! TEST FIXTURE, not a physics parameterization: the BSK27 Skyrme part
+! (S. Goriely, N. Chamel and J. M. Pearson, PRC 88, 061302(R) (2013))
+! with the pairing parameters stripped; the file name refers to its
+! use as a mean-field-only test force. Sole vehicle of the
+! store_derivatives integration test. Lives in testing/parameterizations/
+! so it does not mix with the physics parameterizations.
+!-------------------------------------------------------------------------------
+! Original BSK27 reference:
 !-------------------------------------------------------------------------------
 &skf 
 name     = "BSK27" 
