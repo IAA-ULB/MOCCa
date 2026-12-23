@@ -84,13 +84,14 @@ module evolution
     !---------------------------------------------------------------------------
     ! Strategy determination for the evolution of the spwfs
     ! Strategy = the "global" selection of algorithm 
-    !   IMTIME    => Gradient Descent/Imaginary Time
-    !   HEAVYBALL => Heavy-ball dynamics
-    !   HBSANE    => "Sane" heavy-ball dynamics
+    !   IMTIME        => Gradient Descent/Imaginary Time
+    !   HEAVYBALL     => Heavy-ball dynamics (reference implementation)
+    !   HEAVYBALL_BLAS=> Heavy-ball dynamics with BLAS-3 block contractions (default, serial)
+    !   HBSANE        => "Sane" heavy-ball dynamics
 #if(USE_MPI > 0)
     character(len=20) :: Strategy = 'HBSANE'
 #else
-    character(len=20) :: Strategy = 'HEAVYBALL'
+    character(len=20) :: Strategy = 'HEAVYBALL_BLAS'
 #endif
     !
     ! Orthonormalisation strategy
