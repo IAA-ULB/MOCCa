@@ -102,3 +102,13 @@ hand-maintained contracts and gotchas. Regenerate the index with
   `lda = Nmax`, never the block's own `2N`, or LAPACK reads a strided
   misinterpretation of the block and the particle counts come out
   garbage (~100x too large) instead of failing.
+- The spwf-basis h matrix (`sphamil`) is symmetric by convention, not by
+  construction: in constrained runs `FeasibleProject` shifts every spwf
+  without refreshing the derivative arrays, so matrix elements computed
+  as `<psi_i|h|psi_j>` from the stale derivatives differ from their
+  transpose by up to MeV while the constraints are far from satisfied.
+  `Evolve_momentum` and `Evolve_momentum_blas` therefore mirror each
+  pair onto the lower-index-ket value before use; any consumer of the
+  raw matrix (DSYEV reads a single triangle; the HFB solvers) must
+  receive the symmetrised form. Tracked in the `mocca_org_notes`
+  repository, items 130 (issue) and 131 (follow-up plan).

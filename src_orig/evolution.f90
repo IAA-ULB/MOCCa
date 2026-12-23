@@ -1028,8 +1028,10 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
           ! sphamil matrix elements: sph_block = psi_mat^T * hpsi_mat * dv
           call DGEMM('T','N', N_active, N_active, mv*4, dv, &
                      psi_mat, mv*4, hpsi_mat, mv*4, 0.0d0, sph_block, N_active)
-          ! The discretised h is not exactly self-adjoint, so symmetrize the
-          ! block as Evolve_momentum does: each pair keeps the matrix element
+          ! In constrained runs the derivative arrays are stale with respect
+          ! to hfpsi (FeasibleProject shifts the spwfs without refreshing
+          ! them), so the raw product is not symmetric; symmetrize the block
+          ! as Evolve_momentum does: each pair keeps the matrix element
           ! computed with the lower-index ket (mirror the lower triangle).
           do ai=1,N_active
             do aj=ai+1,N_active
