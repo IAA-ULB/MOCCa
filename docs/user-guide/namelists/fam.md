@@ -11,6 +11,7 @@
 | `omega_max`             | real*8    | 30.0  [MeV] | Maximal value of frequency range                             |
 | `omega_step`            | real*8    | 1.0   [MeV] | Step size used within the frequency range                    |
 | `smear`                 | real*8    | 1.0   [MeV] | Complex smearing of the frequecy                             |
+| `ph_energy_cut`         | real*8    | off         | Maximum particle-hole energy difference E_p - E_h [MeV] for FAM (HF only). Pairs above this are set to zero. |
 | **External field**      |           |             |                                                              |
 | `operator_type`         | string    | 'multipole' | Type of the perturbing external field                        |
 | `l`                     | integer   | -1          | Multipolarity of the external field                          |
@@ -39,3 +40,4 @@ Some further remarks of general interest:
  4. The convergence measure `fam_precision` means different things depending on the mixing scheme. In case one uses GMRES (`mixingscheme` = 0 [default]) `fam_precision` sets the convergence criterion for the normalised GMRES residual ||b - A(x)||/||b||. When using linear mixing 
 (`mixingscheme` = 1), then convergence is met once ||FAM(X) - X|| / ||X|| < `fam_precision` and ||FAM(Y) - Y|| / ||Y|| < `fam_precision`
  5. Note that the filename used to output the strength function **must** be passed as `famfile` in the `IO` namelist. 
+ 6. `ph_energy_cut` (FAM/HF only): when no pairing is active, particle-hole pairs (p,h) with E_p - E_h > `ph_energy_cut` are excluded from the response by setting their X, Y amplitudes to zero. This can help avoid spurious high-lying box states. Note that this is a "quick win" implementation: matrices remain dense, so there is no memory or speedup — the cut only zeros out amplitudes.

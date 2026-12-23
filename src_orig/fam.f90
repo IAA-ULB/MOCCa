@@ -59,6 +59,12 @@ module fam
   !    Note that the obtained strength is convoluted with a Lorentzian with FWHM 
   !    equal to Gamma = 2 * smear 
   !-----------------------------------------------------------------------------
+  ! Particle-hole energy cut (FAM/HF only)
+  real(KIND=dp) :: ph_energy_cut = SENTINEL_DP
+  !    Maximum particle-hole energy difference E_p - E_h for a pair to be
+  !    included in the response. Pairs with E_p - E_h > ph_energy_cut are
+  !    set to zero. Default (SENTINEL_DP) means no cut is applied.
+  !-----------------------------------------------------------------------------
   ! FAM strength
   complex(KIND=dp) :: strength_complex = CMPLX(0.0_dp,0.0_dp,KIND=dp)
   !    the complex strength S(w,F) = Tr(F^dagger drho(w))
@@ -328,7 +334,7 @@ contains
     namelist /fam/  omega, omega_min, omega_max, omega_step, smear, maxiter, &
     &               maxhist, l, m, fam_precision, mixingscheme, fam_lin_mix, &
     &               eff_charge_n, eff_charge_p, XYtoF, unit_test, operator_type, &
-    &               remove_spurious
+    &               remove_spurious, ph_energy_cut
 
     if(MPI_rank .eq. 0) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -384,6 +390,8 @@ contains
     &          '    omega_max        = ', f10.3, /,  &
     &          '    omega_step       = ', f10.3, /,  &
     &          '    complex smearing = ' ,f10.3)
+    6 format (' Particle-hole energy cut:   ', /, &
+    &          '    E_p - E_h  <  ', f10.3, ' MeV')
     ! 3 format ( ' Perturbing field:   ', /, &
     ! &          '    F = Q_', i1, i1,/, &
     ! &          '    neutron eff charge = ', f10.3, ' e', /, &
@@ -415,6 +423,7 @@ contains
 
     print 1
     print 2, omega_min, omega_max, omega_step, smear
+    if (ph_energy_cut .ne. SENTINEL_DP .and. pairingtype == 0) print 6, ph_energy_cut
     if (XYtoF) then
       print 5
     else
@@ -914,6 +923,7 @@ contains
     complex(KIND=dp), intent(in)  :: dH(nwt,nwt,2) 
 
     integer       :: i, j, si, si2, N, N2, B, T, degeneracy
+    real(KIND=dp) :: E_diff
 
     if (fam_verbose > 1) print *, "calculate_XY :: update X and Y"
 
@@ -937,8 +947,15 @@ contains
           if(rho_can(si+j) < 1d-6) cycle  ! skip if j is not a hole state
           do i = 1, T
             if(abs(degeneracy - rho_can(si+i)) < 1d-6) cycle  ! skip if i is not a particle state
-            X(si+i,si+j) = X(si+i,si+j) / (spenergies(si+i) - spenergies(si+j) - CMPLX(omega_fam,smear,KIND=dp) )
-            Y(si+i,si+j) = Y(si+i,si+j) / (spenergies(si+i) - spenergies(si+j) + CMPLX(omega_fam,smear,KIND=dp) )
+            E_diff = spenergies(si+i) - spenergies(si+j)
+            ! apply energy cut if set
+            if (ph_energy_cut .ne. SENTINEL_DP .and. E_diff > ph_energy_cut) then
+              X(si+i,si+j) = 0.0_dp
+              Y(si+i,si+j) = 0.0_dp
+            else
+              X(si+i,si+j) = X(si+i,si+j) / (E_diff - CMPLX(omega_fam,smear,KIND=dp) )
+              Y(si+i,si+j) = Y(si+i,si+j) / (E_diff + CMPLX(omega_fam,smear,KIND=dp) )
+            endif
           enddo
         enddo
         si = si+T
@@ -993,6 +1010,7 @@ contains
     complex(KIND=dp), intent(out) :: F(:,:,:) ! induced external field F in QP basis
 
     integer       :: i, j, si, si2, N, N2, B, T, degeneracy
+    real(KIND=dp) :: E_diff
 
     if (fam_verbose > 1) print *, "compute_F_from_XYdH ::"
 
@@ -1014,8 +1032,15 @@ contains
           do i = 1, T
             if(abs(degeneracy - rho_can(si+i)) < 1d-6) cycle  ! skip if i is not a particle state
 
-            F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (spenergies(si+i) - spenergies(si+j) - omega )
-            F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (spenergies(si+i) - spenergies(si+j) + omega )
+            E_diff = spenergies(si+i) - spenergies(si+j)
+            ! apply energy cut if set
+            if (ph_energy_cut .ne. SENTINEL_DP .and. E_diff > ph_energy_cut) then
+              F(si+i,si+j,1) = 0.0_dp
+              F(si+i,si+j,2) = 0.0_dp
+            else
+              F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (E_diff - omega )
+              F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (E_diff + omega )
+            endif
           enddo
         enddo
         si = si+T
