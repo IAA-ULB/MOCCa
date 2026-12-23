@@ -867,6 +867,11 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       call orthonormalize
 #if(USE_MPI > 0)
       call transfer_2D_to_1D(HFPsi_2D, HFPsi)
+      ! If subspace_rotation is inactive, Calc_Sphamil and apply_subspace_rotation
+      ! will not be called, so HFPsi_2D is no longer needed.
+      if(.not. subspace_rotation) then
+        if(allocated(HFPsi_2D)) deallocate(HFPsi_2D)
+      endif
 #endif
       !-------------------------------------------------------------------------
 #if(USE_MPI > 0)
@@ -1333,7 +1338,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 #else
       integer                      :: mpi_err, xs, ys, wave
       integer, external            :: NUMROC
-      real(KIND=dp), allocatable   :: eigenvectors(:,:), mom_2D(:,:), temp(:,:)
+      real(KIND=dp), allocatable   :: eigenvectors(:,:), temp(:,:)
 #endif
 
       call start_timer(T_subspace_rotation)
@@ -1517,23 +1522,24 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           &             eigenvectors, 1, 1, desc_mat_2d, &
           &             0.0d0,                           &
           &             HFPSI_2D, 1, 1, desc_psi_2d)
-          deallocate(temp)
          endif
-         ! ... and apply the same transformation to the momentum_updates
-         ! Unfortunately, this requires MPI communication: taking the
-         ! momentum_updates array into a 2D layout and back.
-         call transfer_1D_to_2D(momentum_updates, mom_2D)
+         ! Transfer the transformed wavefunctions back to 1D layout early,
+         ! freeing HFPsi_2D for reuse with the momentum_updates.
+         call transfer_2D_to_1D(HFPSI_2D, HFPSI)
+         ! Reuse the HFPsi_2D array for the momentum_updates transformation,
+         ! avoiding a separate mom_2D allocation.
+         call transfer_1D_to_2D(momentum_updates, HFPsi_2D)
          if(MYROW_2D.ne.-1) then
-          temp = mom_2D
+          temp = HFPsi_2D
           call PDGEMM ('N', 'N',4*mv, N, N, 1.0d0,       &
           &             temp        , 1, 1, desc_psi_2d, &
           &             eigenvectors, 1, 1, desc_mat_2d, &
           &             0.0d0,                           &
-          &             mom_2D , 1, 1, desc_psi_2d)
-          deallocate(temp)
+          &             HFPsi_2D, 1, 1, desc_psi_2d)
          endif
-         call transfer_2D_to_1D(mom_2D,momentum_updates)
-         deallocate(mom_2D)
+         call transfer_2D_to_1D(HFPsi_2D, momentum_updates)
+         if(allocated(temp)) deallocate(temp)
+         if(allocated(HFPsi_2D)) deallocate(HFPsi_2D)
          call stop_timer(T_subrot_transfo)
          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
          ! TODO= Populate sphamil and hftransfo for future use
@@ -1554,9 +1560,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       call MPI_ALLREDUCE(MPI_IN_PLACE,eigenvalues, nwt, MPI_REAL8,          &
       &                                       MPI_SUM, MPI_COMM_WORLD,mpi_err)
       call stop_timer(T_allreduce)
-
-      ! Have to transfer back into the 
-      call transfer_2D_to_1D(HFPSI_2D,HFPSI)
 #endif
       call stop_timer(T_subspace_rotation)
     end subroutine apply_subspace_rotation

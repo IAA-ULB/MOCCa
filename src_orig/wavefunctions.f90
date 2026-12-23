@@ -4087,6 +4087,7 @@ function transform_mat_diag(M, transfo) result(Mc)
  subroutine clean_wavefunctions()
 
     if(allocated(HFPsi))    deallocate(HFPsi)
+    if(allocated(HFPsi_2D)) deallocate(HFPsi_2D)
     if(allocated(HFdPsi))   deallocate(HFdPsi)
     if(allocated(HFddPsi))  deallocate(HFddPsi)
     if(allocated(HFdddPsi)) deallocate(HFdddPsi)
