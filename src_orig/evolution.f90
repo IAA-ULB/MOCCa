@@ -791,7 +791,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       type(PotentialVector), intent(in) :: F
       integer, intent(in)        :: iteration
-      integer                    :: si, m, B, N, iso, wave, inner_iter
+      integer                    :: si, m, B, N, iso, wg, inner_iter
       real(KIND=dp), allocatable :: hpsi(:,:,:)
       logical                    :: on_the_fly = .false.
 #if(USE_MPI > 0)
@@ -818,7 +818,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           N = HFBlocks(B) ; if(N.eq.0) cycle
           iso = -1        ; if(B.gt.4) iso = +1
           allocate(hpsi(mv,4,N))
-          wave = spwf_map(si+1)-1 !  global index = wave +1 , local_index = si+1
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Obtain the action of the s.p.h. on the spwfs using precomputed derivatives
           if(inner_iter .eq. 1) then
@@ -840,14 +839,14 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Construct the residual
           do m=1,N
-            ! TODO: replace by BLAS call
+            wg = spwf_map(si+m)
             hpsi(:,:,m)=hpsi(:,:,m) - sum(hpsi(:,:,m)*HFpsi(:,:,si+m))*dv*HFPsi(:,:,si+m)
-            dispersions(wave+m) =sum(hpsi(:,:,m)**2)*dv
+            dispersions(wg) = sum(hpsi(:,:,m)**2)*dv
             select case(pairingtype)
             case(0,1)
-                d2h          = d2h + rho_can(si+m)*dispersions(si+m)
+                d2h          = d2h + rho_can(wg)*dispersions(wg)
             case(2)
-                d2h          = d2h + rho_pairing(si+m,si+m)*dispersions(si+m)
+                d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
             end select
           enddo
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
