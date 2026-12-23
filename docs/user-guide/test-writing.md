@@ -22,3 +22,17 @@ Note that this list does *__not specify compilation__*: a script is free to hand
     6. Your name (and possibly email adress) to mark you as responsible for this test.
 
 If this list seems daunting, I recommend looking into the tests that already exist and to rely on some of the boilerplate functions in ```functions.sh``` that should render setting up bash scripts less painful.
+
+## Grepping error exits
+
+Fatal errors reported through `stp` print a stable machine-readable tag line
+before the human-readable message:
+
+```
+MOCCA-ERROR: <routine>: <message>
+```
+
+(or `MOCCA-ERROR: <message>` when the calling routine was not passed to `stp`).
+Error-path tests can grep this tag instead of matching English prose, which
+makes them robust to rewording of the message. Note that the tag distinguishes
+`stp` aborts from other `stop 1` exits, which carry no tag.
