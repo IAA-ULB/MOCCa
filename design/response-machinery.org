@@ -70,6 +70,57 @@ Occupied/active orbitals (already in memory) + ~m Krylov work vectors (m ≈ GMR
 + a few density arrays. The entire virtual spectrum is eliminated. Cost estimate:
 tens of mean-field-iteration-equivalents per axis, once, post-convergence.
 
+* Cutoffs and blocked quasiparticles
+
+The resolvent trick extends to the cutoffs and blocking already present in
+the Belyaev sums (line references: branch development).
+
+** Rotational cutoff
+
+~rotcut~ is a smooth scalar function of the HF eigenvalue only
+(src_orig/momentsofinertia.f90:208-222). In ~calcJ2andBelyaev_HFB~ it enters
+as a product on the matrix elements,
+
+  cut_cr = rotcut(eps_i) * rotcut(eps_j);  J_ij -> J_ij * cut_cr
+  (src_orig/momentsofinertia.f90:1022-1025)
+
+i.e. the operator is dressed as J -> D J D with D = rotcut(h), diagonal in
+the h eigenbasis. The resolvent identity is therefore unchanged: use the
+modified scalar function G_a(eps) = rotcut(eps)^2 g_a(eps) and an overall
+factor rotcut(eps_a)^2. The same holds for any weight that is a scalar
+function of the eigenvalues (with a fixed) — including the BCS occupation
+factors.
+
+Numerical caveat: smooth cutoffs keep the Chebyshev/Krylov convergence
+geometric; a hard cutoff puts a discontinuity on the real axis and degrades
+it. Reproducibility caveat: the existing sums run over the *computed* basis
+(nwt states), while the resolvent closure runs over the *complete* mesh
+spectrum. Exact reproduction of cutoff-based reference calculations requires
+the tail beyond the computed basis to be negligible, or an additional hard
+cutoff at the basis edge.
+
+** Blocked quasiparticles
+
+The existing code drops every pair in which either index is a blocked qp
+*or its time-reversed partner* (src_orig/momentsofinertia.f90:1240-1254);
+Bely_coll/J2_coll are the corresponding even-even-core quantities
+(:76-84, :1199-1210). In the resolvent form the b-sum is a closure, so the
+exclusion is an exact low-rank subtraction with the stored blocked orbitals,
+
+  sum_{b in blocked,partners} |<a|J^cut|b>|^2 G(eps_b),
+
+one or two extra matrix elements per active orbital per blocked qp — or,
+equivalently, deflation of these states inside the shifted solves (in the
+BdG picture they are specific Nambu eigenvectors). The blocked orbital never
+appears as an active orbital a, so the outer sum is unchanged.
+
+** Validation
+
+Reproducing ~calcJ2andBelyaev_HFB~ with ~rotcut~ and blocking enabled on a
+test case is a natural acceptance test for the orbital solver: it checks the
+cutoff folding and the blocked-qp subtraction against the existing reference
+implementation.
+
 * Context: who does what (literature)
 
 - *Amplitude-representation FAM* (standard): solves for X, Y amplitudes; axial
