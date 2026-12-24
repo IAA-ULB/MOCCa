@@ -143,6 +143,8 @@ module moments
   use geninfo
   use sphericalharmonics
   use Densities
+  use wavefunctions, only: spenergies
+  use pairing, only: QPenergies
 
   implicit none
   
@@ -1673,6 +1675,68 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
 ! Treatment of constraints, readjustment and contribution to sphamil. 
 !===============================================================================
   
+  ! Estimate the average excitation energy for the Hessian scale.
+  ! Uses quasiparticle energies when available (HFB/BCS), falls back to
+  ! single-particle energies otherwise.
+  ! Computes the mean spacing between consecutive sorted energies.
+  ! Cached: recomputed only when the energy array size changes.
+  function estimate_ph_gap() result(ph_gap)
+    real(KIND=dp) :: ph_gap
+    real(KIND=dp), allocatable, save :: sorted(:)
+    real(KIND=dp), save :: cached_gap = -1.0_dp
+    integer, save :: cached_n = -1
+    integer :: n
+    logical :: use_qp
+
+    ! Prefer qp energies (HFB), fall back to sp energies
+    use_qp = allocated(QPenergies) .and. size(QPenergies) > 1
+    if (.not. use_qp) then
+      if (.not. allocated(spenergies)) then
+        ph_gap = 1.0_dp
+        return
+      endif
+      if (size(spenergies) < 2) then
+        ph_gap = 1.0_dp
+        return
+      endif
+    endif
+
+    n = merge(size(QPenergies), size(spenergies), use_qp)
+
+    ! Recompute only if size changed
+    if (cached_n /= n) then
+      if (allocated(sorted)) deallocate(sorted)
+      allocate(sorted(n))
+      if (use_qp) then
+        sorted = QPenergies
+      else
+        sorted = spenergies
+      endif
+      call sort_array(sorted)
+      cached_gap = (sorted(n) - sorted(1)) / real(n-1, dp)
+      cached_n = n
+    endif
+
+    ph_gap = cached_gap
+  end function estimate_ph_gap
+
+  ! Simple insertion sort for small arrays
+  subroutine sort_array(arr)
+    real(KIND=dp), intent(inout) :: arr(:)
+    integer :: i, j, n
+    real(KIND=dp) :: key
+    n = size(arr)
+    do i = 2, n
+      key = arr(i)
+      j = i - 1
+      do while (j >= 1 .and. arr(j) > key)
+        arr(j+1) = arr(j)
+        j = j - 1
+      enddo
+      arr(j+1) = key
+    enddo
+  end subroutine sort_array
+
   function constraints_sph_elmult(diff) result(pot)
     !---------------------------------------------------------------------------
     ! Calculate the contribution to the single-particle potentials associated 
@@ -1719,7 +1783,17 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       if(diff) then 
         fac = Current%Multiplier - Current%mult_hist
       else
-        fac = Current%Multiplier 
+        fac = Current%Multiplier
+        ! Augmented Lagrangian penalty: H ~ ph_gap * Intensity
+        ! ph_gap is estimated from the sp spectrum at runtime
+        if (Current%isoswitch .eq. 0) then
+          fac = fac + estimate_ph_gap() * Current%Intensity * &
+                (Current%Constraint - sum(Current%Value))
+        else
+          it = Current%isoswitch
+          fac = fac + estimate_ph_gap() * Current%Intensity * &
+                (Current%Constraint - Current%Value(it))
+        endif
       endif
      
       if(Current%isoswitch .eq. 0) then
