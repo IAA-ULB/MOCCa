@@ -1681,8 +1681,6 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
   ! otherwise. Cached: recomputed only when the energy array size changes.
   function estimate_ph_gap() result(ph_gap)
     real(KIND=dp) :: ph_gap
-    real(KIND=dp), save :: cached_gap = -1.0_dp
-    integer, save :: cached_n = -1
     real(KIND=dp), allocatable :: pos_e(:)
     integer :: n, i, npos, nlow
     logical :: use_qp
@@ -1691,30 +1689,25 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     use_qp = allocated(QPenergies) .and. size(QPenergies) > 1
     if (use_qp) then
       n = size(QPenergies)
-      if (cached_n /= n) then
-        ! Collect positive qp energies, sort, average the lowest N_LOW
-        ! Factors: 2 (two-qp excitation) x 2 (time-reversal partner) = 4
-        allocate(pos_e(n))
-        npos = 0
-        do i = 1, n
-          if (QPenergies(i) > 0.0_dp) then
-            npos = npos + 1
-            pos_e(npos) = QPenergies(i)
-          endif
-        enddo
-        if (npos == 0) then
-          ph_gap = 1.0_dp
-        else
-          call sort_array(pos_e(1:npos))
-          nlow = min(10, npos)  ! average lowest 10 positive qp energies
-          ph_gap = sum(pos_e(1:nlow)) / real(nlow, dp)
-          ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal)
+      ! Collect positive qp energies, sort, average the lowest N_LOW
+      ! Factors: 2 (two-qp excitation) x 2 (time-reversal partner) = 4
+      allocate(pos_e(n))
+      npos = 0
+      do i = 1, n
+        if (QPenergies(i) > 0.0_dp) then
+          npos = npos + 1
+          pos_e(npos) = QPenergies(i)
         endif
-        deallocate(pos_e)
-        cached_gap = ph_gap
-        cached_n = n
+      enddo
+      if (npos == 0) then
+        ph_gap = 1.0_dp
+      else
+        call sort_array(pos_e(1:npos))
+        nlow = min(10, npos)  ! average lowest 10 positive qp energies
+        ph_gap = sum(pos_e(1:nlow)) / real(nlow, dp)
+        ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal)
       endif
-      ph_gap = cached_gap
+      deallocate(pos_e)
       return
     endif
 
