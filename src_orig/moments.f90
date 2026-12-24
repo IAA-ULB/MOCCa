@@ -1683,7 +1683,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     real(KIND=dp) :: ph_gap
     real(KIND=dp), save :: cached_gap = -1.0_dp
     integer, save :: cached_n = -1
-    integer :: n, i
+    real(KIND=dp), allocatable :: pos_e(:)
+    integer :: n, i, npos, nlow
     logical :: use_qp
 
     ! Prefer qp energies (HFB), fall back to sp energies
@@ -1691,19 +1692,25 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     if (use_qp) then
       n = size(QPenergies)
       if (cached_n /= n) then
-        ! Find minimum positive qp energy (the qp gap), then apply factors:
-        ! 1. Two-qp excitation: time-reversed qp pairs have energy 2*Eqp
-        ! 2. Time-reversal partner: MOCCa stores only half the qp states
-        !    (symmetry wedge); each stored qp has a partner not in memory
-        !    giving a factor of 2 in the density of states
-        ph_gap = huge(1.0_dp)
+        ! Collect positive qp energies, sort, average the lowest N_LOW
+        ! Factors: 2 (two-qp excitation) x 2 (time-reversal partner) = 4
+        allocate(pos_e(n))
+        npos = 0
         do i = 1, n
-          if (QPenergies(i) > 0.0_dp .and. QPenergies(i) < ph_gap) then
-            ph_gap = QPenergies(i)
+          if (QPenergies(i) > 0.0_dp) then
+            npos = npos + 1
+            pos_e(npos) = QPenergies(i)
           endif
         enddo
-        if (ph_gap == huge(1.0_dp)) ph_gap = 1.0_dp  ! fallback
-        ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal partner)
+        if (npos == 0) then
+          ph_gap = 1.0_dp
+        else
+          call sort_array(pos_e(1:npos))
+          nlow = min(10, npos)  ! average lowest 10 positive qp energies
+          ph_gap = sum(pos_e(1:nlow)) / real(nlow, dp)
+          ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal)
+        endif
+        deallocate(pos_e)
         cached_gap = ph_gap
         cached_n = n
       endif
@@ -1723,6 +1730,23 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     endif
     ph_gap = (maxval(spenergies) - minval(spenergies)) / real(n-1, dp)
   end function estimate_ph_gap
+
+  ! Simple insertion sort for small arrays
+  subroutine sort_array(arr)
+    real(KIND=dp), intent(inout) :: arr(:)
+    integer :: i, j, n
+    real(KIND=dp) :: key
+    n = size(arr)
+    do i = 2, n
+      key = arr(i)
+      j = i - 1
+      do while (j >= 1 .and. arr(j) > key)
+        arr(j+1) = arr(j)
+        j = j - 1
+      enddo
+      arr(j+1) = key
+    enddo
+  end subroutine sort_array
 
   function constraints_sph_elmult(diff) result(pot)
     !---------------------------------------------------------------------------
