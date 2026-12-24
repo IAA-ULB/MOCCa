@@ -1771,15 +1771,17 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
         fac = Current%Multiplier - Current%mult_hist
       else
         fac = Current%Multiplier
-        ! Augmented Lagrangian penalty: H ~ ph_gap * Intensity
-        ! ph_gap is estimated from the sp spectrum at runtime
+        ! Memory term only (ALM penalty set to zero for first attempt).
+        ! The memory term (history - value) captures the recent change in
+        ! the constraint moment, mimicking the stale-derivative augmentation.
+        ! Coefficient: ph_gap * Intensity (same scale as ALM would use)
         if (Current%isoswitch .eq. 0) then
           fac = fac + estimate_ph_gap() * Current%Intensity * &
-                (Current%Constraint - sum(Current%Value))
+                (sum(Current%history) - sum(Current%Value))
         else
           it = Current%isoswitch
           fac = fac + estimate_ph_gap() * Current%Intensity * &
-                (Current%Constraint - Current%Value(it))
+                (Current%history(it) - Current%Value(it))
         endif
       endif
      
