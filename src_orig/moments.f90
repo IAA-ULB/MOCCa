@@ -1691,7 +1691,11 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     if (use_qp) then
       n = size(QPenergies)
       if (cached_n /= n) then
-        ! Find minimum positive qp energy (the qp gap)
+        ! Find minimum positive qp energy (the qp gap), then apply factors:
+        ! 1. Two-qp excitation: time-reversed qp pairs have energy 2*Eqp
+        ! 2. Time-reversal partner: MOCCa stores only half the qp states
+        !    (symmetry wedge); each stored qp has a partner not in memory
+        !    giving a factor of 2 in the density of states
         ph_gap = huge(1.0_dp)
         do i = 1, n
           if (QPenergies(i) > 0.0_dp .and. QPenergies(i) < ph_gap) then
@@ -1699,6 +1703,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
           endif
         enddo
         if (ph_gap == huge(1.0_dp)) ph_gap = 1.0_dp  ! fallback
+        ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal partner)
         cached_gap = ph_gap
         cached_n = n
       endif
