@@ -224,16 +224,17 @@ contains
 
   pure subroutine bb_step(grad, prev, bb)
     !---------------------------------------------------------------------------
-    ! Barzilai-Borwein step size for the gradient evolution, with adaptive
-    ! safeguard bounds (after Raydan, 1997). With mu = 0 the last applied
+    ! Barzilai-Borwein step size for the gradient evolution, with a fixed
+    ! safeguard window. With mu = 0 the last applied
     ! step is s = prev (which diagonalise_H_free transports to the current
     ! basis together with Bogo), and the gradient change is
     !
     !    y = g_k - g_(k-1) = grad + prev/bb(1) ,
     !
     ! since prev = -bb(1) g_(k-1) with g_(k-1) in the same basis as grad.
-    ! The two BB choices alpha_BB1 = (s,s)/(s,y) and alpha_BB2 = (s,y)/(y,y)
-    ! are alternated; if (s,y) <= 0 the previous step size is kept. The step
+    ! The conservative choice alpha_BB2 = (s,y)/(y,y) is used; the more
+    ! aggressive alpha_BB1 = (s,s)/(s,y) was tried and discarded. If
+    ! (s,y) <= 0 the previous step size is kept. The step
     ! is clamped to a fixed window bb(2) <= alpha <= bb(3) around the initial
     ! step estimate: large BB steps early in the evolution, while the pairing
     ! field itself is still changing, can throw weakly paired states onto the
@@ -351,7 +352,7 @@ contains
     !   bb(1) : last accepted step size (0 = not initialised)
     !   bb(2) : lower safeguard bound for the step size
     !   bb(3) : upper safeguard bound for the step size
-    !   bb(4) : step counter; its parity alternates between BB1 and BB2
+    !   bb(4) : step counter (bookkeeping)
     alpha_use = alpha
     ! On the very first evolution, initialise the BB state with the initial
     ! step size estimate passed by the caller.
