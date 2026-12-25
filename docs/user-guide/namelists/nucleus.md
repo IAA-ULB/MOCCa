@@ -30,8 +30,8 @@
 |                         |           |             |                                                             |
 | **Miscellaneous**       |           |             |                                                             |
 | `balancing_strategy`    | integer   |  1          |  Not operational currently.                                 | 
-| `store_derivatives`     | logical   |  .true.     |  If .true., store the derivatives of the spwfs.             |
-|                         |           |             |  If .false., recalculate them on the fly.                   |
+| `store_derivatives`     | logical   |  .false.    |  If .true., store the derivatives of the spwfs.             |
+|                         |           |             |  If .false. (default), recalculate them on the fly.         |
 
 
 
@@ -40,5 +40,5 @@ Some further remarks of general interest:
  1. The `neutrons` and `protons` are declared as reals since users might want to enforce non-vanishing pairing by setting them to non-integer values.
  2. The meaning of the parameters related to convergence criteria is described in detail [here](../convergence.md).
  3. `balancing_strategy` is a parameter that will determine the (future) comportment of the code when utilising MPI parallelism.
- 4. The value of `store_derivatives` has big implications for the codes resource useage. If `.false.`, the code has minimal memory footprint but requires some additional CPU time.
-    If set to `.true.`, the codes memory footpritn will be much larger - up to factor 5!. Particularly for production runs, the CPU time cost of setting `store_derivatives = .false.` is not worth the increased memory cost.
+ 4. The value of `store_derivatives` has big implications for the codes resource useage. If `.false.` (the default), the code has minimal memory footprint: the derivatives of one spwf at a time are recomputed on the fly.
+    If set to `.true.`, the codes memory footprint will be much larger - up to factor 5!. Measurements on the reference cases show no iteration-count or wall-clock advantage for `.true.`; setting it only makes sense when chasing the last percent of runtime on specific hardware. Constrained runs should use the default: with stored derivatives, the projection step leaves the stored derivatives stale until the next refresh.
