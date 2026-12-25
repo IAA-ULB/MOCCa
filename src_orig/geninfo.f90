@@ -171,9 +171,15 @@ module GenInfo
   integer :: max_spwf_per_rank = 10000000
   !-----------------------------------------------------------------------------
   ! Logical indicating whether to keep all derivatives of the spwfs in memory
-  ! or not. Putting this to .false. allows one to save a lot of memory at the
-  ! expense of CPU time.
-  logical :: store_derivatives = .true.
+  ! or not. Putting this to .false. saves a lot of memory and recomputes the
+  ! derivatives on the fly. Measured on the continuation_wf and fission
+  ! reference cases, .false. costs nothing in iteration count and is
+  ! marginally faster in wall clock, so it is the default; constrained runs
+  ! additionally avoid the stale-derivative window after FeasibleProject
+  ! (asymmetric spwf-basis h matrix). Cranking requires the on-the-fly
+  ! derivative path in FeasibleProject (supported since the scratch-slot
+  ! fix).
+  logical :: store_derivatives = .false.
   !-----------------------------------------------------------------------------
   ! If True, add a high potential wall on the edges of the box.
   ! This is only meaningful when dealing with cubic meshes.
