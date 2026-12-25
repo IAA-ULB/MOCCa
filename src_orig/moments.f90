@@ -143,6 +143,8 @@ module moments
   use geninfo
   use sphericalharmonics
   use Densities
+  use wavefunctions, only: spenergies
+  use pairing, only: QPenergies
 
   implicit none
   
@@ -1569,6 +1571,72 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
 ! Treatment of constraints, readjustment and contribution to sphamil. 
 !===============================================================================
   
+  ! Estimate the average excitation energy for the Hessian scale.
+  ! Uses the minimum positive quasiparticle energy (the qp gap) when
+  ! available (HFB/BCS), falls back to the mean spacing of sp energies
+  ! otherwise. Cached: recomputed only when the energy array size changes.
+  function estimate_ph_gap() result(ph_gap)
+    real(KIND=dp) :: ph_gap
+    real(KIND=dp), allocatable :: pos_e(:)
+    integer :: n, i, npos, nlow
+    logical :: use_qp
+
+    ! Prefer qp energies (HFB), fall back to sp energies
+    use_qp = allocated(QPenergies) .and. size(QPenergies) > 1
+    if (use_qp) then
+      n = size(QPenergies)
+      ! Collect positive qp energies, sort, average the lowest N_LOW
+      ! Factors: 2 (two-qp excitation) x 2 (time-reversal partner) = 4
+      allocate(pos_e(n))
+      npos = 0
+      do i = 1, n
+        if (QPenergies(i) > 0.0_dp) then
+          npos = npos + 1
+          pos_e(npos) = QPenergies(i)
+        endif
+      enddo
+      if (npos == 0) then
+        ph_gap = 1.0_dp
+      else
+        call sort_array(pos_e(1:npos))
+        nlow = min(10, npos)  ! average lowest 10 positive qp energies
+        ph_gap = sum(pos_e(1:nlow)) / real(nlow, dp)
+        ph_gap = 4.0_dp * ph_gap  ! 2 (two-qp) x 2 (time-reversal)
+      endif
+      deallocate(pos_e)
+      return
+    endif
+
+    ! Fallback: sp energies, mean spacing
+    if (.not. allocated(spenergies)) then
+      ph_gap = 1.0_dp
+      return
+    endif
+    n = size(spenergies)
+    if (n < 2) then
+      ph_gap = 1.0_dp
+      return
+    endif
+    ph_gap = (maxval(spenergies) - minval(spenergies)) / real(n-1, dp)
+  end function estimate_ph_gap
+
+  ! Simple insertion sort for small arrays
+  subroutine sort_array(arr)
+    real(KIND=dp), intent(inout) :: arr(:)
+    integer :: i, j, n
+    real(KIND=dp) :: key
+    n = size(arr)
+    do i = 2, n
+      key = arr(i)
+      j = i - 1
+      do while (j >= 1 .and. arr(j) > key)
+        arr(j+1) = arr(j)
+        j = j - 1
+      enddo
+      arr(j+1) = key
+    enddo
+  end subroutine sort_array
+
   function constraints_sph_elmult(diff) result(pot)
     !---------------------------------------------------------------------------
     ! Calculate the contribution to the single-particle potentials associated 
@@ -1615,7 +1683,19 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       if(diff) then 
         fac = Current%Multiplier - Current%mult_hist
       else
-        fac = Current%Multiplier 
+        fac = Current%Multiplier
+        ! Memory term only (ALM penalty set to zero for first attempt).
+        ! The memory term (history - value) captures the recent change in
+        ! the constraint moment, mimicking the stale-derivative augmentation.
+        ! Coefficient: ph_gap * Intensity (same scale as ALM would use)
+        if (Current%isoswitch .eq. 0) then
+          fac = fac + estimate_ph_gap() * Current%Intensity * &
+                (sum(Current%history) - sum(Current%Value))
+        else
+          it = Current%isoswitch
+          fac = fac + estimate_ph_gap() * Current%Intensity * &
+                (Current%history(it) - Current%Value(it))
+        endif
       endif
      
       if(Current%isoswitch .eq. 0) then

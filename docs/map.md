@@ -102,3 +102,10 @@ hand-maintained contracts and gotchas. Regenerate the index with
   `lda = Nmax`, never the block's own `2N`, or LAPACK reads a strided
   misinterpretation of the block and the particle counts come out
   garbage (~100x too large) instead of failing.
+- `FeasibleProject` (evolution.f90) sweeps in the basis where the
+  constrained moments are measured: `hfpsi` for HF/BCS/efficientHFB,
+  `CanPsi` for two-basis HFB (pushed back onto `hfpsi` with one
+  application of `cantransfo` afterwards — `CanPsi = cantransfo^T·hfpsi`
+  only holds at routine entry, nothing may touch `hfpsi` in between).
+  Cranking keeps a single linearised step on `hfpsi` with stale
+  derivatives.
