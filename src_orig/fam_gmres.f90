@@ -59,6 +59,7 @@ module gmres
     real(kind=dp)     :: gmres_res = 100.0
     real(kind=dp)     :: gmres_precision = 1.0e-6_dp
     logical           :: gmres_verbose = .false.
+    logical           :: gmres_breakdown = .false.
 
     procedure(vectovec), pointer          :: apply_A
     procedure(vectovec), pointer          :: apply_left_precond
@@ -125,6 +126,7 @@ module gmres
     gmres_precision = prec
     gmres_hist = 0
     gmres_iter = 0
+    gmres_breakdown = .false.
 
     ! set the procedure pointers
     apply_A => A_proc
@@ -207,6 +209,7 @@ module gmres
     print 2, gmres_iter
 
     x_guess = x0
+    gmres_breakdown = .false.
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! compute the initial residual vector r0 = b - A x0
@@ -221,7 +224,14 @@ module gmres
 
     r0 = b - r0
     beta(1) = norm(r0)
-    Q(:,1)  = r0(:) / beta(1)
+
+    if (beta(1) == 0.0_dp) then
+      print *, 'GMRES: ||r0|| = 0, the initial guess already solves the system'
+      gmres_breakdown = .true.
+      Q(:,1) = 0
+    else
+      Q(:,1)  = r0(:) / beta(1)
+    endif
 
     gmres_res =  beta(1) / norm(b)
     gmres_hist = 1
@@ -244,10 +254,6 @@ module gmres
           print "(*('(', E10.2, ',', E10.2, ') ', :))", r0(i)
       enddo
 
-      print *, 'H = '
-      do i=1,size(H,1)
-          print "(*('(', F8.5, ',', F8.5, ') ', :))",  H(i, :)
-      enddo
       print *, 'Q = '
       do i=1,10
           print "(*('(', F8.5, ',', F8.5, ') ', :))",  Q(i, :)
@@ -297,10 +303,10 @@ module gmres
     H(gmres_hist+1,gmres_hist) = norm(wj);
 
     if(abs(H(gmres_hist+1,gmres_hist)) < 1E-8_dp) then
-      print *, '||wj|| < 1e-8. Stopping GMRES'
-      gmres_itermax = gmres_iter
+      print *, '||wj|| < 1e-8: GMRES breakdown, invariant Krylov subspace'
+      gmres_breakdown = .true.
     else
-      Q(:,gmres_hist+1) = wj / norm(wj);
+      Q(:,gmres_hist+1) = wj / H(gmres_hist+1,gmres_hist);
     endif
     
     if (gmres_verbose) then 
@@ -318,6 +324,8 @@ module gmres
     call minimize_residual()
 
     gmres_hist = gmres_hist + 1
+
+    if (gmres_breakdown) return
 
     if (gmres_hist > gmres_histmax) then
       print *, 'restart gmres solver'
@@ -375,7 +383,7 @@ module gmres
 
     gmres_res = abs(beta_tmp(gmres_hist+1)) / norm(b)
 
-    if (abs(gmres_res - norm( beta - matmul(H,y_minres) ) / norm(b)) > 1e-10_dp) then
+    if (abs(gmres_res - norm( beta(1:gmres_hist+1) - matmul(H(1:gmres_hist+1,1:gmres_hist), y_minres(1:gmres_hist)) ) / norm(b)) > 1e-10_dp) then
       print *, 'GMRES residuals differ, i.e. min( || beta - H y|| ) /= || beta - H y_min|| '
     endif
 
