@@ -66,6 +66,8 @@ program run_FAM
   complex(KIND=dp) :: S_complex_decomp(8) = 0
   real(KIND=dp) :: S_decomp(8) = 0
 
+  integer :: fam_verbose_saved
+
   complex(KIND=dp), allocatable :: dH_flat(:), dH_flat_next(:)
   real(KIND=dp) :: fam_residual
 
@@ -286,6 +288,7 @@ program run_FAM
       call alloc_gmres(one_minus_T, dH_free_flat, fam_maxiter, fam_maxhist, &
            &           fam_precision, norm_dH, ScProd_dH)
 
+      fam_verbose_saved = fam_verbose
       fam_verbose = 0
 
       call init_gmres(dH_flat)
@@ -296,6 +299,16 @@ program run_FAM
         ! Perform one GMRES iteration
         call iterate_gmres()
 
+        !---------------------------------------------------------------------------------
+        ! stop on breakdown : the Krylov subspace is invariant and the current
+        ! approximant is the exact solution within it
+        if (gmres_breakdown) then
+          print 1
+          print *, "   GMRES breakdown, stopping."
+          num_iter = iter
+          print 1
+          exit
+        endif
 
         !---------------------------------------------------------------------------------
         ! test convergenence
@@ -322,7 +335,7 @@ program run_FAM
       call extract_x_gmres()
 
       print *, "One final FAM iteration based on GMRES solution:  "
-      fam_verbose = 1
+      fam_verbose = fam_verbose_saved
       call iterate_dHsp(x_gmres, dH_flat_next)
       fam_residual = norm_dH(dH_flat_next - x_gmres) / norm_dH(x_gmres)
       print *, "Convergence check : || FAM(dH) - dH || / ||dH|| = ", fam_residual
