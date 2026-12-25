@@ -222,7 +222,7 @@ contains
 
   end function precon_grad
 
-  pure subroutine bb_step(grad, prev, bb)
+  pure subroutine bb_step(grad, prev, bb, precon)
     !---------------------------------------------------------------------------
     ! Barzilai-Borwein step size for the gradient evolution, with a fixed
     ! safeguard window. With mu = 0 the last applied
@@ -238,15 +238,19 @@ contains
     ! is clamped to a fixed window bb(2) <= alpha <= bb(3) around the initial
     ! step estimate: large BB steps early in the evolution, while the pairing
     ! field itself is still changing, can throw weakly paired states onto the
-    ! pairing-collapsed branch.
+    ! pairing-collapsed branch. Without preconditioning the window is two
+    ! half-decades around the initial estimate; with the qp-energy
+    ! preconditioner the natural step of the preconditioned problem is O(1),
+    ! so the window is set two decades wide around it.
     !
     ! bb(4) = 0 indicates the first evolution: the initial estimate passed
     ! by the caller (already stored in bb(1)) is accepted as-is and the
-    ! bounds are initialised one decade around it.
+    ! bounds are initialised around it.
     !
     ! Input:
     !  grad : the current gradient g_k
     !  prev : the previous update, s = -bb(1) g_(k-1) in the current basis
+    !  precon: whether the qp-energy preconditioner is active
     !
     ! Output:
     !  bb   : updated BB state (see gradient_step); bb(1) on entry holds the
@@ -254,14 +258,20 @@ contains
     !---------------------------------------------------------------------------
     real(KIND=dp), intent(in)    :: grad(:,:,:), prev(:,:,:)
     real(KIND=dp), intent(inout) :: bb(4)
+    logical, intent(in)          :: precon
     real(KIND=dp), allocatable   :: ymat(:,:,:)
     real(KIND=dp)                :: sty, styy, a_bb
 
     if(bb(4) .eq. 0.0d0) then
       ! First evolution step: accept the initial estimate passed by the
       ! caller and set the safeguard bounds around it.
-      bb(2) = 0.1d0 * bb(1)
-      bb(3) = 5.0d0 * bb(1)
+      if(precon) then
+        bb(2) = 0.01d0 * bb(1)
+        bb(3) = 100.0d0 * bb(1)
+      else
+        bb(2) = 0.1d0 * bb(1)
+        bb(3) = 5.0d0 * bb(1)
+      endif
     else
       ymat = grad + prev/bb(1)
       sty  = sum(prev*ymat)
@@ -355,8 +365,18 @@ contains
     !   bb(4) : step counter (bookkeeping)
     alpha_use = alpha
     ! On the very first evolution, initialise the BB state with the initial
-    ! step size estimate passed by the caller.
-    if(gradient_bb .and. bb(1) .le. 0.0d0) bb(1) = alpha
+    ! step size estimate passed by the caller. With the qp-energy
+    ! preconditioner the gradient already lives in the metric of the
+    ! preconditioned problem, whose natural step is O(1): the raw spectral
+    ! estimate 1/maxqp would mis-scale the safeguard window by orders of
+    ! magnitude and stall the tail of the evolution.
+    if(gradient_bb .and. bb(1) .le. 0.0d0) then
+      if(precon) then
+        bb(1) = 1.0d0
+      else
+        bb(1) = alpha
+      endif
+    endif
     ! The Fermi-energy search predicts <N> after the evolution step: in BB
     ! mode it must use the same step parameters as the actual update, i.e.
     ! the last BB step size and no momentum.
@@ -414,7 +434,7 @@ contains
         ! applied to prev and Bogo by diagonalise_H_free), the previous
         ! gradient in the current basis is -prev/bb(1).
         if(gradient_bb) then
-          call bb_step(grad, prev, bb)
+          call bb_step(grad, prev, bb, precon)
           alpha_use = bb(1)
           bogo = GradUpdate(grad, prev, bogo, alpha_use, 0.0d0, blocks)
           prev = -alpha_use * grad
