@@ -1004,10 +1004,8 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
   
     open(unit=10,file=filedone)
 
-    E = TotalE 
-    Enocor = totalE - sum(rotcorrection)      &
-    &                 - sum(COMcorrection(2,:)) &
-    &                 - vibcorrection
+    E = TotalE + Epert
+    Enocor = TotalE
     Erot_vib = sum(rotcorrection)+ vibcorrection
 
     b20 = Q20%beta(4)

@@ -145,12 +145,17 @@ contains
 #else
     call calcElectronEnergy()
 #endif
-    ! The total energy is comprised of 
+    ! The total energy is comprised of
     !      Kinetic part + Skyrme part + Coulomb energy
+    ! The perturbative corrections are never included in TotalE, so that
+    ! the convergence checks monitor the variational mean-field energy
+    ! only; they are carried separately in Epert.
     TotalE = Skyrme + sum(Kinetic)
     TotalE = TotalE + CoulombDirect + CoulombExchange
-    ! Plus schematic corrections for the collective energy
-    TotalE = TotalE + sum(Rotcorrection) + Vibcorrection + sum(COMCorrection)
+
+    ! The perturbative corrections to the energy, kept out of TotalE and
+    ! only added to the reported energies at the end of the calculation.
+    Epert = sum(Rotcorrection) + Vibcorrection + sum(COMCorrection)
 
     ! Total energy from single-particle energies
     SpwfEnergy = calcspwfenergy()

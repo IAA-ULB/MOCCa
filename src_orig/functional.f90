@@ -147,6 +147,10 @@ module functional
     !---------------------------------------------------------------------------
     ! Definition of global contributions to the energy
     real(KIND=dp) :: Kinetic(2), Skyrme, TotalE, Ehistory(5)
+    ! Perturbative corrections to the energy (rotational, vibrational and
+    ! two-body COM), kept separate from TotalE so that the convergence
+    ! checks monitor the variational mean-field energy only
+    real(KIND=dp) :: Epert
     real(KIND=dp) :: ElectronEnergyKin, ElectronEnergyExch
     real(KIND=dp) :: ElectronChempotKin, ElectronChempotExch
     real(KIND=dp), parameter :: Qnp=1.29335236d0 !Mn-Mp
@@ -612,15 +616,9 @@ $PRINTCOEF_PAIR
       print 95, sum(PairdenE_stab)
     endif
     print 1
-    print  99, TotalE
+    print  99, TotalE + Epert
     print 100, spwfenergy
-    print 103, TotalE - spwfenergy
-
-    if(rotcorr.ne.0) then
-        print 991, totalE - sum(rotcorrection)      &
-        &                 - sum(COMcorrection(2,:)) &
-        &                 - vibcorrection
-    endif
+    print 103, (TotalE + Epert) - spwfenergy
 
     if(inversetemp .ne. -1) then
         ! F = E - T * S
