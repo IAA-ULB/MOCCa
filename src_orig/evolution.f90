@@ -1862,6 +1862,7 @@ $N3       &                                         dddmax,                    &
 
    use wavefunctions
    use moments
+   use geninfo, only : store_derivatives
 
    type(DensityVector), intent(in) :: Rin
    type(Moment),pointer  :: Current
@@ -1939,9 +1940,19 @@ $N3       &                                         dddmax,                    &
       jpsi = 0.0d0
       do i=1,3
         if(cranktype(i) .ne. 1) cycle
-        ! Add J_i | psi >
-        jpsi = jpsi + crankfactor(i) &
-        &          * AngMomOperator(HFpsi(:,:,si+wave), HFdpsi(:,:,:,si+wave),i)
+        ! Add J_i | psi >. Without stored derivatives there is a single
+        ! scratch slot: recompute this wave's derivatives into it first
+        ! (same pattern as update_spwf_properties).
+        if(store_derivatives) then
+          jpsi = jpsi + crankfactor(i) &
+          &          * AngMomOperator(HFpsi(:,:,si+wave), HFdpsi(:,:,:,si+wave),i)
+        else
+          call Derive_X_spwf(HFpsi(:,:,si+wave), sx(:,si+wave), HFdpsi(:,1,:,1))
+          call Derive_Y_spwf(HFpsi(:,:,si+wave), sy(:,si+wave), HFdpsi(:,2,:,1))
+          call Derive_Z_spwf(HFpsi(:,:,si+wave), sz(:,si+wave), HFdpsi(:,3,:,1))
+          jpsi = jpsi + crankfactor(i) &
+          &          * AngMomOperator(HFpsi(:,:,si+wave), HFdpsi(:,:,:,1),i)
+        endif
       enddo
       do k=1,4
         jpsi(:,k) = cutoff(:,it) * jpsi(:,k)      
