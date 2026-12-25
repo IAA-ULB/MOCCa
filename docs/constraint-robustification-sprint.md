@@ -193,3 +193,39 @@ Phase-2 structural direction (folding the projection into the
 heavy-ball step with a residual-proportional ALM force) remains the
 only untried principled alternative — gated on re-deriving the
 mechanics on the current code first (Phase 0 diagnostics).
+
+### Bisection addendum (2026-12-25, corrects finding 1 above)
+
+The attribution of the missing asymmetry to the recent moments-bug fixes
+was WRONG. Bisection by building every first-parent merge point between
+the old sprint base and the current head gives BIT-IDENTICAL results at
+every commit (continuation_wf HFB reference case):
+
+| commit | merge | sd=T | sd=F |
+|--------|-------|------|------|
+| ae1d844 | #169 (old sprint base) | 512 | 505 |
+| b76d46e | #186 sphamil fusion | 512 | 505 |
+| 48e78f2 | #184 moments bugfixes | 512 | 505 |
+| e862d6c | #155 anisotropic mesh | 512 | 505 |
+| 3d53cb6 | #187 pairing DGEMM + serial Cholesky | 512 | 505 |
+| 8b52df4 | #190 (current development) | 512 | 505 |
+
+The asymmetry is absent at the OLD base too, in this environment. The
+analysis document (recovered from PR 156) contains no measurement of the
+asymmetry on this case; the old sprint's own "invariance" numbers were
+already only +/-3% (BCS 277/288, HFB 639/622). The 534 legacy baseline
+recorded by the sprint against the same nominal code and input differs
+from today's 512 by 4% — same environment-chaos band as the mom_proj_ortho
+experiment (+/-45 iterations from a perturbation of the momentum at the
+1e-14 scale in early iterations). Iteration counts of the constrained
+scheme near the critical dual gain are chaotic-sensitive at the +/-5-10%
+level; cross-environment (library version) comparisons at that level are
+noise. The fission case on current development shows no sd asymmetry
+either (both modes plateau at 500 iterations, E = -1805.6511 vs
+-1805.6511, agreement 1e-4 MeV, pairingscheme=1).
+
+What remains real: the item-133 divergence (exact projection +
+pairingscheme=0 full-h solver + store_derivatives=.false. on the fission
+case) — reproduced on the constraint-robustification branch, repaired by
+the memory term. The sd asymmetry as a *gradual efficiency loss on the
+mild reference case* was never above the transient noise band.
