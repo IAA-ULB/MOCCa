@@ -146,6 +146,14 @@ module evolution
     !  if locking_treshold < 0 -> no locking
     !  else, lock spwf if dispersion d2h < locking_treshold
     real(KIND=dp)        :: locking_treshold = -1
+    !---------------------------------------------------------------------------
+    ! After FeasibleProject, remove from the heavy-ball momentum the
+    ! component along the projection displacement of each spwf. Without
+    ! this, the momentum term re-injects the pre-projection drift right
+    ! after the projection moved the spwfs back onto the feasible set.
+    ! The tangential component of the momentum is kept: this is a restart
+    ! in the projection direction only, not a zeroing of the momentum.
+    logical              :: mom_proj_ortho = .false.
 
 contains
     
@@ -171,7 +179,7 @@ contains
         &                    gradient_safety, efficientHFB,                    &
         &                    stepsize_safety, freezeiter,                      &
         &                    ortho_strategy, subspace_rotation, d2H_freeze,    &
-        &                    max_inner_iter, locking_treshold
+        &                    max_inner_iter, locking_treshold, mom_proj_ortho
         !-----------------------------------------------------------------------
         ! Only the very first MPI rank reads the input
         if(MPI_RANK.eq.0) then
@@ -205,6 +213,8 @@ contains
         call MPI_BCAST(ortho_strategy, len(ortho_strategy), MPI_CHARACTER, 0, &
         &                                               MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(subspace_rotation, 1, MPI_LOGICAL, 0, &
+        &                                               MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(mom_proj_ortho    , 1, MPI_LOGICAL, 0, &
         &                                               MPI_COMM_WORLD, mpi_err)
 
         call MPI_BCAST(maxiter   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
@@ -1881,12 +1891,14 @@ $N3       &                                         dddmax,                    &
    type(Moment),pointer  :: Current
    real(KIND=dp), pointer :: W(:,:,:)
    real(KIND=dp), allocatable :: tmpPsi(:,:,:)
+   real(KIND=dp), allocatable :: psi_old(:,:,:)
    real(KIND=dp)         :: multipole(nx*ny*nz,2), DI(nx*ny*nz,2)
    real(KIND=dp)         :: mpsi(nx*ny*nz,4), jpsi(nx*ny*nz,4)
    real(KIND=dp)         :: crankfactor(3), J
    real(KIND=dp)         :: val(2), O2v(2)
    real(KIND=dp)         :: weight, dev, coef, O2, stepnorm
-   real(KIND=dp)         :: projtol, maxreldev
+   real(KIND=dp)         :: projtol, maxreldev, ovp, dnorm
+   real(KIND=dp)         :: dpsi(nx*ny*nz,4)
    integer               :: wave, k, B, si, N, it, i, wg, sweep, sweeps
    logical               :: exactproj, canbasis, crankproj, converged
 
@@ -1911,6 +1923,12 @@ $N3       &                                         dddmax,                    &
    endif
 
    projtol = 0.1d0 * moment_prec
+
+   ! Snapshot of the pre-projection spwfs, for the momentum restart below.
+   if(mom_proj_ortho .and. allocated(Momentum_Updates)) then
+      allocate(psi_old(size(HFPsi,1),4,size(HFPsi,3)))
+      psi_old = HFPsi
+   endif
 
    !----------------------------------------------------------------------------
    ! (i) Cutoffs and cranking prefactors: unchanged from the previous
@@ -2136,6 +2154,23 @@ $N3       &                                         dddmax,                    &
    !---------------------------------------------------------------------------
    ! Finally, orthonormalisation
    call orthonormalize
+
+   !---------------------------------------------------------------------------
+   ! Momentum restart in the projection direction: remove from the stored
+   ! heavy-ball momentum the component along the total displacement made
+   ! here (projection sweeps, pushback, orthonormalisation). The tangential
+   ! component is kept, so the momentum keeps accelerating the evolution;
+   ! only the part that would re-inject the pre-projection drift is removed.
+   if(mom_proj_ortho .and. allocated(psi_old)) then
+      do wave=1,size(HFPsi,3)
+         dpsi(:,:) = HFPsi(:,:,wave) - psi_old(:,:,wave)
+         dnorm     = sum(dpsi**2)*dv
+         if(dnorm .le. 1d-14) cycle
+         ovp = sum(Momentum_Updates(:,:,wave)*dpsi(:,:))*dv/dnorm
+         Momentum_Updates(:,:,wave) = Momentum_Updates(:,:,wave) - ovp*dpsi(:,:)
+      enddo
+      deallocate(psi_old)
+   endif
 
    call stop_timer(T_feasible)
 
