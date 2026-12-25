@@ -150,6 +150,7 @@ contains
 
         namelist /evolution/ dt, momentum,                                     &
         &                    gradient_stepsize, gradient_mu,                   &
+        &                    gradient_bb, gradient_precon,                     &
         &                    maxiter, printiter, strategy,                     &
         &                    estimateparams, estimategradparams,               &
         &                    gradient_safety, efficientHFB,                    &
@@ -180,6 +181,10 @@ contains
         call MPI_BCAST(estimateparams,     1, MPI_LOGICAL, 0, &
         &                                               MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(estimategradparams, 1, MPI_LOGICAL, 0, &
+        &                                               MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(gradient_bb,        1, MPI_LOGICAL, 0, &
+        &                                               MPI_COMM_WORLD, mpi_err)
+        call MPI_BCAST(gradient_precon,    1, MPI_LOGICAL, 0, &
         &                                               MPI_COMM_WORLD, mpi_err)
         call MPI_BCAST(efficientHFB      , 1, MPI_LOGICAL, 0, &
         &                                               MPI_COMM_WORLD, mpi_err)

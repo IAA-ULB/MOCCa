@@ -102,6 +102,19 @@ module HFB_gradient
   ! To use (or not) preconditioning of the gradient in this module.
   logical :: gradient_precon = .false.
   !-----------------------------------------------------------------------------
+  ! Use Barzilai-Borwein step sizes for the evolution, instead of the fixed
+  ! heavy-ball (alpha, mu) estimated from the quasiparticle spectrum. The BB
+  ! step size is inferred from the sequence of gradients and updates alone:
+  !
+  !    alpha_BB1 = (s,s)/(s,y)      alpha_BB2 = (s,y)/(y,y)
+  !
+  ! with s the last applied update and y = g_k - g_(k-1) the gradient change,
+  ! both expressed in the current (rotated) quasiparticle basis. It uses no
+  ! spectral information and no occupation factors, and is therefore robust
+  ! for blocked calculations (odd-A and odd-odd nuclei) where the qp-energy
+  ! preconditioner and the spectrum estimates are unreliable.
+  logical :: gradient_bb = .false.
+  !-----------------------------------------------------------------------------
   ! Allow the code to estimate evolution parameters by itself
   logical :: Estimategradparams = .true.
 
@@ -209,8 +222,63 @@ contains
 
   end function precon_grad
 
+  pure subroutine bb_step(grad, prev, bb)
+    !---------------------------------------------------------------------------
+    ! Barzilai-Borwein step size for the gradient evolution, with adaptive
+    ! safeguard bounds (after Raydan, 1997). With mu = 0 the last applied
+    ! step is s = prev (which diagonalise_H_free transports to the current
+    ! basis together with Bogo), and the gradient change is
+    !
+    !    y = g_k - g_(k-1) = grad + prev/bb(1) ,
+    !
+    ! since prev = -bb(1) g_(k-1) with g_(k-1) in the same basis as grad.
+    ! The two BB choices alpha_BB1 = (s,s)/(s,y) and alpha_BB2 = (s,y)/(y,y)
+    ! are alternated; if (s,y) <= 0 the previous step size is kept. The step
+    ! is clamped to a fixed window bb(2) <= alpha <= bb(3) around the initial
+    ! step estimate: large BB steps early in the evolution, while the pairing
+    ! field itself is still changing, can throw weakly paired states onto the
+    ! pairing-collapsed branch.
+    !
+    ! bb(4) = 0 indicates the first evolution: the initial estimate passed
+    ! by the caller (already stored in bb(1)) is accepted as-is and the
+    ! bounds are initialised one decade around it.
+    !
+    ! Input:
+    !  grad : the current gradient g_k
+    !  prev : the previous update, s = -bb(1) g_(k-1) in the current basis
+    !
+    ! Output:
+    !  bb   : updated BB state (see gradient_step); bb(1) on entry holds the
+    !         initial step estimate when bb(4) = 0
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(in)    :: grad(:,:,:), prev(:,:,:)
+    real(KIND=dp), intent(inout) :: bb(4)
+    real(KIND=dp), allocatable   :: ymat(:,:,:)
+    real(KIND=dp)                :: sty, styy, a_bb
+
+    if(bb(4) .eq. 0.0d0) then
+      ! First evolution step: accept the initial estimate passed by the
+      ! caller and set the safeguard bounds around it.
+      bb(2) = 0.1d0 * bb(1)
+      bb(3) = 5.0d0 * bb(1)
+    else
+      ymat = grad + prev/bb(1)
+      sty  = sum(prev*ymat)
+      styy = sum(ymat*ymat)
+
+      if(sty .gt. 0.0d0 .and. styy .gt. 0.0d0) then
+        a_bb  = sty/styy
+        a_bb  = min(max(a_bb, bb(2)), bb(3))
+        bb(1) = a_bb
+      endif
+    endif
+    bb(4) = bb(4) + 1.0d0
+
+  end subroutine bb_step
+
   subroutine gradient_step(h,gaps,targetN, Bogo, occ, Eqp,lambda, alpha,mu, &
-  &                        prev, precon, gradnorm, blocks,   maxiter, ifail)
+  &                        prev, precon, gradnorm, blocks,   maxiter, ifail, &
+  &                        bb)
     !---------------------------------------------------------------------------
     ! Perform one (or more) heavy-ball evolution steps, starting from an initial
     ! Bogoliubov transformation with given single-particle hamiltonian h and 
@@ -259,6 +327,9 @@ contains
     !   lambda: new value for the Fermi energy
     ! gradnorm: Frobenius norm of the gradient that was used as step
     !  ifail  : if 0, succes. If 1, something went wrong.
+    !      bb  : Barzilai-Borwein state, updated in place: bb(1) last accepted
+    !            step size, bb(2)/bb(3) safeguard bounds, bb(4) step counter.
+    !            Only touched when gradient_bb is .true.
     !---------------------------------------------------------------------------  
     integer, intent(in)          :: blocks(4), maxiter
     integer, intent(out)         :: ifail
@@ -267,12 +338,34 @@ contains
     logical, intent(in)          :: precon
     real(KIND=dp), intent(inout) :: Bogo(:,:), lambda
     real(KIND=dp), intent(inout) :: Eqp(:),  prev(:,:,:), gradnorm
+    real(KIND=dp), intent(inout) :: bb(4)
     real(KIND=dp), allocatable   :: H20(:,:), N20(:,:), grad(:,:,:)
     real(KIND=dp), allocatable   :: N11(:,:), H11(:,:)
-
+    real(KIND=dp)                :: alpha_use
+    real(KIND=dp)                :: alpha_f, mu_f
     real(KIND=dp)                :: particles,  normN, lambda_corr
     integer                      :: iter
     logical                      :: converged
+
+    ! bb carries the Barzilai-Borwein state across the evolutions, per isospin:
+    !   bb(1) : last accepted step size (0 = not initialised)
+    !   bb(2) : lower safeguard bound for the step size
+    !   bb(3) : upper safeguard bound for the step size
+    !   bb(4) : step counter; its parity alternates between BB1 and BB2
+    alpha_use = alpha
+    ! On the very first evolution, initialise the BB state with the initial
+    ! step size estimate passed by the caller.
+    if(gradient_bb .and. bb(1) .le. 0.0d0) bb(1) = alpha
+    ! The Fermi-energy search predicts <N> after the evolution step: in BB
+    ! mode it must use the same step parameters as the actual update, i.e.
+    ! the last BB step size and no momentum.
+    if(gradient_bb) then
+      alpha_f = bb(1)
+      mu_f    = 0.0d0
+    else
+      alpha_f = alpha
+      mu_f    = mu
+    endif
   
     converged = .false. 
 
@@ -299,7 +392,7 @@ contains
           ! Fermi energy to arrive at a correct particle number AFTER the 
           ! heavy-ball step. 
           call find_fermi_brent(Bogo, H20, N20, H11, N11, prev, occ, Eqp,   &
-          &        lambda, particles, targetN, alpha, mu, precon, blocks, ifail)
+          &        lambda, particles, targetN, alpha_f, mu_f, precon, blocks, ifail)
 
           ! Note: if ifail .ne. 0 here, then the Brent routine failed to find 
           !       an interval bracketing a zero of <N>-N0. This typically happens
@@ -313,10 +406,22 @@ contains
         ! 2. Building the gradient update 
         ! (with the old Fermi energy if the pairing collapsed)
         grad = buildgrad(H20, N20, H11,N11, occ, lambda, Eqp, precon)
-        ! ...  and executing it
-        bogo = GradUpdate(grad, prev, bogo, alpha, mu, blocks)
-        ! 3. ...  and saving it for the next iteration 
-        prev = -alpha * grad + mu * prev
+        ! ...  and executing it. With Barzilai-Borwein steps the momentum is
+        ! dropped: the update is a plain scaled steepest-descent step, with
+        ! the step size inferred from the previous step and gradient change.
+        ! Since prev = -alpha g_(k-1) (and the same free transformation is
+        ! applied to prev and Bogo by diagonalise_H_free), the previous
+        ! gradient in the current basis is -prev/bb(1).
+        if(gradient_bb) then
+          call bb_step(grad, prev, bb)
+          alpha_use = bb(1)
+          bogo = GradUpdate(grad, prev, bogo, alpha_use, 0.0d0, blocks)
+          prev = -alpha_use * grad
+        else
+          bogo = GradUpdate(grad, prev, bogo, alpha, mu, blocks)
+          ! 3. ...  and saving it for the next iteration 
+          prev = -alpha * grad + mu * prev
+        endif
         ! ... we recalculate the deviation of the particle number
         particles = particle_number_bogo(bogo, occ, blocks) - targetN
         ! .... as well as the norm of the gradient 
