@@ -115,6 +115,12 @@ module HFB_gradient
   ! preconditioner and the spectrum estimates are unreliable.
   logical :: gradient_bb = .false.
   !-----------------------------------------------------------------------------
+  ! Particle-number tolerance for the BB feasibility guard: if the deviation
+  ! of <N> from its target after the evolution exceeds this value, the step
+  ! size is shrunk and the evolution step retried (with a fresh Fermi-energy
+  ! search) within the same frozen-field evolution.
+  real(KIND=dp) :: bb_dn_tol = 1d-3
+  !-----------------------------------------------------------------------------
   ! Allow the code to estimate evolution parameters by itself
   logical :: Estimategradparams = .true.
 
@@ -353,8 +359,11 @@ contains
     real(KIND=dp), allocatable   :: H20(:,:), N20(:,:), grad(:,:,:)
     real(KIND=dp), allocatable   :: N11(:,:), H11(:,:)
     real(KIND=dp)                :: alpha_use
-    real(KIND=dp)                :: alpha_f, mu_f
+    real(KIND=dp)                :: alpha_f, mu_f, mu_bb
     real(KIND=dp)                :: particles,  normN, lambda_corr
+    real(KIND=dp)                :: lambda_in
+    real(KIND=dp), allocatable   :: bogo_in(:,:)
+    integer                      :: nretry
     integer                      :: iter
     logical                      :: converged
 
@@ -383,10 +392,13 @@ contains
     if(gradient_bb) then
       alpha_f = bb(1)
       mu_f    = 0.0d0
+      mu_bb   = 0.0d0
     else
       alpha_f = alpha
       mu_f    = mu
+      mu_bb   = mu
     endif
+    if(gradient_bb) allocate(bogo_in(size(Bogo,1), size(Bogo,2)))
   
     converged = .false. 
 
@@ -407,7 +419,8 @@ contains
         N20 = calcN20(Bogo, blocks)        ; N11 = calcN11(Bogo, blocks) 
         
         ! First, we check if the pairing has collapsed
-        normN     = calc_gradN(N11,N20,occ)   
+        normN     = calc_gradN(N11,N20,occ)
+        lambda_in = lambda
         if(normN.gt.1d-4) then
           ! 1. If the pairing has not collapsed, we try different values of the 
           ! Fermi energy to arrive at a correct particle number AFTER the 
@@ -433,6 +446,7 @@ contains
         ! Since prev = -alpha g_(k-1) (and the same free transformation is
         ! applied to prev and Bogo by diagonalise_H_free), the previous
         ! gradient in the current basis is -prev/bb(1).
+        if(gradient_bb) bogo_in = Bogo
         if(gradient_bb) then
           call bb_step(grad, prev, bb, precon)
           alpha_use = bb(1)
@@ -440,12 +454,43 @@ contains
           prev = -alpha_use * grad
         else
           bogo = GradUpdate(grad, prev, bogo, alpha, mu, blocks)
-          ! 3. ...  and saving it for the next iteration 
+          ! 3. ...  and saving it for the next iteration
           prev = -alpha * grad + mu * prev
         endif
         ! ... we recalculate the deviation of the particle number
         particles = particle_number_bogo(bogo, occ, blocks) - targetN
-        ! .... as well as the norm of the gradient 
+        ! --------------------------------------------------------------------
+        ! Barzilai-Borwein feasibility guard: the Fermi-energy search must be
+        ! able to conserve the particle number for the proposed step size. If
+        ! it could not (its bracketing failed, which happens when the step is
+        ! large compared to the flatness of <N>(lambda)), the step is
+        ! infeasible: shrink it and retry within this same evolution. The
+        ! retries only redo Brent searches and updates with the fields frozen
+        ! at this iteration's values, so the one-field-rebuild discipline is
+        ! kept. When the pairing has collapsed, <N> cannot be fixed by lambda
+        ! and the deviation is accepted as it is.
+        if(gradient_bb) then
+          nretry = 0
+          do while(abs(particles) .gt. bb_dn_tol .and. normN .gt. 1d-4    &
+          &        .and. nretry .lt. 8)
+            alpha_use = 0.25d0 * alpha_use
+            bb(1)     = alpha_use
+            bogo      = bogo_in
+            lambda    = lambda_in
+            if(normN .gt. 1d-4) then
+              call find_fermi_brent(Bogo, H20, N20, H11, N11, prev, occ, Eqp,&
+              &        lambda, particles, targetN, alpha_use, mu_f, precon,  &
+              &        blocks, ifail)
+              ifail = 0
+            endif
+            grad  = buildgrad(H20, N20, H11, N11, occ, lambda, Eqp, precon)
+            bogo  = GradUpdate(grad, prev, bogo, alpha_use, 0.0d0, blocks)
+            prev  = -alpha_use * grad
+            particles = particle_number_bogo(bogo, occ, blocks) - targetN
+            nretry = nretry + 1
+          enddo
+        endif
+        ! .... as well as the norm of the gradient
         gradnorm  = sqrt(sum(grad**2))
         N20 = calcN20(Bogo, blocks) ; N11 = calcN11(Bogo, blocks)
         normN     = calc_gradN(N11,N20,occ)
