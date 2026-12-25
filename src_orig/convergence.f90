@@ -99,9 +99,9 @@ contains
 
     ! Checking the evolution of the energy
     do i =1,4
-            dE(i) = abs(Ehistory(i) - Ehistory(i+1))/abs(totalE)
+            dE(i) = abs(Ehistory(i) - Ehistory(i+1))/abs(variational_energy)
     enddo
-    dE(5) = abs(TotalE - Ehistory(1))/abs(totalE)
+    dE(5) = abs(variational_energy - Ehistory(1))/abs(variational_energy)
     
     if(.not. all(dE .lt. energy_prec)) then
       C = .false.

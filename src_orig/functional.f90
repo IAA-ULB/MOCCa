@@ -146,7 +146,16 @@ module functional
     character(len=20), parameter :: func_name = $FUNC_NAME
     !---------------------------------------------------------------------------
     ! Definition of global contributions to the energy
-    real(KIND=dp) :: Kinetic(2), Skyrme, TotalE, Ehistory(5)
+    real(KIND=dp) :: Kinetic(2), Skyrme, Ehistory(5)
+    ! Variational mean-field energy: kinetic + Skyrme + Coulomb, without
+    ! any perturbative corrections; the convergence checks monitor it
+    real(KIND=dp) :: variational_energy
+    ! Perturbative corrections to the energy (rotational, vibrational and
+    ! two-body COM), calculated at the end of the calculation and kept out
+    ! of variational_energy
+    real(KIND=dp) :: perturbative_E
+    ! The total energy of the calculation: variational_energy + perturbative_E
+    real(KIND=dp) :: total_energy
     real(KIND=dp) :: ElectronEnergyKin, ElectronEnergyExch
     real(KIND=dp) :: ElectronChempotKin, ElectronChempotExch
     real(KIND=dp), parameter :: Qnp=1.29335236d0 !Mn-Mp
@@ -612,15 +621,10 @@ $PRINTCOEF_PAIR
       print 95, sum(PairdenE_stab)
     endif
     print 1
-    print  99, TotalE
+    print  99, total_energy
     print 100, spwfenergy
-    print 103, TotalE - spwfenergy
-
-    if(rotcorr.ne.0) then
-        print 991, totalE - sum(rotcorrection)      &
-        &                 - sum(COMcorrection(2,:)) &
-        &                 - vibcorrection
-    endif
+    print 103, total_energy - spwfenergy
+    print 991, variational_energy
 
     if(inversetemp .ne. -1) then
         ! F = E - T * S
@@ -629,14 +633,14 @@ $PRINTCOEF_PAIR
     endif
     print 105, Routhian
 
-    print 104,  TotalE   - Ehistory(1)
+    print 104,  variational_energy   - Ehistory(1)
     print 106,  Routhian - Rhistory(1)
 #if(PASTA==1)
     print 1
     print 107
     print 1
     print 108
-    print 109, calculate_epasta(totalE)
+    print 109, calculate_epasta(total_energy)
     print 110, ElectronEnergyKin
     print 111, ElectronEnergyExch
     print 112, ElectronChempotKin+ElectronChempotExch
@@ -644,7 +648,7 @@ $PRINTCOEF_PAIR
     print 114, FermiEnergy(2)
     print 115, FermiEnergy(1)-ElectronChempotKin-            &
     &                     ElectronChempotExch+Qnp
-    print 116, (-TotalE-ElectronEnergyKin-ElectronChempotExch&
+    print 116, (-total_energy-ElectronEnergyKin-ElectronChempotExch&
     &                          +dble(neutrons)*FermiEnergy(1)&
     &                          +dble(protons)*(FermiEnergy(2)&
     &       +ElectronChempotKin+ElectronChempotExch))/(mv*dv)

@@ -47,7 +47,7 @@ name_param="$2"
 type='HFB'
 /
 &evolution
-maxiter=1000
+maxiter=2000
 /
 &scfiteration
 /
