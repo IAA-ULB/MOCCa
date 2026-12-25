@@ -145,27 +145,30 @@ contains
 #else
     call calcElectronEnergy()
 #endif
-    ! The total energy is comprised of
+    ! The variational energy is comprised of
     !      Kinetic part + Skyrme part + Coulomb energy
-    ! The perturbative corrections are never included in TotalE, so that
+    ! The perturbative corrections are never included in it, so that
     ! the convergence checks monitor the variational mean-field energy
-    ! only; they are carried separately in Epert.
-    TotalE = Skyrme + sum(Kinetic)
-    TotalE = TotalE + CoulombDirect + CoulombExchange
+    ! only; they are carried separately in perturbative_E.
+    variational_energy = Skyrme + sum(Kinetic)
+    variational_energy = variational_energy + CoulombDirect + CoulombExchange
 
-    ! The perturbative corrections to the energy, kept out of TotalE and
-    ! only added to the reported energies at the end of the calculation.
-    Epert = sum(Rotcorrection) + Vibcorrection + sum(COMCorrection)
+    ! The perturbative corrections to the energy, kept out of
+    ! variational_energy and only added to the total energy at the end
+    ! of the calculation.
+    perturbative_E = sum(Rotcorrection) + Vibcorrection + sum(COMCorrection)
+    ! The total energy of the calculation
+    total_energy = variational_energy + perturbative_E
 
     ! Total energy from single-particle energies
     SpwfEnergy = calcspwfenergy()
 
     ! The free energy
-    FreeEner = TotalE
+    FreeEner = variational_energy
     if(inversetemp .gt. 0.0d0) FreeEner = FreeEner - sum(entropy)/inversetemp
 
     ! Calculate the Routhian
-    Routhian = TotalE                                       &
+    Routhian = variational_energy                                       &
     !                              cranking contribution
     !                               -  omega_mu <J_mu>
     &                         - sum(crankenergy_cut)/2.0_dp &
@@ -1145,7 +1148,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
         Fhistory(i+1)    = Fhistory(i)
         Spwfhistory(i+1) = Spwfhistory(i)
     enddo
-    Ehistory(1)    = TotalE
+    Ehistory(1)    = variational_energy
     Rhistory(1)    = Routhian
     Fhistory(1)    = FreeEner
     SpwfHistory(1) = SpwfEnergy
