@@ -98,8 +98,13 @@ module HFB
   !---------------------------------------------------------------------------
   ! History of the pairing matrices, for mixing purposes.
   real(KIND=dp), allocatable ::  rho_history(:,:), kappa_history(:,:)
-  real(KIND=dp), allocatable ::  configmatrix_history(:) 
+  real(KIND=dp), allocatable ::  configmatrix_history(:)
   real(KIND=dp), allocatable ::  Bogoliubov_history(:,:)
+  !------------------------------------------------------------------------------
+  ! Barzilai-Borwein step-size state for the HFB gradient solver, one row per
+  ! isospin: (last accepted step size, lower bound, upper bound, step counter).
+  ! Only used when gradient_bb is set in HFB_gradient.
+  real(KIND=dp) :: bb_state(2,4) = 0.0_dp
   !------------------------------------------------------------------------------
   ! Admixture of new (HFBmix) and old (HFBmix-1) density matrices to stabilize
   ! convergence
@@ -600,23 +605,30 @@ $TR    endif
 
       !-------------------------------------------------------------------------
       ! Heavy-ball stepping for the neutrons
-      call gradient_step(sph(1:nwn,1:nwn),gaps(1:nwn,1:nwn),               & 
+      call gradient_step(sph(1:nwn,1:nwn),gaps(1:nwn,1:nwn),               &
       &                  neutrons, Bogo(1:2*nwn,1:2*nwn),                      &
       &                  occ(1:nwn),                                           &
       &                  tempEqp(1:nwn),Fermi(1),                              &
       &                  gradient_stepsize, gradient_mu,                       &
       &                  Z_updates(1:nwn,1:nwn,:),                             &
       &                  gradient_precon, HFBgradnorm(1), grad_blocks(1:4),    &
-      &                  maxhfbiter, ifail)
+      &                  maxhfbiter, ifail, bb_state(1,:))
       ! and for the protons
-      call gradient_step(sph(nwn+1:nwt,nwn+1:nwt),gaps(nwn+1:nwt,nwn+1:nwt),& 
+      call gradient_step(sph(nwn+1:nwt,nwn+1:nwt),gaps(nwn+1:nwt,nwn+1:nwt),&
       &                  protons,Bogo(2*nwn+1:2*nwt,2*nwn+1:2*nwt),            &
       &                  occ(nwn+1:nwt),                                       &
       &                  tempEqp(nwn+1:nwt),Fermi(2),                          &
       &                  gradient_stepsize, gradient_mu,                       &
       &                  Z_updates(nwn+1:nwt,nwn+1:nwt,:),                     &
       &                  gradient_precon, HFBgradnorm(2), grad_blocks(5:8),    &
-      &                  maxhfbiter, ifail)
+      &                  maxhfbiter, ifail, bb_state(2,:))
+
+      if(gradient_bb) then
+        ! Report the actual step sizes used by the BB evolution in the
+        ! iteration printout (neutron value; gradient_mu is not used).
+        gradient_stepsize = bb_state(1,1)
+        gradient_mu       = 0.0d0
+      endif
     endif
     !---------------------------------------------------------------------------
     ! Copying the Bogoliubov matrix into its 'left side'
