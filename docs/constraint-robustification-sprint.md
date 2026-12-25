@@ -117,3 +117,79 @@ branch is byte-identical to the baseline.
   any test script; `continuation_wf.sh` covers the HFB path. A
   BCS-with-constraints case (the invariance check) would be the natural
   addition to the CI batch, if deemed worth the runtime.
+
+## Re-run on a fresh branch off development (2026-12-25)
+
+This sprint was re-based onto a fresh branch (`vibe/constraint-alm-13e4e3`)
+carrying the current `development` head (8b52df4), to shed the
+accumulated experimental states of this branch. The cherry-picked exact
+projection (8da3f35) is followed by three changes:
+
+- `projtol` tied to `moment_prec` (`0.1*moment_prec` relative, was a
+  hardcoded `1e-4`), exhaustion of `maxsweeps` no longer silent, a
+  `stp` guard for the unsupported cranking/`store_derivatives=.false.`
+  combination, and a documented trust-region coupling.
+- The item-133 memory term ported on top of the exact projection
+  (`ph_gap * Intensity * (history - value)` restoring force, from
+  branch `vibe/augmented-lagrangian-penalty-5f9745`).
+- New input `mom_proj_ortho` (evolution namelist, default `.false.`):
+  after `FeasibleProject`, the component of the stored heavy-ball
+  momentum along the projection displacement is removed per spwf (the
+  tangential component is kept — a directional restart, not a zeroing).
+  Without it, the momentum term re-injects the pre-projection drift
+  into the post-projection state, since `FeasibleProject` leaves
+  `Momentum_Updates` untouched. (Not yet in `docs/user-guide/namelists/`
+  — the evolution.md stub is awaiting the documentation rewrite.)
+
+All runs: `continuation_wf` geometry, HFB two-basis, BXL/BSkG3,
+Q20 = 50, Q22 = 20, gfortran serial, 12^3 mesh. All variants converge
+to the same solution: total energy -408.5267 MeV, pairwise agreement
+~1e-5 MeV. `continuation_wf.sh BXL BSkG3` passes on the final branch.
+
+| variant                                   | sd | iters |
+|-------------------------------------------|----|-------|
+| development baseline (legacy projection)  | T  | 512   |
+| development baseline (legacy projection)  | F  | 505   |
+| exact projection, memory term off         | T  | 637   |
+| exact projection, memory term off + ortho | T  | 682   |
+| exact projection + memory term            | T  | 665   |
+| exact projection + memory term            | F  | 636   |
+| exact proj + memory term + ortho          | T  | 618   |
+| exact proj + memory term + ortho          | F  | 660   |
+
+Findings (negative, recorded so nobody retries blind):
+
+1. **The premise has shifted.** On current `development` the
+   `store_derivatives` efficiency asymmetry of constrained runs is
+   GONE: the legacy scheme converges in 505 (.false.) vs 512 (.true.)
+   iterations. The asymmetry this sprint set out to remove no longer
+   exists; the moments-bug fixes on `development` (5f945c1, 485e584)
+   are the likely cause. Part of what the analysis attributed to the
+   stale-derivative augmentation was plausibly a manifestation of those
+   bugs. Any further robustification work must first re-derive the
+   mechanics on the current code.
+2. **The exact projection is a regression against the current
+   baseline**: 637 vs 512 iterations (~25%), even with the memory term
+   absent. The legacy scheme it was measured against (534 iterations,
+   with the asymmetry) no longer exists.
+3. **The memory term does not replace the augmentation on top of the
+   exact projection**: 665 vs 637 without it. Its recorded results
+   (item 133-era) were measured with the legacy projection, where it
+   repaired `store_derivatives=.false.` divergence; combined with the
+   exact projection it slightly hurts. The (history - value) damping
+   and the exact projection interact: the projection deletes the
+   residual the memory term would act on within the same iteration.
+4. **The momentum restart is not a robust win.** With the memory term
+   it recovers 47 iterations (665 -> 618); without it, it costs 45
+   (637 -> 682). The transient sensitivity is large (~10% of the
+   iteration count) and single-case evidence cannot rank these
+   variants. The flag stays default-off pending a multi-case study.
+
+Conclusion: none of the exact-projection variants beats the current
+legacy baseline on the reference case. The exact projection should NOT
+be merged for efficiency reasons; it remains valuable for the
+store_derivatives invariance *if* that property is ever needed, and the
+Phase-2 structural direction (folding the projection into the
+heavy-ball step with a residual-proportional ALM force) remains the
+only untried principled alternative — gated on re-deriving the
+mechanics on the current code first (Phase 0 diagnostics).
