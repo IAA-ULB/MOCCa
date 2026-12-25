@@ -1875,6 +1875,7 @@ $N3       &                                         dddmax,                    &
 
    use wavefunctions
    use moments
+   use geninfo, only : moment_prec, store_derivatives, MPI_RANK, stp
 
    type(DensityVector), intent(in) :: Rin
    type(Moment),pointer  :: Current
@@ -1885,20 +1886,31 @@ $N3       &                                         dddmax,                    &
    real(KIND=dp)         :: crankfactor(3), J
    real(KIND=dp)         :: val(2), O2v(2)
    real(KIND=dp)         :: weight, dev, coef, O2, stepnorm
+   real(KIND=dp)         :: projtol, maxreldev
    integer               :: wave, k, B, si, N, it, i, wg, sweep, sweeps
    logical               :: exactproj, canbasis, crankproj, converged
 
    ! Number of projection sweeps; projtol is the relative convergence
-   ! tolerance, trustregion the per-spwf step cap.
+   ! tolerance (tied to the run's own moment precision so the projection
+   ! residual always sits below the convergence criterion), trustregion
+   ! the per-spwf step cap.
    integer, parameter        :: maxsweeps = 3
-   real(KIND=dp), parameter :: projtol = 1d-4
-   real(KIND=dp), parameter :: trustregion = 0.25_dp
+   real(KIND=dp), parameter  :: trustregion = 0.25_dp
 
 #if(USE_MPI>0)
    integer               :: mpi_err
 #endif
 
    call start_timer(T_feasible)
+
+   ! The cranking step reads HFdpsi per wave, which only exists per wave
+   ! when derivatives are stored (otherwise there is a single scratch slot).
+   if(any(CrankType.eq.1) .and. .not. store_derivatives) then
+      call stp('FeasibleProject: cranking with store_derivatives = .false. '//&
+      &       'is unsupported (per-wave HFdpsi does not exist).')
+   endif
+
+   projtol = 0.1d0 * moment_prec
 
    !----------------------------------------------------------------------------
    ! (i) Cutoffs and cranking prefactors: unchanged from the previous
@@ -1972,6 +1984,7 @@ $N3       &                                         dddmax,                    &
     ! ...and build the update field from those values.
     multipole = 0.0d0
     converged = .true.
+    maxreldev = 0.0d0
     Current    => Root
     do while(associated(Current%Next))
      Current => Current%next
@@ -2002,7 +2015,10 @@ $N3       &                                         dddmax,                    &
      ! projected; one already on target is left alone.
      if(O2.le.0.0d0) cycle
      if(abs(dev) .lt. projtol*sqrt(O2)) cycle
-     if(exactproj) converged = .false.
+     if(exactproj) then
+       converged = .false.
+       maxreldev = max(maxreldev, abs(dev)/sqrt(O2))
+     endif
 
      ! Minimum-norm gradient step for this constraint.
      coef = 0.5d0*dev/O2*Current%Scalefactor
@@ -2035,7 +2051,9 @@ $N3       &                                         dddmax,                    &
        enddo
 
        ! Trust region: no spwf moves further than trustregion*||psi|| per
-       ! sweep (the spwfs are normalised to ||psi|| = 1 under the dv measure).
+       ! sweep (the spwfs are normalised to ||psi|| = 1 under the dv
+       ! measure). The cap applies to the summed field of all constraints,
+       ! so competing constraints share the budget of one region.
        stepnorm = sqrt(sum(mpsi**2)*dv)
        if(stepnorm .gt. trustregion) mpsi = mpsi*(trustregion/stepnorm)
 
@@ -2062,6 +2080,17 @@ $N3       &                                         dddmax,                    &
     endif
 
    enddo
+
+   ! Warn when the sweep budget was exhausted short of the tolerance:
+   ! the projection is then undershooting, and the run silently inherits
+   ! the legacy single-step behaviour.
+   if(exactproj .and. .not. converged) then
+      if(MPI_RANK.eq.0) then
+99       format(' FeasibleProject: tolerance not reached in ',i2,' sweeps;'//&
+      &         ' largest relative deviation left: ',es10.3)
+         print 99, maxsweeps, maxreldev
+      endif
+   endif
 
    !----------------------------------------------------------------------------
    ! (iv) Two-basis HFB: push the projected canonical basis back onto the HF
