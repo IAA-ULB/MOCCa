@@ -98,8 +98,6 @@ module HFB
   !---------------------------------------------------------------------------
   ! History of the pairing matrices, for mixing purposes.
   real(KIND=dp), allocatable ::  rho_history(:,:), kappa_history(:,:)
-  real(KIND=dp), allocatable ::  configmatrix_history(:) 
-  real(KIND=dp), allocatable ::  Bogoliubov_history(:,:)
   !------------------------------------------------------------------------------
   ! Admixture of new (HFBmix) and old (HFBmix-1) density matrices to stabilize
   ! convergence
@@ -142,12 +140,10 @@ $SYMDELTA     integer, intent(in)   :: sx(:),sy(:),sz(:)
   !-----------------------------------------------------------------------------
   ! Handy printing routines for debugging statements
   interface print_spme 
-      module procedure print_spme_real
       module procedure print_spme_complex
   end interface
 
   interface print_spme_superblock
-      module procedure print_spme_real_superblock
       module procedure print_spme_complex_superblock
   end interface
 
@@ -209,7 +205,7 @@ contains
     real(KIND=dp), intent(inout) :: configmatrix(:), qpenergies(:)
     ! Quantities for the HFB hamiltonian
     real(KIND=dp), intent(in)    :: sph(:,:),gaps(:,:)
-    real(KIND=dp)                :: HFBHamil(2*nwt, 2*nwt)
+    real(KIND=dp), allocatable   :: HFBHamil(:,:)
     ! mixing parameter
     real(KIND=dp), intent(in)    :: mix
     ! Configuration for the blocking
@@ -227,27 +223,18 @@ contains
     real(KIND=dp), allocatable   :: n_tag_overlaps(:), p_tag_overlaps(:)
     real(KIND=dp), allocatable   :: p_overlaps(:), n_overlaps(:)
 
-    integer                     :: si, sb, N, N2, B, it, i, np, nn
+    integer                     :: si, sb, N, N2, B, i, np, nn
     integer                     :: n_ind, p_ind, NB
     !-----------------END OF DECLARATIONS --------------------------------------
 
     if(.not.allocated(rho_history)) then
       allocate(rho_history(nwt,nwt))            ; rho_history   = 0.0d0
       allocate(kappa_history(nwt,nwt))          ; kappa_history = 0.0d0
-      allocate(configmatrix_history(2*nwt))     ; configmatrix_history = 0.0d0
-      allocate(Bogoliubov_history(2*nwt, 2*nwt)); Bogoliubov_history = 0.0d0
-     else
-      ! Saving the history                      
-      ! copy only when not being initialised and when being non-zero
-      if (any(rho_pairing   .ne. 0.0_dp)) rho_history   = rho_pairing
-      if (any(kappa_pairing .ne. 0.0_dp)) kappa_history = kappa_pairing
     endif
 
     ! Saving the history
     rho_history          = rho_pairing
     kappa_history        = kappa_pairing
-    configmatrix_history = configmatrix
-    Bogoliubov_history   = Bogoliubov
 
     ! Guess a new Fermi energy if none is there
     if(all(Fermi.eq.0.0d0))   Fermi = -5
@@ -332,14 +319,13 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     ! a) We construct the HFB-hamiltonian for every block. 
     !    We pass in everything to the routine by PAIRS of blocks
     si      = 0 ; sb = 0
+    allocate(HFBHamil(2*nwt, 2*nwt))
     HFBHamil = 0.0d0 ! Make sure everything outside of the right blocks is zero
 
     do B=1,8,2
       N  = HFBlocks_global(B)    ! Size of the first partner block
       N2 = HFBlocks_global(B+1)  ! Size of the second partner block
       if(N.eq.0) cycle
-
-      it = 1 ; if (B .gt. 4) it = 2
 
       HFBHamil(sb+1:sb+2*N+2*N2, sb+1:sb+2*N+2*N2) = ConstructHFBHamil(        &
       &                           sph(si+1:si+N+N2,si+1:si+N+N2),          &
@@ -511,8 +497,6 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     if(.not.allocated(rho_history)) then
       allocate(rho_history(nwt,nwt))            ; rho_history   = 0.0d0
       allocate(kappa_history(nwt,nwt))          ; kappa_history = 0.0d0
-      allocate(configmatrix_history(2*nwt))     ; configmatrix_history = 0.0d0
-      allocate(Bogoliubov_history(2*nwt, 2*nwt)); Bogoliubov_history = 0.0d0
     endif
 
     if(.not.allocated(Z_updates)) then
@@ -523,7 +507,6 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     ifail = 0
     !---------------------------------------------------------------------------
     ! Saving the history
-    Bogoliubov_history   = Bogo
     rho_history          = rho_pairing
     kappa_history        = kappa_pairing 
 
@@ -618,25 +601,6 @@ $TR    endif
       &                  gradient_precon, HFBgradnorm(2), grad_blocks(5:8),    &
       &                  maxhfbiter, ifail)
     endif
-    !---------------------------------------------------------------------------
-    ! Copying the Bogoliubov matrix into its 'left side'
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-    ! W.R. 29/07/'22 : this is now handled inside the gradient_step routine.
-    !    sb = 0
-    !    do B=1,8,2
-    !      N = HFBlocks_global(B)   ; if(N.eq.0) cycle
-    !      N2= HFBlocks_global(B+1)
-    !      T = N + N2
-    !  
-    !      do i=1,T
-    !        ! Populate the columns of the Bogoliubov transformation that have not 
-    !        ! been evolved. Note the extra minus sign when time-reversal is conserved.
-    !$TR     Bogo(sb  +1:sb  +T, sb+T+1-i) =-Bogo(sb+T+1:sb+2*T, sb+T+i)   
-    !$NTR    Bogo(sb  +1:sb  +T, sb+T+1-i) = Bogo(sb+T+1:sb+2*T, sb+T+i)
-    !        Bogo(sb+T+1:sb+2*T, sb+T+1-i) = Bogo(sb  +1:sb+  T, sb+T+i)   
-    !      enddo 
-    !      sb = sb + 2*T
-    !    enddo
 
     !---------------------------------------------------------------------------
     ! Calculate the density and anomalous density matrix
@@ -739,7 +703,7 @@ $TR    endif
     real(KIND=dp)             :: part, lambda_copy(2), maxov, tr_over
     real(KIND=dp), allocatable:: HFBHamil(:,:), config(:), bogo(:,:), eqp(:)
     real(KIND=dp), allocatable:: overlap(:,:), tr_qp(:), qpover(:)
-    integer                   :: si, sb, N, N2, ifail, B, it, i, j, k, NB, ind
+    integer                   :: si, sb, N, N2, ifail, B, i, j, k, NB, ind
     integer                   :: column
     integer, allocatable      :: blocked_qp(:),blockblock(:), pqp(:)
     logical                   :: check
@@ -771,8 +735,6 @@ $TR    endif
       N  = HFBlocks_global(B)    ! Size of the first partner block
       N2 = HFBlocks_global(B+1)  ! Size of the second partner block
       
-      it = 1 ; if (B .gt. 4) it = 2
-
       HFBHamil(sb+1:sb+2*N+2*N2, sb+1:sb+2*N+2*N2) = ConstructHFBHamil(        &
       &                           sph(si+1:si+N+N2,si+1:si+N+N2),          &
       &                           gaps(si+1:si+N+N2,si+1:si+N+N2), N, N2)
@@ -852,8 +814,6 @@ $PBROKEN blockblock(i) = 5
       N  = HFBlocks_global(B)    ! Size of the first partner block
       N2 = HFBlocks_global(B+1)  ! Size of the second partner block
       
-      it = 1 ; if (B .gt. 4) it = 2
-
       check = .false. 
       do k=1,NB
         if(blockblock(k) .eq. B) then 
@@ -1453,27 +1413,14 @@ $TR    dispersion = 2 * dispersion
     real(KIND=dp), intent(in)    :: mix
     real(KIND=dp), intent(inout) :: rho(:,:), kappa(:,:)
 
-    if (any(rho_history .ne. 0.0_dp)) then
-      ! the sign of large values of kappa has changed, don't mix rho either
-      if (abs(minval(kappa-kappa_history)).gt.1.2_dp*abs(minval(kappa))) then
-        !print '(" mix_pairing: kappa-kappa_history too large, better dont mix")'
-        rho = 1.0_dp * rho
-      else
-        rho   =  mix * rho   + (1.0d0-mix) * rho_history
-        ! print '(" mix_pairing: mix rho   with ",1f6.3)',mix
-      endif
-    else
-      rho = 1.0_dp * rho
+    ! the sign of large values of kappa has changed, don't mix rho either
+    if (any(rho_history .ne. 0.0_dp) .and.                                    &
+    &   abs(minval(kappa-kappa_history)).le.1.2_dp*abs(minval(kappa))) then
+      rho   =  mix * rho   + (1.0d0-mix) * rho_history
     endif
-    if (any(kappa_history .ne. 0.0_dp)) then                    
-      if (abs(minval(kappa-kappa_history)).gt.1.2_dp*abs(minval(kappa))) then
-        !print '(" mix_pairing: kappa-kappa_history too large, better dont mix")'
-        kappa = 1.0_dp * kappa
-      else
-        kappa =  mix * kappa + (1.0d0-mix) * kappa_history
-      endif
-    else
-      kappa = 1.0_dp * kappa
+    if (any(kappa_history .ne. 0.0_dp) .and.                                  &
+    &   abs(minval(kappa-kappa_history)).le.1.2_dp*abs(minval(kappa))) then
+      kappa =  mix * kappa + (1.0d0-mix) * kappa_history
     endif
   end subroutine mix_pairing 
 
@@ -2132,23 +2079,6 @@ $TR      enddo
 $NTR  conjugp(si+1:si+N+N2) = 0
 
 !-------------------------------------------------------------------------------
-!    This way of constructing the conjugate partners is close to that used
-!    in Esperance. However, it depends on two numerical cutoffs, and failing 
-!    those could result in small differences in the final energy.
-!    W.R. 26/07/22
-!$NTR  do i=1, N
-!$NTR    do j=N+1, N+N2
-!$NTR      if(abs(rho_can(si+i) - rho_can(si+j)).lt.1d-6) then
-!$NTR        if( abs(tmp(i,j)).gt. 2e-5) then
-!$NTR            conjugp(si+i) =  si+j
-!$NTR            conjugp(si+j) =  si+i
-!$NTR            kappa_can(si+i) = tmp(i,j)
-!$NTR            kappa_can(si+j) = tmp(j,i)   
-!$NTR        endif
-!$NTR      endif    
-!$NTR    enddo
-!$NTR  enddo
-!-------------------------------------------------------------------------------
 !    This way of constructing conjugp is somewhat less arbitrary: it scans the
 !    opposite signature block for the level with the occupation that is the 
 !    closest in value. This might not necessarily be better than the other 
@@ -2175,44 +2105,6 @@ $NTR     enddo
     enddo    
     
    end subroutine Canonical
-
-   pure function construct_generalized_density(rho, kappa) result(R)
-    !---------------------------------------------------------------------------
-    ! Construct the generalized density matrix R from the matrices rho and kappa
-    !
-    !   R = (  rho     kappa    )
-    !       (-kappa^*  1 - rho^*)
-    !---------------------------------------------------------------------------
-
-    real(KIND=dp), intent(in)  :: rho(:,:), kappa(:,:)
-    real(KIND=dp), allocatable :: R(:,:)
-    integer                    :: N,i 
-
-    N = size(rho, 1)
-
-    allocate(R(4*N, 4*N)) ; R = 0.0d0
-
-    R(  1:  N,   1:  N) = rho
-    R(N+1:2*N, N+1:2*N) = rho
-    
-    R(2*N+1:3*N, 2*N+1:3*N) =-rho
-    R(3*N+1:4*N, 3*N+1:4*N) =-rho
-
-    do i=1, 2*N
-        R(2*N+i, 2*N+i) = R(2*N+i, 2*N+i) + 1.0d0
-    enddo
-    
-    R(  1:  N,3*N+1:4*N) = kappa
-    R(N+1:2*N,2*N+1:3*N) = -transpose(kappa)
-
-    R(2*N+1:3*N, N+1:2*N) = -kappa
-    R(3*N+1:4*N,   1:  N) = transpose(kappa)
-
-
-!$NTR    R(N+1:2*N,  1:  N) =-kappa
-!$TR     R(N+1:2*N,  1:  N) =+kappa
-
-   end function construct_generalized_density
 
    subroutine clean_HFB
     if(allocated(HFBgaps))  deallocate(HFBGaps)
@@ -2264,37 +2156,6 @@ $NTR     enddo
     enddo
 
    end subroutine update_qp_angmom
-
-  subroutine print_spme_real(A)
-    !-----------------------------------------------------------------------------
-    ! Print a real matrix in single-particle matrix element format.
-    !
-    ! The matrix is printed block-wise according to the HFBlocks array from the
-    ! wavefunctions module. Each of the 8 symmetry blocks is printed separately
-    ! with its block index as a header.
-    !
-    ! Input:
-    !   A : real(dp) matrix of dimension (nwt,nwt) to be printed
-    !
-    !-----------------------------------------------------------------------------
-      use wavefunctions, only: HFBlocks, nwt
-    real(kind=dp), intent(in) :: A(nwt,nwt)
-    integer :: si, B, N, i
-
-    si = 0
-    do B=1,8
-      N = HFBlocks(B)
-
-      print *, 'BLOCK', B
-      do i=si+1,si+N
-        print '(99f10.5)',  A(i, si+1:si+N)
-      enddo
-      print *
-      si = si + N
-    enddo
-    print *
-    
-  end subroutine print_spme_real
 
   subroutine print_spme_complex(A)
     !-----------------------------------------------------------------------------
@@ -2363,37 +2224,5 @@ $NTR     enddo
     
   end subroutine print_spme_complex_superblock
 
-  subroutine print_spme_real_superblock(A)
-    !-----------------------------------------------------------------------------
-    ! Print a real matrix in single-particle matrix element format using
-    ! superblocks.
-    !
-    ! The matrix is printed in pairs of blocks (superblocks) according to the
-    ! HFBlocks array from the wavefunctions module. Blocks 1&2, 3&4, 5&6, 7&8
-    ! are printed together as superblocks.
-    !
-    ! Input:
-    !   A : real(dp) matrix of dimension (nwt,nwt) to be printed
-    !
-    ! Note: Requires access to HFBlocks array from wavefunctions module.
-    !-----------------------------------------------------------------------------
-    real(kind=dp), intent(in) :: A(nwt,nwt)
-    integer :: si, B, N, i
-
-    si = 0
-    do B=1,8,2
-
-      N  = HFblocks(B) + HFblocks(B+1) 
-
-      print *, 'BLOCKS ', B ,' & ', B+1
-      do i=si+1,si+N
-        print '(99f10.5)',  A(i, si+1:si+N)
-      enddo
-      print *
-      si = si + N
-    enddo
-    print *
-    
-  end subroutine print_spme_real_superblock
 
 end module

@@ -50,7 +50,6 @@ module HFB_gradient
  ! - calcH11
  ! - calcN20
  ! - calcN11
- ! - disp_bogo
  ! - particle_number_bogo
  !
  !==============================================================================
@@ -324,7 +323,6 @@ contains
         N20 = calcN20(Bogo, blocks) ; N11 = calcN11(Bogo, blocks)
         normN     = calc_gradN(N11,N20,occ)
         if(abs(particles).gt.pairing_prec .and. normN .gt. 1d-4) then
-          N20 = calcN20(Bogo, blocks) ; N11 = calcN11(Bogo, blocks)
           H20 = 0.0                   ; H11 = 0.0
           lambda_corr = 0.1d0
           call find_fermi_brent(Bogo, H20, N20, H11, N11, prev, occ, Eqp,   &
@@ -1106,54 +1104,6 @@ $NTR  N20(si+1:si+T,si+1:si+T) = matmul(transpose(U),V)-matmul(transpose(V),U)
 $TR  part = 2.0d0 * part
   end function particle_number_bogo
   
-!  function disp_bogo(bogo, occ, blocks) result(disp)
-!    !---------------------------------------------------------------------------
-!    ! Calculate the particle number dispersion
-!    !
-!    !   Delta N =  2 Tr( rho (1 - rho))
-!    !
-!    ! Input:
-!    ! -------
-!    !   bogo  : bogoliubov transformation, only the right-most half is used
-!    !   occ   : quasiparticle occupation factors
-!    !   blocks: symmetry-block structure
-!    !
-!    ! Output:
-!    ! --------
-!    !   disp  : particle number dispersion
-!    !
-!    !
-!    ! TODO: expression not correct yet when f!= 0
-!    !---------------------------------------------------------------------------
-!    real(KIND=dp), intent(in) :: bogo(:,:), occ(:,:)
-!    real(KIND=dp)             :: disp
-!    real(KIND=dp), allocatable:: V(:,:), r(:,:), c(:,:)
-!    integer, intent(in)       :: blocks(4)
-
-!    integer :: B,  N, N2, T, sb, i
-!    
-!    disp = 0.0d0
-!    sb = 0
-!    do B=1,4,2
-!      N = blocks(B) ; if(N.eq.0) cycle
-!      N2= blocks(B+1)
-!      T = N + N2
-
-!      V = Bogo(sb+T+1:sb+2*T, sb+T+1:sb+2*T)
-!      
-!      r = matmul(transpose(V), V)
-!      c = matmul(r, r)
-!      
-!      do i=1, T
-!        disp = disp + r(i,i) - c(i,i) 
-!      enddo
-!      sb   = sb + 2 * T
-!   enddo
-!   disp  = 2 * disp
-!   ! Time*reversal factor 2
-!$TR  disp = 2 * disp 
-!  end function disp_bogo
-
   subroutine diagonalise_H_free(Bogo,prev,H11,N11,H20,N20,lambda,occ,blocks,Eqp)
     !---------------------------------------------------------------------------
     ! Diagonalise the HFB Hamiltonian in subspaces of quasiparticles with 
