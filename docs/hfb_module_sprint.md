@@ -114,7 +114,12 @@ Confirmed unused anywhere in `src_orig/`:
 - `qp_JTR`, `qp_JTI` - allocated, zeroed, and *printed*
   (`printing.f90:490,550`), but `update_qp_angmom`
   (`HFB.f90:2221-2266`) only ever accumulates `qp_J`. Permanent zero
-  stubs in the output.
+  stubs in the output. (Note: the in-flight `matrix_refactor` branch
+  supersedes this machinery - its step 23 serves the J/JTR/JTI slots
+  from the block machinery, with `qp_J` reading the block-served
+  `HF_J` diagonal unchanged by user direction. On a rebase this item
+  shrinks to deleting the legacy HFB-side code; see the second side
+  station.)
 - Dead control flow: the `else` branch at `HFB.f90:239-244` saves the
   history, which is then unconditionally overwritten at
   `HFB.f90:246-250`.
@@ -284,6 +289,173 @@ into `HFB_gradient` - near-zero extra cost at that point, and it
 retires one of the four implementations immediately. The remaining
 consumers (mesh GS/Cholesky, LOBPCG CGS2) migrate as follow-ups.
 
+## Side station: the qp/Bogoliubov phase of `matrix_refactor`
+
+The in-flight `matrix_refactor` branch (open PR #146) reserves a
+landing pad for exactly this consolidation: `init_pair`
+(`sym_rotation`'s Kramers-pair constructor) is "the deliberate
+two-blocks-at-a-time seed for the Bogoliubov machinery", and the
+design summary §6a defers "the generalized, pair-mixing successor of
+this constructor" to "the qp/Bogoliubov phase", together with the
+dense-to-block packer problem. D-9 sequences it: HF operational
+before any HFB/Bogoliubov work. The type work below therefore
+belongs to that phase, not to this sprint - this section records the
+design implications so the two efforts do not collide.
+
+### What `matrix_refactor` establishes that bears on the type
+
+- `block_matrix` (`src_orig/block_matrix_module.f90`, design §2-§6):
+  operators stored per symmetry sector over the sector word
+  `s = 0..7` (Rz-signature, parity, isospin), XOR selection rules,
+  the `goodqn` mask, storage kind `k = herm x sty` (one half stored,
+  partner reconstructed as `A(s',s) = k A(s,s')^T`), and
+  `lin = LINEAR/ANTILINEAR` with fermionic `T^2 = -1`. Runtime
+  surface: exactly `dense()`, `rotate`, `contract(wrow, wcol,
+  isplit)`.
+- `sym_rotation` (§6a): sector-diagonal real-orthogonal basis frames;
+  `init_pair` extracts a Kramers pair and refuses mixed pairs.
+- A stored/complete duality: the gradient family's
+  `get_nabla_block` implements an implicit complete-matrix contract
+  over the doubled basis (stored states plus their time-reversal
+  images), phase conventions pinned by oracle, "never re-derive a
+  composite kind sign".
+- D-8 (scenario-blind consumers, producer-side gating on `goodqn`
+  bits) and D-10 (block-matrix generators are MPI-invalid; the CI
+  `parallel` job is disabled).
+
+### Implications for the type definition
+
+1. **The type is the qp phase's deliverable.** If the HFB
+   consolidation introduced its own block layout first, the
+   dual-bookkeeping problem the review criticises (`grad_blocks` vs
+   `HFBlocks_global`) would reappear one level up: two sector
+   bookkeepings coexisting.
+
+2. **Frame vs columns.** U and V are *not* `block_matrix` objects -
+   but not because they are unclassifiable. They are classifiable in
+   the selection-rule sense: **U is op word 0** (nonzero only between
+   sp sector `s` and qp sector `s`), **V is op word 1** (connects
+   opposite signature blocks, conserves parity and isospin - which is
+   why the HFB block pairs are (1,2), (3,4), (5,6), (7,8): P commutes
+   with T, so Delta_{i jbar} couples equal parities). What they lack
+   is the *kind* system: they are rectangular sp->qp, not
+   (anti)hermitian, so the partner reconstruction
+   `A(s',s) = k A(s,s')^T` - the storage economy of `block_matrix` -
+   does not apply. Their storage economies are two other relations:
+   the **Kramers-image folding** when TR is conserved (store
+   `U_r, V_r`; image blocks follow *without transpose*, with the
+   fermionic -1: `V_{ibar,kbar} = -V*_{i,k}`), and the **symplectic
+   unitarity that couples U and V across objects** (`U^T U + V^T V = 1`,
+   `U V^T + V U^T = 0` per block pair). So U, V live on the
+   `sym_rotation`-successor side of the family as a Kramers-folded,
+   sector-graded transformation *pair*, while h (word 0, hermitian)
+   and Delta (word 1, antisymmetric) are genuine `block_matrix`
+   objects - which collapses the review's "three encodings of the
+   block structure" into word arithmetic, and gives the
+   `calcHFBgaps` mystery sign (`HFB.f90:1768,1803`) a home: it is a
+   storage-kind convention, to be pinned by oracle like every other
+   kind sign.
+
+3. **The stored/complete duality already exists.** "Left half not
+   stored, reconstruct on demand" is structurally the same contract
+   as `get_nabla_block`'s implicit complete matrix over the doubled
+   basis. The `$TR`/`$NTR` sign forks in `GradUpdate`, `calcH20`,
+   `calcN20`, `symmetrize_bogo` retire the D-8 way: choice
+   producer-side, consumers scenario-blind.
+
+4. **`rotate()` must not express the Thouless evolution.** Design §6a
+   already states the full Bogoliubov image `U^T O U - V^T O^T V +/-
+   ...` is NOT a rotation. The heavy-ball step changes the state;
+   `rotate` handles only the sector-diagonal orthogonal basis changes
+   (`cantransfo`, the HF-diagonal frame), and the §6a user direction
+   stands: `Canonical` becomes a native producer filling the frame by
+   `set_sector` during the diagonalisation.
+
+5. **MPI: keep the type qp-space and replicated.** The HFB module is
+   MPI-safe today precisely because everything it solves on is
+   replicated (gaps via blockwise ALLREDUCE). The type holds no mesh
+   pointers; its fills *from* mesh quantities must keep the
+   ALLREDUCE paths, not the generator fill pattern, until D-10.
+
+### The qp-space rotation type: `qp_rotate`, not a generalized `sym_rotation`
+
+The design's "generalized pair-mixing successor" language is right
+about the constructor pattern and wrong (in my assessment) about the
+type. The qp phase needs **`bogoliubov_state` + `qp_rotate`**:
+
+- `qp_rotate` holds the *state-preserving re-expressions*: same
+  physics, different qp labels. Orthogonal per (occupation-block,
+  Kramers-pair-signature) subblock; pair-mixing allowed only within
+  f = 1/2 subblocks, where f is proportional to identity on the pair
+  (the EFA leg of `diagonalise_H_free`), gated on the TR scenario
+  bit. Acts as right multiplication `U -> U O`, `V -> V O` with the
+  *same* block per qp sector (U and V share their column space - the
+  word structure above pays off here); `f` unchanged; `eqp`
+  recomputed; the momentum `prev` conjugated as `O^T prev O` on the
+  doubled space (`diagonalise_H_free:1240-1250` does this by hand
+  today), and the ordering restorations - including the first-half
+  reversal `transfo(T:1:-1,1:T)` of `permute_columns`, which only
+  makes sense on the doubled basis - belong here.
+- Not a `qp_rotate`: the left-half completion (`symmetrize_bogo` -
+  given the right half, canonicity determines the left half; no
+  freedom to rotate; it becomes the state type's `complete()`) and
+  the heavy-ball/Thouless updates (state-changing; the state type's
+  own evolution operation, with `ortho_bogo` the projection back onto
+  the manifold).
+- Why not generalize `sym_rotation`: its refusals are load-bearing
+  bug-catchers (the 2026-12-07 defect - rotating honest generators
+  that are structurally zero while T conserved - was exactly a
+  rotation-semantics blur); a pair-mixing mode would weaken the
+  guarantee every existing consumer relies on, or split the type into
+  flag-gated personalities. And it would force occupation-awareness
+  (`f`) into a type whose semantics are operator-basis changes -
+  `qp_rotate`'s block structure *is* occupation-block x signature by
+  construction.
+
+Four types, one invariant set and one refusal set each:
+`block_matrix` (classifiable operators), `sym_rotation` (sp-side
+frames), `qp_rotate` (state-preserving qp re-expressions),
+`bogoliubov_state` (the state; owns `complete()` and the evolution).
+
+### The blocking wrinkle, and why it is canonicalisable
+
+The word structure of the *stored* U, V is clean only for the
+unblocked vacuum: a blocked qp has its u-part on the opposite
+signature (the remark in `solvepairing_HFB_gradient`'s comment (i) -
+the origin of `grad_blocks`). But the exchange is a convention, not
+physics: the relabelling
+
+    (u_k, v_k, f_k) -> (v_k, u_k, 1 - f_k)
+
+leaves rho and kappa invariant (it is the k <-> kbar, E -> -E
+relabelling the configmatrix already exploits via
+`C(i) = 1 - C(i+N+N2)`). The type can therefore *choose* the
+word-clean canonical form: every column stored with u on the qp's own
+signature sector, blocking carried entirely by `f_k`. That is the
+decision that retires `grad_blocks`: blocking then perturbs `f`,
+never the signature balance of the stored columns.
+
+### Bonus: gauge fixing
+
+A `qp_rotate` with an explicit gauge-fixing capability (canonical
+sign per column, e.g. largest component positive) would give
+`mix_pairing`'s kappa-sign guard a principled basis, replacing the
+`1.2 * minval` heuristic whose TODO (`HFB.f90:1437-1441`) suspects a
+phase-convention inconsistency.
+
+### Collisions with this sprint's plan
+
+- Steps 1-2 of the order of attack are kernel work, untouched.
+- Step 4's ordering-convention and `grad_blocks` items are the qp
+  phase's material (D-9); the Brent-driver and partner-finding
+  unification are orthogonal to the storage abstraction and can land
+  first.
+- The `qp_JTR`/`qp_JTI` dead-code item is superseded by
+  `matrix_refactor` step 23 (see the dead-code list).
+- The proposal is filed as D-16 on the `matrix_refactor` branch
+  (DECISIONS.md); a design-summary amendment will be needed there
+  before any code.
+
 ## Order of attack
 
 1. Zero-risk cleanup, no numerical change: delete the dead objects,
@@ -296,9 +468,14 @@ consumers (mesh GS/Cholesky, LOBPCG CGS2) migrate as follow-ups.
 3. Verify the `ConstructConfiguration` compare bug; fix with a test.
 4. The structural refactor (Findings 1-4): one Brent driver, one
    partner-finding routine, one ordering convention, `grad_blocks`
-   retired, gradient state co-located. The known "Mystery sign" in
-   `calcHFBgaps` (`HFB.f90:1768,1803`) is of the same family and
-   should ride along, per its own comment.
+   retired, gradient state co-located. The Brent-driver and
+   partner-finding unification are orthogonal to the storage
+   abstraction and can land first; the ordering convention and
+   `grad_blocks` retirement belong to the qp/Bogoliubov phase of the
+   in-flight `matrix_refactor` branch (D-9 sequencing) - see the
+   second side station and the D-16 proposal there. The known
+   "Mystery sign" in `calcHFBgaps` (`HFB.f90:1768,1803`) is of the
+   same family and should ride along, per its own comment.
 
 Every step that changes numerical output needs a fresh reference
 commit and the validation matrix of
