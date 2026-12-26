@@ -195,13 +195,104 @@ anything else there; the `! Please read the note ... before you start
 tinkering` warnings in case(7) suggest this ordering has bitten
 before.
 
+## Side station: mesh-agnostic orthonormalisation infrastructure
+
+The orthonormalisation sprint, this review, and the LOBPCG branch are
+heading for a **fourth** (respectively fifth) separate
+implementation of the same mathematical object:
+
+1. `GramSchmidt` (`wavefunctions.f90`) - serial default, mesh space,
+   ordered, lock-aware.
+2. `Cholesky_orthonormalisation` (`wavefunctions.f90`) - MPI
+   default, mesh space, dense but unordered, lock-unaware.
+3. `ortho_bogo` (`HFB_gradient.f90:731`) - configuration space,
+   hand-rolled scalar MGS, the BLAS-ification target of item 2
+   below.
+4. The LOBPCG branch's blocked CGS2 `orthonormalize_block`.
+
+All four compute: an orthonormal basis for a set of columns, per
+symmetry block, optionally orthogonalised against a **fixed** set of
+columns. The core is always
+
+    S = X^T X (DGEMM/DSYRK) -> L = chol(S) (dpotrf) -> X <- X L^-T (DTRSM)
+
+with the "frozen set" variant being the block-bordered construction of
+section (b) of `docs/orthonormalisation_sprint.md`: `Qi = Q_l^T Q_a`
+(DGEMM), `Ca = Q_a^T Q_a - Qi^T Qi` (DSYRK), `dpotrf`,
+`X_a = (Q_a - Q_l Qi) Ca^-T`.
+
+The observation that makes the abstraction real rather than forced:
+**`ortho_bogo`'s symplectic partner constraint is exactly the
+frozen-set pattern.** Each Bogoliubov column must be normalised,
+mutually orthogonal, and orthogonal to its time-reversed partner
+(V^*, U^*)^T - and that partner column is never modified, i.e. it is a
+"locked" column. The same kernel with an optional frozen-set argument
+covers the mesh case (locked spwfs) and the configuration case (TR
+partners); both are Gram-Schmidt with an invariant subspace.
+
+### What to share, what to keep at the call sites
+
+Share (a small utility module, Hephaestos-agnostic, plain rank-2
+arrays):
+
+- `orthonormalise_block(X, [frozen])`: overlap + factorisation +
+  triangular solve, block-bordered variant when `frozen` is present.
+- One rank-deficiency fallback (pairing collapse in the Bogo case,
+  near-linear dependence in the mesh case): pivoted Cholesky or
+  GS-with-reorthogonalisation, defined once.
+- One home for the denormal/tail-flushing question raised in the
+  orthonormalisation sprint - it applies identically to every
+  consumer.
+
+Keep in the callers (where the physics lives):
+
+- **Ordering and slot semantics**: energy-ordered spwfs,
+  `OrderSpwfsSym`, `spwf_map` renumbering. The orthonormalisation
+  sprint established that ordering feeds locking and Fermi filling,
+  i.e. physics trajectories; a naive shared abstraction would break
+  exactly this.
+- **Layout**: the mesh case obtains its contiguous `(4mv, N)` operand
+  by pointer remap (`HFPsi` is memory-identical to it); the Bogo
+  case's right-half slices are strided, so it copies the block to
+  scratch first - O(N*2T), negligible next to the O(N^3)
+  factorisation.
+- **Parallel layout**: mesh columns are MPI-distributed, the
+  Bogoliubov matrices are replicated; keeping distribution policy in
+  the callers is what makes the shared kernel feasible at all.
+- **Frozen-set construction**: locked-spwf bookkeeping vs the
+  TR-partner gymnastics (with their `$TR`/`$NTR` sign conventions)
+  stay at the call sites.
+
+### Caveats
+
+1. **Numerical acceptance is per call site, not per kernel.**
+   Swapping `ortho_bogo`'s MGS for a Cholesky kernel changes rounding
+   in a heavy-ball evolution that feeds Brent Fermi searches; the
+   gradient solver's trajectories need the same bit-level golden
+   treatment as the serial-default switch in the orthonormalisation
+   sprint, not just an `X^T X = I` check.
+2. **Freeze the interface only after the LOBPCG branch's CGS2 is
+   evaluated as a third consumer.** A kernel designed around two
+   consumers risks not fitting the third and spawning a fifth
+   implementation - the exact failure mode this is meant to prevent.
+
+### Placement in the plan
+
+Fold this into step 2 below: when `PairingMatrices` and `ortho_bogo`
+get BLAS-ified, put the dense core into the shared module rather than
+into `HFB_gradient` - near-zero extra cost at that point, and it
+retires one of the four implementations immediately. The remaining
+consumers (mesh GS/Cholesky, LOBPCG CGS2) migrate as follow-ups.
+
 ## Order of attack
 
 1. Zero-risk cleanup, no numerical change: delete the dead objects,
    the double recomputations, the fossils; `HFBHamil` -> allocatable;
    fix or explicitly stub the `qp_JTR`/`qp_JTI` printing.
-2. BLAS-ify `PairingMatrices` and `ortho_bogo` (pin with
-   `hfb_direct_gradient.sh` plus a fresh reference commit; benchmark).
+2. BLAS-ify `PairingMatrices` and `ortho_bogo`, extracting the dense
+   core into the shared orthonormalisation module of the side station
+   above (pin with `hfb_direct_gradient.sh` plus a fresh reference
+   commit; benchmark).
 3. Verify the `ConstructConfiguration` compare bug; fix with a test.
 4. The structural refactor (Findings 1-4): one Brent driver, one
    partner-finding routine, one ordering convention, `grad_blocks`
