@@ -1,0 +1,223 @@
+# Sprint: HFB module consolidation (the direct/gradient solver split)
+
+## Scope and motivation
+
+A full review of the HFB pairing subproblem on `development`:
+`src_orig/HFB.f90` (2399 lines), `src_orig/HFB_direct.f90` (1201),
+`src_orig/HFB_gradient.f90` (1606), plus their call sites
+(`pairing.f90` dispatch, `evolution.f90`, `IO_wf.f90`, `printing.f90`).
+
+The layering itself is sound:
+
+- `pairing.f90` dispatches on `pairingscheme` (0 -> direct, +/-1 ->
+  gradient);
+- `HFB.f90` holds the two drivers `solvepairing_HFB_direct` /
+  `solvepairing_HFB_gradient` plus all shared infrastructure
+  (`calcHFBgaps`, `PairingMatrices`, `Canonical`, `mix_pairing`,
+  `calc_dispersion_HFB`);
+- `HFB_direct` owns block diagonalisation + Fermi search +
+  configuration construction; `HFB_gradient` owns the heavy-ball
+  evolution and the H^{11}/H^{20}/N^{11}/N^{20} algebra.
+
+The structural debt is concentrated in the **middle layer** and in the
+**interfaces between the two solvers**, not in the solver modules
+themselves. Each solver is internally coherent; the rot is where they
+meet and where they duplicate each other.
+
+## Finding 1: two diverged copies of Brent's method
+
+`FindFermi_Brent`/`BrentBisection` (`HFB_direct.f90:531-870`) and
+`find_fermi_brent`/`Brent_bisection` (`HFB_gradient.f90:449-710`) are
+near copy-paste, differing only in the objective evaluation (one
+`diagbyblock` vs one heavy-ball `GradUpdate`). They have already
+drifted in ways that matter:
+
+- The direct version evaluates only the moving bracket boundary
+  (commit `50012c6`, `HFB_direct.f90:610-612`); the gradient version
+  re-evaluates *both* boundaries every bracketing pass
+  (`HFB_gradient.f90:549-556`), doubling the cost of the most
+  expensive phase.
+- Tolerances have silently diverged: `eps = 1.d-15`, step `0.01`,
+  FailCount limit 300 (direct) vs `eps = 1.d-9`, step `0.1`,
+  FailCount limit 76 (gradient). Some of this may be intentional, but
+  nothing records why.
+
+**Plan.** Factor one generic Brent driver taking the objective as a
+procedure pointer; the direct path passes `diagbyblock`-based
+evaluation, the gradient path passes a heavy-ball-update-based one.
+Port the moving-boundary fix to the gradient path in the same stroke.
+The diverged constants get a single home with the differences
+documented (or removed).
+
+## Finding 2: three Bogoliubov orderings and the index juggling between them
+
+1. the direct-solver convention after `reorganise_matrices`;
+2. the gradient-solver "ordered" convention with `grad_blocks`
+   (`reorganise_Bogo_gradient`);
+3. the textbook energy ordering used inside `diagonalise_H_free` /
+   `permute_columns`.
+
+Each boundary has its own hand-written permutation code
+(`reorganise_matrices`, `reorganise_Bogo_gradient`,
+`correct_ordering_eqp`, `symmetrize_bogo`, `permute_columns`). The
+TODO at `HFB_gradient.f90:57-70` already admits the historical cause:
+the gradient solver initially supported only f_mu = 0 and juggled
+columns to compensate. Since it now accepts general occupation
+factors, the column juggling and the whole notion of `grad_blocks`
+should be retirable. Note `grad_blocks` is serialized into `.wf`
+files (`IO_wf.f90:838,1066`), so the cleanup has a file-format
+dimension.
+
+**Plan.** One ordering convention everywhere; retire `grad_blocks`;
+migrate the `.wf` attribute with a backward-compatible read (absent
+attribute -> `grad_blocks = HFBlocks_global`).
+
+## Finding 3: blocking identification is split-brained
+
+`HFB_direct::find_partner` and Part 2 of
+`figure_out_blocking_structure` (`HFB.f90:940-995`) implement the same
+"closest-to-time-reversal-partner" search twice, in two different
+index conventions. Worse, the gradient version pays for a *full
+diagonalisation of both isospin HFB Hamiltonians plus a full
+2nwt x 2nwt matmul* (`HFB.f90:744-837`) every SCF iteration merely to
+identify blocked qps that the direct solver tracks for free.
+
+**Plan.** One shared partner-finding routine. Once Finding 2 lands,
+the blocked-qp identity can be tracked through the reorganisation and
+the double diagonalisation disappears entirely.
+
+## Finding 4: solver state has no single owner
+
+History lives in `HFB` globals; gradient momentum (`Z_updates`),
+step size and `grad_blocks` in `HFB_gradient` globals - but
+`Z_updates` is *allocated in the HFB driver* (`HFB.f90:513-515`) and
+`grad_blocks` crosses into the `.wf` file format. `blockJ`, a user
+namelist parameter, is a module variable of `HFB_direct`
+(`pairing.f90:125` notes the coupling itself).
+
+**Plan.** Collect the gradient solver's state into a single derived
+type (or at minimum a single module) owned by one layer.
+
+## Dead code and objects
+
+Confirmed unused anywhere in `src_orig/`:
+
+- `construct_generalized_density` (`HFB.f90:2179`) - never called.
+- `print_spme_real`, `print_spme_real_superblock`
+  (`HFB.f90:2268,2366`) - only the complex variants are used (from
+  `fam.f90`).
+- `disp_bogo` (`HFB_gradient.f90:1109-1155`) - fully commented out,
+  still advertised in the module header.
+- `Bogoliubov_history` - **write-only** (`HFB.f90:250,526`);
+  `mix_pairing` uses only `rho_history`/`kappa_history`. 2*nwt^2
+  doubles copied every iteration for nothing.
+- `qp_JTR`, `qp_JTI` - allocated, zeroed, and *printed*
+  (`printing.f90:490,550`), but `update_qp_angmom`
+  (`HFB.f90:2221-2266`) only ever accumulates `qp_J`. Permanent zero
+  stubs in the output.
+- Dead control flow: the `else` branch at `HFB.f90:239-244` saves the
+  history, which is then unconditionally overwritten at
+  `HFB.f90:246-250`.
+- Dead variables: `it` computed but unused (`HFB.f90:342,774,855`);
+  `blockindices` accepted by the gradient driver but only touched via
+  the `trash = 0.0d0` suppress-unused hack (`HFB.f90:509`).
+- Commented-out fossils: the left-half copy block
+  (`HFB.f90:497-516`), the alternative `conjugp` constructions in
+  `Canonical` (`HFB.f90:2050-2090`).
+- Borderline: `FindFermi_secant` is reachable via
+  `FermiSolver='SECANT'` but untested and undocumented; blocktype 5
+  (`blockJ`) likewise. Decide: keep and test, or remove and `stp`.
+
+## Performance opportunities (time), ranked
+
+1. **`PairingMatrices` (`HFB.f90:1541-1566`) is a scalar O(nwt^3)
+   triple loop** executed every SCF iteration by *both* solvers.
+   rho = U f U^T + V^* (1-f) V^T and kappa are two DGEMMs per block
+   pair each. Commit `bd6b9b0` did exactly this transformation for
+   `calcHFBgaps`; this is the remaining hot spot of the same kind.
+2. **`ortho_bogo` (`HFB_gradient.f90:731-810`) is Gram-Schmidt with
+   scalar inner-product loops**, O(N^3) scalar, and it sits inside
+   `GradUpdate`, which the Brent bracketing calls dozens of times per
+   SCF iteration - the cost multiplies with item 3.
+3. **Port the moving-boundary fix to the gradient Brent finder**
+   (`HFB_gradient.f90:549-556`); or supersede via Finding 1's unified
+   driver.
+4. **`correct_ordering_eqp` (`HFB.f90:1095-1204`) squares the HFB
+   Hamiltonian explicitly** (one extra 2T^3 matmul per block per
+   iteration) just to obtain diag(W^T H^2 W). Since
+   diag(W^T H^2 W)_i = ||H w_i||^2, compute `prod = H W` once (needed
+   for the energies anyway) and take
+   `disp(i) = sum(prod(:,i)**2) - eigen(i)^2`. Its own comment at
+   `HFB.f90:1135-1137` also flags the full 2nwt^2 allocation that
+   should be per-block.
+5. **`figure_out_blocking_structure` diagonalises the full HFB
+   Hamiltonian twice per iteration** (`HFB.f90:744-770`) when
+   blocking is active - see Finding 3.
+6. **DSYEV workspace churn.** `diagbyblock` sizes its workspace once
+   per call; `obtain_eqp` (`HFB.f90:1048-1055`), `Canonical`
+   (`HFB.f90:1997-2003`) and `diagonalise_H_free`
+   (`HFB_gradient.f90:1200-1215`) still do the
+   query-call-alloc-realloc pattern per block per call, inside Brent
+   loops and per-iteration paths. Hoist to saved workspaces and
+   settle the DSYEV vs DSYEVD inconsistency between the two solver
+   paths.
+7. Small, free wins: back-to-back `N20`/`N11` recomputation
+   (`HFB_gradient.f90:324,327`); the precon block at the top of
+   `gradient_step` computes all four H/N components that the loop
+   then recomputes; `rho = 1.0_dp * rho` self-assignments
+   (`HFB.f90:1460,1466`).
+
+## Performance opportunities (memory)
+
+- Drop `Bogoliubov_history`: -2 nwt^2 doubles persistent, minus one
+  full copy per iteration.
+- `HFBHamil` in `solvepairing_HFB_direct` is an **automatic array** of
+  2 nwt^2 doubles (`HFB.f90:334`): ~130 MB requested on the stack at
+  nwt = 2000 - a stack-overflow hazard on typical HPC shells. Make it
+  allocatable.
+- `figure_out_blocking_structure` holds a full 2nwt^2 HFB Hamiltonian
+  *and* a full 2nwt^2 Bogoliubov matrix simultaneously
+  (`HFB.f90:759-763`); per-block working arrays cut its footprint
+  ~4x.
+
+## Suspected bug to verify before anything else
+
+`ConstructConfiguration`, case(1,3,5) (`HFB_direct.f90:207-214`): the
+max-search *tests* `Bogo(sb+bi, sb+i)**2` but *stores*
+`compare = Bogo(sb+bi+N, sb+i)**2` - condition and tracked value are
+different matrix elements (U-part vs V-part of the column). The
+comparison state is therefore inconsistent: a candidate can win the
+test while `compare` records an unrelated (possibly tiny) value, so a
+later genuinely-better column can lose. Affects blocked-qp
+identification for index-based blocking (blocktypes 1/3/5) in the
+direct solver. Verify with a degenerate configuration before touching
+anything else there; the `! Please read the note ... before you start
+tinkering` warnings in case(7) suggest this ordering has bitten
+before.
+
+## Order of attack
+
+1. Zero-risk cleanup, no numerical change: delete the dead objects,
+   the double recomputations, the fossils; `HFBHamil` -> allocatable;
+   fix or explicitly stub the `qp_JTR`/`qp_JTI` printing.
+2. BLAS-ify `PairingMatrices` and `ortho_bogo` (pin with
+   `hfb_direct_gradient.sh` plus a fresh reference commit; benchmark).
+3. Verify the `ConstructConfiguration` compare bug; fix with a test.
+4. The structural refactor (Findings 1-4): one Brent driver, one
+   partner-finding routine, one ordering convention, `grad_blocks`
+   retired, gradient state co-located. The known "Mystery sign" in
+   `calcHFBgaps` (`HFB.f90:1768,1803`) is of the same family and
+   should ride along, per its own comment.
+
+Every step that changes numerical output needs a fresh reference
+commit and the validation matrix of
+`docs/orthonormalisation_sprint.md` (goldens, locking on/off,
+`diagsphamil` on/off, one MPI build).
+
+## Non-goals
+
+- No change to the physics: the solvers' mathematics, convergence
+  criteria and output formats stay as they are.
+- No FAM-side refactoring beyond consuming the shared utilities.
+- No `.wf` format break: `grad_blocks` disappears from the code
+  before it disappears from the readers.
