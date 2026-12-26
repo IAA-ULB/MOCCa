@@ -282,6 +282,98 @@ Resolution (2026-11-20): all four candidates approved and removed;
 the keep/reject verdicts above stand. a-c in commit 2ccb5f4c,
 d in the follow-up commit of the same date.
 
+### D-16 qp-space rotations and the Bogoliubov state type — OPEN (proposal from the HFB module review)
+
+Question: design §6a (amendment 2026-12-07) defers "the generalized,
+pair-mixing successor of init_pair" to the qp/Bogoliubov phase. Should
+that successor be a *generalization of sym_rotation*, or a sibling
+type pair? The proposal (from a full review of the HFB module,
+recorded in `docs/hfb_module_sprint.md`, targeted at `development` by
+PR #200) is: a sibling pair, `bogoliubov_state` + `qp_rotate`, and a
+re-scoping of the design language.
+
+Findings the proposal rests on (code refs against `development` at
+8b52df4):
+
+- U and V are classifiable in the selection-rule sense: **U is op
+  word 0** (nonzero only between sp sector s and qp sector s), **V is
+  op word 1** (connects opposite signature blocks; conserves parity
+  and isospin - P commutes with T, so Delta_{i jbar} couples equal
+  parities; hence the HFB block pairs (1,2), (3,4), (5,6), (7,8)).
+  The qp labels inherit the sector grading, so the "qp bookkeeping"
+  of the §6a open door is definable.
+- They are nevertheless NOT `block_matrix` objects: rectangular
+  sp->qp, no adjoint class - the kind system's partner reconstruction
+  `A(s',s) = k A(s,s')^T` does not apply. Their storage economies are
+  two other relations: the **Kramers-image folding** when TR is
+  conserved (store `U_r, V_r`; image blocks reconstructed *without
+  transpose*, with the fermionic -1: `V_{ibar,kbar} = -V*_{i,k}`;
+  the `PairingMatrices` technical-note convention), and the
+  **symplectic-orthogonality constraints that couple U and V across
+  objects** (`U^T U + V^T V = 1`, `U V^T + V U^T = 0` per block pair).
+  h (word 0, hermitian) and Delta (word 1, antisymmetric) ARE genuine
+  `block_matrix` material - collapsing the three hand-written
+  encodings of the HFB Hamiltonian block structure, and giving the
+  "Mystery sign" of `calcHFBgaps` (HFB.f90:1768,1803) a home as an
+  oracle-pinned storage-kind convention.
+- Blocking wrinkle: a blocked qp has its u-part on the opposite
+  signature (the remark in `solvepairing_HFB_gradient`'s comment (i) -
+  the origin of `grad_blocks`). The exchange is canonicalisable:
+  `(u_k, v_k, f_k) -> (v_k, u_k, 1 - f_k)` leaves rho and kappa
+  invariant (the k <-> kbar, E -> -E relabelling the configmatrix
+  already exploits via `C(i) = 1 - C(i+N+N2)`). The type can choose
+  the word-clean canonical form: every column stored with u on the
+  qp's own signature, blocking carried entirely by `f_k`. That
+  retires `grad_blocks` (and its `.wf` serialization,
+  IO_wf.f90:838,1066).
+
+Proposal (option B, recommended):
+
+- `bogoliubov_state`: (U, V, f, eqp) per Kramers pair over the qp
+  bookkeeping; Kramers-image folding when TR conserved; owns
+  `complete()` (the left-half materialisation - structurally the same
+  contract as `get_nabla_block`'s implicit complete matrix over the
+  doubled basis) and the heavy-ball/Thouless evolution (state-changing,
+  NOT a rotation; `ortho_bogo` the projection back onto the manifold).
+- `qp_rotate`: the *state-preserving re-expressions*. Orthogonal per
+  (occupation-block, Kramers-pair-signature) subblock; pair-mixing
+  allowed only within f = 1/2 subblocks (the EFA leg of
+  `diagonalise_H_free`), gated on the TR scenario bit, D-8 style.
+  Acts as right multiplication `U -> U O`, `V -> V O` with the same
+  block per qp sector; `f` unchanged; `eqp` recomputed; the momentum
+  `prev` conjugated as `O^T prev O` on the doubled space
+  (HFB_gradient.f90:1240-1250 by hand today); the ordering
+  restorations - including the first-half reversal
+  `transfo(T:1:-1,1:T)` of `permute_columns` - belong here.
+- `sym_rotation` stays ungeneralyzed; its sector-mixing refusals stand.
+
+Options:
+- A. Generalize `sym_rotation` with a pair-mixing mode: one type, but
+  weakens the refusals that are load-bearing bug-catchers for every
+  existing consumer (see the 2026-12-07 defect - rotating the honest
+  generators, structurally zero while T conserved, NaN'ing every
+  TR-conserving HFB run), and forces occupation-awareness (`f`) into
+  a type whose semantics are operator-basis changes.
+- B. Sibling `qp_rotate` + `bogoliubov_state` (recommended): one
+  invariant set and one refusal set per type; `init_pair`'s pattern
+  (per-pair seed, checked-vanishing coupling) carries over as the
+  constructor seed; consumers of qp-space objects (prev, FAM
+  amplitudes, the J20/J11 qp images) get one shared re-expression
+  machinery.
+- C. No first-class rotation type: qp-basis changes as methods on
+  `bogoliubov_state`. Smallest surface, but the auxiliaries listed
+  under B need the same re-expression machinery - a method-only shape
+  either duplicates it or makes the state type a grab bag.
+
+Constraints whichever way: sector-word bookkeeping + `goodqn` shared
+with `block_matrix`; every folding/kind sign oracle-pinned, never
+re-derived (including the `calcHFBgaps` mystery sign and the `$TR`
+forks in `GradUpdate`/`calcH20`/`calcN20`/`symmetrize_bogo`); D-9
+sequencing stands; the type holds no mesh pointers and its fills keep
+the MPI-safe ALLREDUCE paths until D-10; a gauge-fixing capability in
+`qp_rotate` (canonical sign per column) would give `mix_pairing`'s
+kappa-sign guard (HFB.f90:1437-1441 TODO) a principled basis.
+
 ## Open - technical adjudications (deciding test named; no user input needed)
 
 ### D-5 fac/4 and 2x TR factors in CompCOMCorrection (design §15.6) — RESOLVED (2026-12-09, user statement)
