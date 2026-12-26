@@ -476,23 +476,28 @@ contains
   
     ! Try to find a boundary that brackets the Fermi energy in the direction 
     ! into which the Fermi energy has to be changed.
+    ! Only the moving boundary needs a re-evaluation per pass: the value at
+    ! the stationary boundary is already known (both boundaries start at
+    ! lambda, evaluated above).
+    FA = N ; FB = N
     FailCount = -1 ;  Success = .false.
 
     do while(.not. Success)
         FailCount = FailCount + 1
         
-        ! update moving boundary and recalculate particle numbers at both.
+        ! update the moving boundary and recalculate the particle number there.
         InitialBracket(idir) = &
         &                 InitialBracket(idir) + idirsig * 0.1_dp*(FailCount+1)
 
-        gradA = buildgrad(H20,N20,H11,N11,occ,InitialBracket(1),Eqp,precon)
-        gradB = buildgrad(H20,N20,H11,N11,occ,InitialBracket(2),Eqp,precon)
-
-        nbA = GradUpdate(gradA, prev, bogo, alpha, mu, blocks)
-        nbB = GradUpdate(gradB, prev, bogo, alpha, mu, blocks)
-
-        FA = particle_number_bogo(nbA, occ, blocks) - targetN
-        FB = particle_number_bogo(nbB, occ, blocks) - targetN
+        if(idir .eq. 1) then
+          gradA = buildgrad(H20,N20,H11,N11,occ,InitialBracket(1),Eqp,precon)
+          nbA = GradUpdate(gradA, prev, bogo, alpha, mu, blocks)
+          FA = particle_number_bogo(nbA, occ, blocks) - targetN
+        else
+          gradB = buildgrad(H20,N20,H11,N11,occ,InitialBracket(2),Eqp,precon)
+          nbB = GradUpdate(gradB, prev, bogo, alpha, mu, blocks)
+          FB = particle_number_bogo(nbB, occ, blocks) - targetN
+        endif
 
         if ( FB .lt. FA ) then 
           print '(" : Warning N(eps_F) decreases ")'
@@ -1150,7 +1155,7 @@ $TR  part = 2.0d0 * part
     real(KIND=dp), allocatable   :: block_transfo(:,:), A11(:,:), A20(:,:)
     real(KIND=dp), allocatable   :: temp(:,:), tempE(:), work(:), transfo(:,:)
     real(KIND=dp), allocatable   :: prev_full(:,:)
-    integer :: k, sb, B, T, N, N2, si, s, NB, lwork, occ_blocks(3,2), ifail,sig
+    integer :: k, sb, B, T, N, N2, si, s, NB, occ_blocks(3,2), ifail,sig
     
     si = 0 ; sb = 0
     do B=1,4,2
@@ -1158,7 +1163,7 @@ $TR  part = 2.0d0 * part
       N2= blocks(B+1) 
       T = N + N2
 
-      allocate(block_transfo(T,T), transfo(2*T,2*T))
+      allocate(block_transfo(T,T), transfo(2*T,2*T), tempE(2*T), work(3*2*T))
       block_transfo = 0 ; transfo = 0.0d0
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
       ! Initial bookkeeping 
@@ -1169,6 +1174,9 @@ $TR  part = 2.0d0 * part
 
       ! Separate things into blocks of equal occupation
       call occupation_blocks(N, N2, occ(si+1:si+T), occ_blocks, block_transfo)
+
+      ! Workspace for all DSYEV calls of this symmetry block, sized for the
+      ! largest subblock (2T): the documented requirement is 3*N-1.
 
       ! Reorder the matrices according to occupation
       A11 = matmul(                     A11, block_transfo)
@@ -1200,13 +1208,8 @@ $TR  part = 2.0d0 * part
         if(NB.eq.0) cycle   ! Don't work if nothing in this occupation-block
 
         ! diagonalize A11 
-        lwork = -1; allocate(work(1))
         call DSYEV( 'V', 'U', NB, A11(s+1:s+NB,s+1:s+NB), NB, &
-        &                        Eqp(si+s+1:si+NB),work,lwork,ifail)
-        lwork = int(work(1)); deallocate(work) ; allocate(work(lwork))
-        call DSYEV( 'V', 'U', NB, A11(s+1:s+NB,s+1:s+NB), NB, &
-        &                        Eqp(si+s+1:si+NB),work,lwork,ifail)
-        deallocate(work)
+        &                        Eqp(si+s+1:si+NB),work,3*2*T,ifail)
 
         if(ifail.ne.0) then
           call stp('Issue with DSYEV call in diagonalise_H_free.')
@@ -1229,7 +1232,7 @@ $TR  part = 2.0d0 * part
       ! option will only serve for Time-reversal conserving calculations.
       if(NB .ne. 0) then
           allocate(temp(2*NB, 2*NB)) ; temp  = 0.0d0
-          allocate(tempE(2*NB))      ; tempE = 0.0d0
+          tempE = 0.0d0
 
           ! Putting in the H^{11} part
           temp(   1:  NB,   1:  NB) =-A11(s+1:s+NB,s+1:s+NB)
@@ -1238,11 +1241,8 @@ $TR  part = 2.0d0 * part
           temp(   1:  NB,NB+1:2*NB) =+A20(s+1:s+NB,s+1:s+NB)
           temp(NB+1:2*NB,   1:  NB) =+A20(s+1:s+NB,s+1:s+NB)
           !---------------------------------------------------------------------
-          lwork = -1; allocate(work(1))
-          call DSYEV( 'V', 'U', 2*NB, temp,2*NB, tempE,work,lwork,ifail)
-          lwork = int(work(1)); deallocate(work) ; allocate(work(lwork))
-          call DSYEV( 'V', 'U', 2*NB, temp,2*NB, tempE,work,lwork,ifail)
-          Eqp(s+1:s+NB)     = tempE(NB+1:2*NB)          
+          call DSYEV( 'V', 'U', 2*NB, temp,2*NB, tempE,work,3*2*T,ifail)
+          Eqp(s+1:s+NB)     = tempE(NB+1:2*NB)
 
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Reorder the negative energy qps: the diagonalisation routine 
@@ -1258,7 +1258,7 @@ $TR  part = 2.0d0 * part
           transfo(s  +1:s+  NB,s+T+1:s+T+NB) = temp(   1:  NB,NB+1:2*NB) 
           transfo(s+T+1:s+T+NB,s+T+1:s+T+NB) = temp(NB+1:2*NB,NB+1:2*NB)
           !---------------------------------------------------------------------          
-          deallocate(temp, work, tempE)
+          deallocate(temp)
       endif
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
       ! Transform the Bogoliubov transformation with the unitary transformations

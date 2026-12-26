@@ -391,8 +391,8 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
 
   subroutine solvepairing_HFB_gradient( sph, gaps, fermi,  Bogo,           & 
   &                          rho_pairing, kappa_pairing, configmatrix,         & 
-  &                          qpenergies, BlockType, Blockindices,              &
-  &                          blocklowest, blocked_qps, partner_qps,            & 
+  &                          qpenergies, BlockType, blocklowest,               &
+  &                          blocked_qps, partner_qps,                         & 
   &                          p_overlaps, move, maxhfbiter, mix, ifail) 
     !---------------------------------------------------------------------------
     ! Driver routine for solving the HFB equations by heavy-ball evolution in 
@@ -410,7 +410,7 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     !   configmatrix : configuration matrix of the current Bogoliubov vacuum
     !   blocktype    : -|-> Input on blocking that is not used to actually solve
     !   blocklowest  : -|   the HFB problem in this routine. It is only used 
-    !   blockindices : -|   to attempt to reconstruct the blocked_qp indices
+    !                      to attempt to reconstruct the blocked_qp indices
     !                       after the heavy-ball step.
     !   move         : logical. 
     !                   .true. : update the Bogoliubov transformation
@@ -480,10 +480,9 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
     logical, intent(in)          :: move
     real(KIND=dp), intent(in)    :: mix
     integer, intent(in)                       :: BlockType
-    integer, intent(in), allocatable          :: Blockindices(:)
     character(len=2), intent(in), allocatable :: BlockLowest(:)
 
-    real(KIND=dp)                :: minqp, maxqp, condi, trash
+    real(KIND=dp)                :: minqp, maxqp, condi
     real(KIND=dp)                :: tempEqp(nwt), full_eqp(2*nwt), occ(nwt)
     integer, allocatable         :: blocked_qps(:), partner_qps(:)
     real(KIND=dp), allocatable   :: p_overlaps(:) 
@@ -491,8 +490,6 @@ $NTR        if(blocktype.eq.4) proton_block(4)  = proton_block(4)  + 1
 
     integer :: si,sb, B, N, N2, T,i, j, stind,endind !,NB ,X(1),Y(1)
 
-    ! Statement to stop the compiler complaining about this dummy variable
-    if(allocated(blockindices)) trash = 0.0d0
 
     if(.not.allocated(rho_history)) then
       allocate(rho_history(nwt,nwt))            ; rho_history   = 0.0d0
@@ -1009,7 +1006,7 @@ $PBROKEN blockblock(i) = 5
     integer, intent(in)         :: blocks(8)
     real(KIND=dp),allocatable   :: eigen(:)
 
-    integer       :: si, sb, B, N, N2, lwork, i, ifail, it
+    integer       :: si, sb, B, N, N2, Nmax, i, ifail, it
   
     si      = 0 ; sb = 0
     allocate(eigen(2*sum(blocks))) ;   eigen   = 0
@@ -1028,23 +1025,23 @@ $PBROKEN blockblock(i) = 5
    enddo
    
    si=0 ; sb =0
+   Nmax = 2*maxval(blocks)
+   allocate(A(max(Nmax,1), max(Nmax,1)))
+   allocate(work(max(1, 3*max(Nmax,1)-1)))
    do B=1,8
    
       N  = Blocks(B) ; if(N.eq.0) cycle
       it = 1 ; if(B.gt.4) it = 2
 
-      A = HFBHamil(sb+1:sb+2*N, sb+1:sb+2*N)
+      A(1:2*N,1:2*N) = HFBHamil(sb+1:sb+2*N, sb+1:sb+2*N)
       do i=1,N
         A(i  ,i  ) = A(i  , i  ) - lambda(it)
         A(i+N,i+N) = A(i+N, i+N) + lambda(it)
       enddo
                         
       ! Diagonalize
-      lwork = -1; allocate(work(1))
-      call DSYEV( 'V', 'U', 2*N, A, 2*N, eigen(sb+1:sb+2*N),work,lwork,ifail)
-      lwork = int(work(1)); deallocate(work) ; allocate(work(lwork))
-      call DSYEV( 'V', 'U', 2*N, A, 2*N, eigen(sb+1:sb+2*N),work,lwork,ifail)
-      deallocate(work)
+      call DSYEV( 'V', 'U', 2*N, A, max(Nmax,1), eigen(sb+1:sb+2*N),work, &
+      &           size(work), ifail)
 
       si = si +   N 
       sb = sb + 2*N 
