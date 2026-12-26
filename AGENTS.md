@@ -77,6 +77,7 @@ When adding a test, follow `docs/user-guide/test-writing.md` for the script conv
 
 - Editing tracked docs with string-replacement tools: old_strings containing the section sign or Fortran backslash sequences (`\nabla`) fail to match on a byte-encoding mismatch, not a bad anchor. Anchor the edit on a nearby line without those characters, or use `sed -i`; keep the same characters out of the sed pattern too by matching surrounding words.
 - Long builds and test runs: start them as background processes, single-quoted `bash -lc '...'`, no shell variables (an unquoted `$C` config loop once silently no-op'd), logging to `/tmp` files.
+- A/B or multi-scenario comparisons: copy the freshly built executable into every scenario directory right before running it, and check the run's version banner against `git rev-parse --short HEAD` — a test directory holding the previous build's binary silently reruns old code while looking like a verification of the new. `setup_test_env` warns when an executable predates the sources (`testing/functions.sh`); treat that warning as a stop sign, and note that a branch switch itself makes sources newer than any prebuilt binary.
 - Environment-specific tooling notes (the remote sandbox's network asymmetry, its command guard, and the gfortran bootstrap recipe) live in `docs/agents-environment.md` — consult it when working in that environment, not here.
 
 ## Style

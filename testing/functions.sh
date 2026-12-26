@@ -14,6 +14,18 @@ export LC_NUMERIC=C
 EXECDIR=../../exec/
 PARAMDIR=../../parameterizations/
 
+# Warn when an executable predates the solver sources: the run then silently
+# tests stale code instead of the checkout. Non-fatal on purpose - testing
+# an older binary deliberately is legitimate; ignoring the warning is not.
+# The run's version banner (commit tag) is the arbiter of what actually ran.
+warn_stale_exe () {
+if [ -n "$(find ../../src_orig ../../src_heph ../../configs -type f \( -name '*.f90' -o -name '*.py' \) -newer "$1" -print -quit 2>/dev/null)" ]; then
+  echo "WARNING: $1 predates some solver sources/configs - the executable may be stale."
+  echo "         Rebuild (make CONFIG=<X> mf|fam) or re-copy the fresh binary;"
+  echo "         check the run's version banner for the commit that was built."
+fi
+}
+
 setup_test_env () {
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Setting up for running a mean-field calculation test:
@@ -45,6 +57,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
+warn_stale_exe $EXECDIR/$exe
 cp $PARAMDIR/"$param.param"  work/
 
 cd work
@@ -86,7 +99,9 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
+warn_stale_exe $EXECDIR/$exe
 cp $EXECDIR/$exefam          work/
+warn_stale_exe $EXECDIR/$exefam
 cp $PARAMDIR/"$param.param"  work/
 
 cd work
@@ -120,6 +135,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
+warn_stale_exe $EXECDIR/$exe
 cp $PARAMDIR/"$param.param"  work/
 cp $pot                      work/
 
@@ -167,6 +183,7 @@ fi
 
 #3. copy executable and parameterization file
 cp $EXECDIR/$exe             work/
+warn_stale_exe $EXECDIR/$exe
 cp $PARAMDIR/"$param.param"  work/
 cp $pot                      work/
 
