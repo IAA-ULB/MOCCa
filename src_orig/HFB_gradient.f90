@@ -1286,7 +1286,7 @@ $TR  part = 2.0d0 * part
       prev(si+1:si+T,si+1:si+T,1) = prev_full(  1:  T,  1:  T)
       prev(si+1:si+T,si+1:si+T,2) = prev_full(  1:  T,T+1:2*T)
 
-      deallocate(block_transfo, transfo, prev_full)
+      deallocate(block_transfo, transfo, prev_full, tempE, work)
 
       si = si +   T
       sb = sb + 2*T
