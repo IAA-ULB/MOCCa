@@ -564,9 +564,6 @@ $N3         &              hfdddpsi(:,:,:,wave)  ,                           &
             wg = spwf_map(wave) ! = global index of the spwf
 
             if(locked(wave)) then
-              ! Don't evolve if locked; track the contribution to the
-              ! weighted dispersion only on the diagsphamil path, where the
-              ! one-dimensional sum is meaningful (rho_pairing diagonal).
               if(diagsphamil) then
                  select case(pairingtype)
                  case(0,1)
@@ -607,10 +604,6 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             spenergies(wg)  = sum(hfpsi(:,:,wave) * hpsi(:,:)) * dv
             dispersions(wg) = sum(hpsi(:,:)**2)*dv - spenergies(wg)**2
 
-            ! The occupation-weighted dispersion sum d2h is a one-dimensional
-            ! contraction: it only reduces the dispersion matrix to its trace
-            ! when the basis in memory diagonalises rho_pairing. Accumulate
-            ! d2h only on the diagsphamil path, where that holds.
             if(diagsphamil) then
                select case(pairingtype)
                case(0,1)
