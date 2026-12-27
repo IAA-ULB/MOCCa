@@ -623,7 +623,7 @@ contains
      use pairing,       only: pairingscheme, qpenergies, clean_pairing, Pcutoffs
      use pairing,       only: FermiEnergy, calcgaps
      use pairingcutoffs, only: pairingcut, PairingMu, ComputePairingCutoffs
-     use scfiteration,  only: spectrum_ecut, spectrum_batch
+     use scfiteration,  only: qp_pair_energy_cut, spectrum_batch
      use pairing,       only: rho_pairing, kappa_pairing, rho_can, kappa_can
 
      use densities,     only: construct_canonical_basis, densit, Density
@@ -640,12 +640,12 @@ contains
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      ! Sizing of the fixed spwf set: count, per symmetry block and isospin,
      ! the eigenvalues of the frozen mesh hamiltonian below Fermi +
-     ! spectrum_ecut (item 007, step 0) and allocate the count plus one
+     ! qp_pair_energy_cut (item 007, step 0) and allocate the count plus one
      ! batch of overallocation per block. There is no growth ladder: the
      ! spwf set is fixed from here on, and the post-loop check below
      ! guarantees that the converged spectrum spans the cutoff.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     if (spectrum_ecut > 0) then
+     if (qp_pair_energy_cut > 0) then
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         ! Certified pairing-window margin (pairing calculations): the
         ! trimmed set must contain every state with a non-negligible
@@ -655,21 +655,23 @@ contains
         ! headroom puts the dropped tail states at v^2 below 1e-4.
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         do it=1,2
-           if(spectrum_ecut <= pairingcut(it) + 10.0_dp*PairingMu(it)) then
+           if(qp_pair_energy_cut <= pairingcut(it)                            &
+              &                        + 10.0_dp*PairingMu(it)) then
               print '(a,i1,a,f7.2,a,f7.2)',                                  &
-                   &  '  isospin ', it, ': spectrum_ecut = ', spectrum_ecut, &
+                   &  '  isospin ', it, ': qp_pair_energy_cut = ',           &
+                   &  qp_pair_energy_cut,                                    &
                    &  ', pairing window + margin = ',                        &
                    &  pairingcut(it) + 10.0_dp*PairingMu(it)
-              call stp('spectrum_ecut must exceed the pairing window; the '  &
-                   &   //'trimmed spectrum would drop states that carry '//  &
-                   &   'pairing occupation.', 'iterate_spectrum')
+              call stp('qp_pair_energy_cut must exceed the pairing window; ' &
+                   &   //'the trimmed spectrum would drop states that '//    &
+                   &   'carry pairing occupation.', 'iterate_spectrum')
            endif
         enddo
         old_nwt = nwt
         call start_timer(T_spectrum_count)
         call spectrum_count_blocks(potentials,                               &
-             &              (/ FermiEnergy(1) + spectrum_ecut,               &
-             &                 FermiEnergy(2) + spectrum_ecut /), counts)
+             &              (/ FermiEnergy(1) + qp_pair_energy_cut,               &
+             &                 FermiEnergy(2) + qp_pair_energy_cut /), counts)
         call stop_timer(T_spectrum_count)
         extra_blocks = max(0, counts + spectrum_batch - HFBlocks)
         where(HFBlocks == 0) extra_blocks = 0
@@ -697,8 +699,8 @@ $NTR      enddo
          ! through the loop suffices.
          call start_timer(T_spectrum_solve)
          call spectrum_lobpcg_blocks(potentials,                            &
-            &              (/ FermiEnergy(1) + spectrum_ecut,              &
-            &                 FermiEnergy(2) + spectrum_ecut /))
+            &              (/ FermiEnergy(1) + qp_pair_energy_cut,              &
+            &                 FermiEnergy(2) + qp_pair_energy_cut /))
          call stop_timer(T_spectrum_solve)
          if (store_derivatives) call deriveHF() ! and update derivatives
 
@@ -765,22 +767,22 @@ $NTR      enddo
 
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      ! Certified straddle check (pitfall 022): the fixed spwf set must
-     ! span Fermi + spectrum_ecut for both isospins, else trim_spectrum
+     ! span Fermi + qp_pair_energy_cut for both isospins, else trim_spectrum
      ! would silently write an incomplete, self-consistent-looking
      ! spectrum file. Fail loudly instead.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     if (spectrum_ecut > 0) then
+     if (qp_pair_energy_cut > 0) then
         ceiling_n = maxval(spenergies(1:nwn))
         ceiling_p = maxval(spenergies(nwn+1:nwt))
-        if ( (ceiling_n - FermiEnergy(1) < spectrum_ecut) .or.               &
-             & (ceiling_p - FermiEnergy(2) < spectrum_ecut) ) then
+        if ( (ceiling_n - FermiEnergy(1) < qp_pair_energy_cut) .or.               &
+             & (ceiling_p - FermiEnergy(2) < qp_pair_energy_cut) ) then
            print '(a,2f10.3)', '  spectrum ceilings (n,p): ',                &
                 & ceiling_n, ceiling_p
-           print '(a,2f10.3)', '  target (Fermi + spectrum_ecut):  ',        &
-                & FermiEnergy(1) + spectrum_ecut,                            &
-                & FermiEnergy(2) + spectrum_ecut
+           print '(a,2f10.3)', '  target (Fermi + qp_pair_energy_cut):  ',        &
+                & FermiEnergy(1) + qp_pair_energy_cut,                            &
+                & FermiEnergy(2) + qp_pair_energy_cut
            call stp('iterate_spectrum: the spwf set does not span Fermi + ' //&
-                &   'spectrum_ecut; the Chebyshev count undershot the '//     &
+                &   'qp_pair_energy_cut; the Chebyshev count undershot the '//     &
                 &   'discretized spectrum.', 'iterate_spectrum')
         endif
      endif
@@ -793,14 +795,14 @@ $NTR      enddo
      !-------------------------------------------------------------------------
      ! Cut the spwf set down to the converged single-particle spectrum
      ! before the output file is written: keep every state with Ritz
-     ! energy below Fermi + spectrum_ecut, drop everything above. After
+     ! energy below Fermi + qp_pair_energy_cut, drop everything above. After
      ! the final spectrum_ritz the spenergies ascend within every
      ! symmetry block, so the kept states are a per-block prefix. The
      ! spwfs in memory are already the joint Ritz eigenstates
      ! (update_spwf_properties_HF rotated them), so the file contains
      ! eigenvalues that belong to the written vectors.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     ! Input: none; the cutoff follows from spectrum_ecut. The kept spwfs
+     ! Input: none; the cutoff follows from qp_pair_energy_cut. The kept spwfs
      ! are the joint Ritz eigenstates of the frozen hamiltonian; for
      ! pairing calculations the pairing solution is rebuilt in this output
      ! basis (its matrices refer to the pre-Ritz basis and cannot be
@@ -822,7 +824,7 @@ $NTR      enddo
      use BCS,           only: BCSf, BCSqps
      use HFB,           only: rho_history, kappa_history, qpdispersions
      use HFB,           only: configmatrix_history, Bogoliubov_history
-     use scfiteration,  only: spectrum_ecut
+     use scfiteration,  only: qp_pair_energy_cut
      use densities,     only: construct_canonical_basis
      use transform,     only: TransformInput
 
@@ -830,9 +832,9 @@ $NTR      enddo
      integer :: extrablocks(8), ifail, old_nwn, old_nwp
      real(dp) :: cutoff(2)
 
-     if(spectrum_ecut <= 0) return
-     cutoff(1) = FermiEnergy(1) + spectrum_ecut
-     cutoff(2) = FermiEnergy(2) + spectrum_ecut
+     if(qp_pair_energy_cut <= 0) return
+     cutoff(1) = FermiEnergy(1) + qp_pair_energy_cut
+     cutoff(2) = FermiEnergy(2) + qp_pair_energy_cut
 
      ! Per block: count the kept states (a prefix after the ascending RR
      ! back-substitution) and mark sphamil diagonal - update_spwf_proper-
@@ -855,7 +857,7 @@ $NTR      enddo
      keepn = sum(nk(1:4)) ; keepp = sum(nk(5:8))
      print '(a,i0,a,i0,a,f8.3,a,f9.3,a,f9.3)',                          &
           &  ' Trimming output spectrum: keeping ', keepn, ' + ', keepp, &
-          &  ' spwfs (cutoff at Fermi + ', spectrum_ecut,               &
+          &  ' spwfs (cutoff at Fermi + ', qp_pair_energy_cut,               &
           &  ' MeV = ', cutoff(1), ' /', cutoff(2), ' MeV)'
      ! The kept spwfs are the eigenstates themselves: with the block
      ! rotation above, HFtransfo must be the clean identity (the Ritz
@@ -1225,7 +1227,7 @@ $NTR      enddo
      use wavefunctions, only : ITS_ACTIVE, ITS_LOCKED, ITS_SACRIFICIAL
      use wavefunctions, only : nwt, nwn
      use pairing,       only : FermiEnergy
-     use scfiteration,  only : spectrum_ecut
+     use scfiteration,  only : qp_pair_energy_cut
 
      integer, intent(in) :: iter
      integer             :: nlock
@@ -1248,8 +1250,8 @@ $NTR      enddo
              &          mask=iteration_status(nwn+1:nwt) == ITS_LOCKED)
         print '(a,f10.3,a,f10.3,2(a,f10.3))',                                   &
              &    '  locked ceilings (n,p)', cn, ' /', cp,                      &
-             &    '   target ', FermiEnergy(1) + spectrum_ecut, ' /',            &
-             &              FermiEnergy(2) + spectrum_ecut
+             &    '   target ', FermiEnergy(1) + qp_pair_energy_cut, ' /',            &
+             &              FermiEnergy(2) + qp_pair_energy_cut
      endif
      print '(a,es10.2,a,es9.1)', '  gradn ', gradientnorm, '  D2H ', d2h
      if(allocated(dt_states)) then
@@ -1259,15 +1261,15 @@ $NTR      enddo
              &    minval(mu_states), ' , ', maxval(mu_states), ' ]'
      endif
      if(any(iteration_status == ITS_ACTIVE)) then
-        if(spectrum_ecut > 0) then
+        if(qp_pair_energy_cut > 0) then
            ! Dispersion quality split at the spectrum cutoff: the kept
            ! states carry the solve's strict residual criterion, the
            ! overallocated tail above the cutoff is converged loosely
            ! by design (the straddle check certifies it).
            strict(1:nwn)     = spenergies(1:nwn) <                              &
-            &                    FermiEnergy(1) + spectrum_ecut
+            &                    FermiEnergy(1) + qp_pair_energy_cut
            strict(nwn+1:nwt) = spenergies(nwn+1:nwt) <                          &
-            &                    FermiEnergy(2) + spectrum_ecut
+            &                    FermiEnergy(2) + qp_pair_energy_cut
            print '(a,es10.2)', '  max dispersion, kept states    ',             &
                 &    maxval(dispersions(1:nwt), mask=strict(1:nwt)              &
                 &                  .and. iteration_status(1:nwt) == ITS_ACTIVE)

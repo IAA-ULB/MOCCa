@@ -101,7 +101,7 @@ maxiter=1000
 /
 &scfiteration
 scfscheme='SPECTRUM'
-spectrum_ecut=20.0
+qp_pair_energy_cut=20.0
 /
 &wfs
 nwn = 190, nwp = 126

@@ -33,7 +33,7 @@ hand-maintained contracts and gotchas. Regenerate the index with
 | densities | `densities.f90` | save_density_history, Add_densityvector, multiply_densityvector, construct_canonical_basis, gen_unitary_transform, mixup_rhokappa_real, ... +7 more | compilation, geninfo |
 | derivatives | `derivatives.f90` | inilag, diag_lap_block, Derive_X_single_3D, Derive_X_single_3D_complex, Derive_X_3D_periodic, Derive_X_single_1D, ... +27 more | geninfo |
 | evolution | `evolution.f90` | ReadEvolution, PrintEvolution, Evolve_graddesc, Evolve_momentum, Evolve_spectrum, spectrum_dt_mu, ... +17 more | HFB, functional, preconditioning, spectrum_count_module, spectrum_lobpcg_module, timing, wavefunctions |
-| fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing |
+| fam | `fam.f90` | inifam, readfam, printfam_init, printfam_end, iterate_dHsp, FAM_dh_to_XY, ... +25 more | densities, evolution, fission_MOI, moments, pairing, scfiteration |
 | fam_testing | `fam_testing.f90` | run_FAM_tests, test_potentials, check_findiff_deviations, test_HFmatrices_me, kinetic_me, test_densit_offdiag, ... +13 more | Coulombmod, densities, evolution, fam, fission_MOI, functional, gmres, moments, pairing |
 | fission_MOI | `fission_MOI.f90` | print_collective_inertia, calc_collective_inertia, Ksum_Mij_HF, Ksum_Mij, Ksum_Mij_BCS, calc_Q20, ... +2 more | BCS, densities, geninfo, moments, pairing, parameterization, timing |
 | folding | `folding.f90` | gauss_1D, gamma_1D, fold_form_factor_real, fold_form_factor_complex, fold_form_factor_reverse_real, fold_form_factor_reverse_complex, ... +3 more | geninfo |

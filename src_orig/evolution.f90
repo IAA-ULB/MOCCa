@@ -2214,7 +2214,7 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
       !-----------------------------------------------------------------------
       ! Counts, per symmetry block and isospin, the eigenvalues of the
       ! frozen mesh hamiltonian below cutoff(isospin) = FermiEnergy +
-      ! spectrum_ecut, by stochastic Chebyshev trace estimation
+      ! qp_pair_energy_cut, by stochastic Chebyshev trace estimation
       ! (spectrum_count_module). Sizes the fixed spwf set of spectrum
       ! runs (item 007, step 0); the count is a property of the
       ! DISCRETIZED hamiltonian, as trim_spectrum applies it.
@@ -2238,7 +2238,7 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
       !-----------------------------------------------------------------------
       ! Input:
       !   F      - the frozen mean-field potentials
-      !   cutoff - FermiEnergy + spectrum_ecut per isospin (neutron, proton)
+      !   cutoff - FermiEnergy + qp_pair_energy_cut per isospin (neutron, proton)
       ! Output:
       !   counts - per symmetry block, the count estimate rounded up
       !-----------------------------------------------------------------------
@@ -2408,7 +2408,7 @@ $N3    &                              dddpr,                                  &
       !-----------------------------------------------------------------------
       ! Input:
       !   F      - the frozen mean-field potentials
-      !   cutoff - FermiEnergy + spectrum_ecut per isospin (neutron, proton)
+      !   cutoff - FermiEnergy + qp_pair_energy_cut per isospin (neutron, proton)
       !-----------------------------------------------------------------------
       use geninfo, only : mv, stp, dv, neutrons, protons, maxiter
       use derivatives, only : Derive_lap
