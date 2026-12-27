@@ -564,13 +564,14 @@ $N3         &              hfdddpsi(:,:,:,wave)  ,                           &
             wg = spwf_map(wave) ! = global index of the spwf
 
             if(locked(wave)) then
-              ! Don't evolve if locked, but do track contribution to weighted dispersion
-              select case(pairingtype)
-              case(0,1)
-                d2h          = d2h + rho_can(wg)*dispersions(wg)
-              case(2)
-                d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
-              end select
+              if(diagsphamil) then
+                 select case(pairingtype)
+                 case(0,1)
+                   d2h          = d2h + rho_can(wg)*dispersions(wg)
+                 case(2)
+                   d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
+                 end select
+              endif
               cycle ! go to the next spwf
             endif
 
@@ -603,13 +604,14 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             spenergies(wg)  = sum(hfpsi(:,:,wave) * hpsi(:,:)) * dv
             dispersions(wg) = sum(hpsi(:,:)**2)*dv - spenergies(wg)**2
 
-            ! d2h can be calculated as a convergence measure in this case
-            select case(pairingtype)
-            case(0,1)
-               d2h          = d2h + rho_can(wg)*dispersions(wg)
-            case(2)
-               d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
-            end select
+            if(diagsphamil) then
+               select case(pairingtype)
+               case(0,1)
+                  d2h          = d2h + rho_can(wg)*dispersions(wg)
+               case(2)
+                  d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
+               end select
+            endif
 
 #if(PASTA == 0)
             !-------------------------------------------------------------------
