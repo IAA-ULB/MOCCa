@@ -43,6 +43,7 @@ Consequences when editing near markers:
 - A change that compiles and passes tests for one CONFIG does not prove the others. The variants that matter most are kept/broken time-reversal (`NLO` vs `NLO-T`) and parity (`NLO-P`, `NLO-TP`); build more than one CONFIG when touching marked regions.
 - Analyze what a marker activates with the dry-run: it processes all files and prints Hephaestos' report. Marker semantics live in `src_heph/heph_substitute.py` and `src_heph/heph_symmetries.py`.
 - Adding a new `src_orig/*.f90` file: it must be listed in `MF_SRC`/`FAM_SRC` in the Makefile and in `no_process_files` in `src_heph/preprocess.py` (plus `FORTRANFILES` in `Hephaestos.py` for the dry-run report), or the per-file generation silently skips it (empty output file, compile failure).
+- Editing a `functional_*.f90` submodule alone does NOT regenerate it: Hephaestos only writes them when invoked on `functional.f90` (they share one marker dictionary); invoked on a submodule filename it exits without writing. After editing only a submodule, `touch src_orig/functional.f90` (or `make clean`) before building, or you will compile and test stale code.
 
 ## Building
 

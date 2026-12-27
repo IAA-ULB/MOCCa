@@ -685,7 +685,7 @@ contains
       use compilation,   only: dp
       use geninfo,       only: neutrons, protons
       use wavefunctions, only: nwn, nwt
-      use functional,    only: totalE, Ehistory, Routhian, Rhistory
+      use functional,    only: variational_energy, total_energy, Ehistory, Routhian, Rhistory
 #if(PASTA == 1)
       use functional,    only: calculate_epasta
 #endif
@@ -737,14 +737,14 @@ contains
       if (pairingscheme == 1) then
          print 31, gradient_stepsize, gradient_mu, sqrt(sum(HFBGradnorm**2))
       end if
-      print 4, totalE, (totalE - Ehistory(1))/abs(totalE)
+      print 4, variational_energy, (variational_energy - Ehistory(1))/abs(variational_energy)
       print 41, Routhian, (Routhian - Rhistory(1))/abs(Routhian)
-      print 42, Routhian - totalE, &
-      &  ((Routhian - Rhistory(1)) - (totalE - Ehistory(1)))/abs(totalE)
+      print 42, Routhian - variational_energy, &
+      &  ((Routhian - Rhistory(1)) - (variational_energy - Ehistory(1)))/abs(variational_energy)
 #if(PASTA == 1)
-      dE_pasta = (calculate_epasta(totalE) - calculate_epasta(Ehistory(1))) &
-           &     /abs(calculate_epasta(totalE))
-      print 43, calculate_epasta(totalE),dE_pasta
+      dE_pasta = (calculate_epasta(total_energy) - calculate_epasta(Ehistory(1))) &
+           &     /abs(calculate_epasta(total_energy))
+      print 43, calculate_epasta(total_energy),dE_pasta
 #endif
       if (fixfermi) then
          dN = part%value - part%history

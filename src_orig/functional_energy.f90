@@ -145,22 +145,37 @@ contains
 #else
     call calcElectronEnergy()
 #endif
-    ! The total energy is comprised of 
+    ! The variational energy is comprised of
     !      Kinetic part + Skyrme part + Coulomb energy
-    TotalE = Skyrme + sum(Kinetic)
-    TotalE = TotalE + CoulombDirect + CoulombExchange
-    ! Plus schematic corrections for the collective energy
-    TotalE = TotalE + sum(Rotcorrection) + Vibcorrection + sum(COMCorrection)
+    ! The perturbative corrections are never included in it, so that
+    ! the convergence checks monitor the variational mean-field energy
+    ! only; they are carried separately in perturbative_E.
+    variational_energy = Skyrme + sum(Kinetic)
+    variational_energy = variational_energy + CoulombDirect + CoulombExchange
+
+    ! The 1-body COM correction belongs to the variational energy when it is
+    ! included self-consistently in the mean field via the reduced mass
+    ! (COM1body = 2 or 3); for COM1body = 1 it is a perturbative correction.
+    ! The two-body COM correction is always perturbative.
+    perturbative_E = sum(Rotcorrection) + Vibcorrection + sum(COMCorrection(2,:))
+    select case(COM1body)
+    case(1)
+      perturbative_E = perturbative_E + sum(COMCorrection(1,:))
+    case(2,3)
+      variational_energy = variational_energy + sum(COMCorrection(1,:))
+    end select
+    ! The total energy of the calculation
+    total_energy = variational_energy + perturbative_E
 
     ! Total energy from single-particle energies
     SpwfEnergy = calcspwfenergy()
 
     ! The free energy
-    FreeEner = TotalE
+    FreeEner = variational_energy
     if(inversetemp .gt. 0.0d0) FreeEner = FreeEner - sum(entropy)/inversetemp
 
     ! Calculate the Routhian
-    Routhian = TotalE                                       &
+    Routhian = variational_energy                                       &
     !                              cranking contribution
     !                               -  omega_mu <J_mu>
     &                         - sum(crankenergy_cut)/2.0_dp &
@@ -401,8 +416,9 @@ end function calculate_epasta
 
   module function calcspwfenergy() result(spwfenergy)
     !---------------------------------------------------------------------------
-    ! Calculates the total energy from the single-particle energies.
-    ! TODO: define inputs!
+    ! Calculates the variational energy from the single-particle energies;
+    ! the perturbative corrections (rotational, vibrational, two-body COM)
+    ! never enter. TODO: define inputs!
     !---------------------------------------------------------------------------
 
     use wavefunctions
@@ -444,17 +460,14 @@ $EREAR
     ! Add kinetic and CoulombExchange contributions
     spwfenergy = spwfenergy + 0.5d0 * sum(kinetic) + CoulombExchange/3.d0
 
-    ! Add the 1-body COMcorrection. 
-    if(COM1body.eq.1) then
-        ! Perturbative use: add it completely
-        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(1,:))
-    else if(COM1body.eq.2) then
-        ! self-consistent use; add only half
-        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(1,:))/2.0_dp
-    endif
-
-    if(COM2body.gt.0) then
-        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(2,:))
+    ! No COM correction is added for the perturbative treatment (COM1body = 1):
+    ! it is no part of the variational energy. For the self-consistent
+    ! treatments (COM1body = 2 or 3) the single-particle energies are
+    ! eigenvalues of the reduced-mass Hamiltonian, but the full-mass kinetic
+    ! added below leaves a residual -COM1body/2 that must be added back to
+    ! reproduce variational_energy.
+    if(COM1body.ge.2) then
+        SpwfEnergy = SpwfEnergy + sum(COMCorrection(1,:))/2.0_dp
     endif
 
     ! Subtract contribution by multipole constraints
@@ -471,10 +484,6 @@ $EREAR
     else
       SpwfEnergy = SpwfEnergy + sum(PairdenEnergy)
     endif
-    ! Add the rotational correction
-    Spwfenergy = Spwfenergy + sum(Rotcorrection)
-    ! And the vibrational correction
-    Spwfenergy = Spwfenergy + vibcorrection
   end function calcspwfenergy
 
 
@@ -1140,7 +1149,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
         Fhistory(i+1)    = Fhistory(i)
         Spwfhistory(i+1) = Spwfhistory(i)
     enddo
-    Ehistory(1)    = TotalE
+    Ehistory(1)    = variational_energy
     Rhistory(1)    = Routhian
     Fhistory(1)    = FreeEner
     SpwfHistory(1) = SpwfEnergy

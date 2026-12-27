@@ -1004,10 +1004,8 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
   
     open(unit=10,file=filedone)
 
-    E = TotalE 
-    Enocor = totalE - sum(rotcorrection)      &
-    &                 - sum(COMcorrection(2,:)) &
-    &                 - vibcorrection
+    E = total_energy
+    Enocor = variational_energy
     Erot_vib = sum(rotcorrection)+ vibcorrection
 
     b20 = Q20%beta(4)
@@ -2401,7 +2399,7 @@ $NTR      &              mstate2,p2,spenergies(jj),rho_HF(jj),maxval(abs(tempgap
     !                      HFINZ /     ,    HFIPZ,      
     &                      Bely_coll(3,1), Bely_coll(3,2),       &
     !                      HFJ2               HFE1  , HE2
-    &                      J2_coll(3,3),  totalE, 0.0d0
+    &                      J2_coll(3,3),  total_energy, 0.0d0
 
     close(unit=unit_number)
   end subroutine combi_output
