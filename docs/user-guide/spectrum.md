@@ -21,7 +21,7 @@ All spectrum-specific keywords live in namelists you already know:
 Keyword | Namelist | Meaning
 --------|----------|--------
 `scfscheme` | `&scfiteration/` | Set to `'SPECTRUM'` to activate the mode (default `'MEANFIELD'`).
-`spectrum_ecut` | `&scfiteration/` | Excitation-energy window in MeV: states are solved up to $E_F + $ `spectrum_ecut`, per isospin. Positive values required in SPECTRUM mode; also sizes the single-particle space.
+`qp_pair_energy_cut` | `&scfiteration/` | Pair energy cut in MeV, shared with the FAM response. In SPECTRUM mode: states are solved up to $E_F + $ `qp_pair_energy_cut`, per isospin, and it sizes the single-particle space. Not set (or non-positive): no sizing.
 `spectrum_batch` | `&scfiteration/` | Overallocation in spwf's per symmetry block, added on top of the count (default 5). These *tail* states above the cutoff make the straddle check meaningful, see below.
 `locking_treshold` | `&evolution/` | The residual criterion of the LOBPCG solve: every kept state must reach a residual norm $\|h x - \theta x\|$ below $\sqrt{\mathtt{locking\_treshold}}$; the solve *ends* when they do. In SPECTRUM mode, leaving it unset selects the default $10^{-6}$ (kept dispersions at $10^{-6}$); a negative value retains its MEANFIELD meaning "no locking".
 `lobpcg_lock_fraction` | `&evolution/` | Fraction of a state's criterion at which it locks as a deflation constraint, default $10^{-2}$. Must lie strictly between 0 and 1; see the error-control section before touching it.
@@ -34,11 +34,11 @@ A spectrum run is a *two-step* affair. First run a standard `MEANFIELD` calculat
 
 One pass through the (otherwise single-iteration) loop consists of:
 
-1. **Sizing.** At the first iteration, the code counts — per symmetry block and isospin — the eigenvalues of the *frozen mesh Hamiltonian* below $E_F + $ `spectrum_ecut`, by a stochastic Chebyshev estimator. The single-particle set is extended to that count plus `spectrum_batch` states per block. There is no growth ladder: the set is fixed from here on.
+1. **Sizing.** At the first iteration, the code counts — per symmetry block and isospin — the eigenvalues of the *frozen mesh Hamiltonian* below $E_F + $ `qp_pair_energy_cut`, by a stochastic Chebyshev estimator. The single-particle set is extended to that count plus `spectrum_batch` states per block. There is no growth ladder: the set is fixed from here on.
 2. **Block LOBPCG solves.** Each symmetry block's states are solved by a fixed-block LOBPCG iteration with a kinetic preconditioner, either to convergence or not at all: the run *errors out* rather than silently writing an incomplete spectrum.
 3. **Reclassification.** The strict/loose split of the states (see below) is predicted from the input file's energies. A state predicted above the cutoff may converge below it (and vice versa), so the classification is redone from the converged Ritz values and the block re-solved (warm-started) until the classification is stable.
 4. **Final Rayleigh-Ritz.** A joint RR pass over the whole single-particle space overwrites the energies and rotates the spwf's, so the output file contains eigenvalues that belong to the vectors written next to them.
-5. **Straddle check and trim.** The code verifies that the highest *solved* state per isospin lies above $E_F + $ `spectrum_ecut` — the fixed set spans the window, so trimming cannot silently drop requested states. Finally the set is cut back to the states below the cutoff and written.
+5. **Straddle check and trim.** The code verifies that the highest *solved* state per isospin lies above $E_F + $ `qp_pair_energy_cut` — the fixed set spans the window, so trimming cannot silently drop requested states. Finally the set is cut back to the states below the cutoff and written.
 
 !!! Warning
     The spectrum is computed for the frozen mean-field potential of the converged `MEANFIELD` run. It is *not* a self-consistent iteration: the potentials are never updated during the solve, and the total energy printed at the end is a diagnostic of the frozen-potential spectrum, not a new variational minimum.

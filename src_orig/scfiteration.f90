@@ -52,14 +52,19 @@ module SCFiteration
   !                  the spwf space to the spectrum cutoff.
   character(len=20) :: scfscheme = 'MEANFIELD'
   !-----------------------------------------------------------------------------
-  ! Growth of the spwf space during scfscheme = 'SPECTRUM' (frozen-potential
-  ! spectrum iteration). The spwf set is sized once, before the iteration:
-  ! a Chebyshev count of the discretized spectrum below FermiEnergy +
-  ! spectrum_ecut per symmetry block and isospin, plus an overallocation.
-  !   spectrum_ecut > 0  : size the set up to that excitation energy in MeV
-  !   spectrum_ecut <= 0  : no sizing at all
-  !   spectrum_batch      : overallocation, in spwfs per symmetry block
-  real(dp)  :: spectrum_ecut = -1.0
+  ! Pair energy cut, in MeV. One flag drives the energy selection of both the
+  ! ground state and the linear response:
+  !   SPECTRUM scheme : the spwf set is sized and solved up to FermiEnergy +
+  !                     qp_pair_energy_cut per symmetry block and isospin
+  !                     (plus an overallocation of spectrum_batch states).
+  !   FAM response    : pairs with an excitation energy above the cut are
+  !                     excluded by zeroing their X, Y amplitudes; with
+  !                     pairing (QFAM) the excitation energy is the
+  !                     quasiparticle energy sum E_i + E_j, without
+  !                     pairing (FAM) the particle-hole difference
+  !                     spenergies(i) - spenergies(j).
+  !   qp_pair_energy_cut <= 0 : no cut applied.
+  real(dp)  :: qp_pair_energy_cut = -1.0
   integer   :: spectrum_batch = 5
   !-----------------------------------------------------------------------------
   ! Determine what to do with mixing of the potentials
@@ -82,7 +87,7 @@ contains
 
     namelist /scfiteration/ preconfactor, mixingscheme,mixstepsize, memory, &
     &                       kerker_k0, scfscheme,                          &
-    &                       spectrum_ecut, spectrum_batch
+    &                       qp_pair_energy_cut, spectrum_batch
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Only the very first MPI rank reads the input
@@ -105,8 +110,9 @@ contains
          call stp('Locking is not compatible with evolving potentials.')
       endif
 
-      if(spectrum_ecut > 0 .and. trim(scfscheme) /= 'SPECTRUM') then
-         call stp("Spectrum growth (spectrum_ecut) requires scfscheme = 'SPECTRUM'.")
+      if(qp_pair_energy_cut > 0 .and. trim(scfscheme) /= 'SPECTRUM') then
+         print *, 'WARNING: qp_pair_energy_cut is set but scfscheme /= '//  &
+            &   'SPECTRUM: the ground-state spectrum is not sized to the cut.'
       endif
       if(spectrum_batch < 1) then
          call stp('spectrum_batch must be at least 1.')
@@ -121,7 +127,7 @@ contains
     call MPI_BCAST(mixstepsize , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(memory      , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(scfscheme   , len(scfscheme), MPI_CHARACTER, 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(spectrum_ecut, 1, MPI_REAL8 , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(qp_pair_energy_cut, 1, MPI_REAL8 , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(spectrum_batch, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 #endif
   
@@ -147,7 +153,7 @@ contains
       print 5, kerker_k0
     case('SPECTRUM')
       print 2, ' Frozen-potential spectrum'
-      if(spectrum_ecut > 0) print 6, spectrum_ecut, spectrum_batch
+      if(qp_pair_energy_cut > 0) print 6, qp_pair_energy_cut, spectrum_batch
     end select
   end subroutine printscfiteration
 

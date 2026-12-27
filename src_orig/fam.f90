@@ -38,6 +38,7 @@ module fam
   use fission_MOI
   use evolution
   use pairing
+  use scfiteration, only : qp_pair_energy_cut
 
   implicit none
 
@@ -58,13 +59,6 @@ module fam
   real(KIND=dp) :: smear = 1.0_dp  ! complex smearing parameter, default 0.5 MeV
   !    Note that the obtained strength is convoluted with a Lorentzian with FWHM 
   !    equal to Gamma = 2 * smear 
-  !-----------------------------------------------------------------------------
-  ! QP pair energy cut (FAM and QFAM)
-  real(KIND=dp) :: qp_pair_energy_cut = SENTINEL_DP
-  !    Excludes pairs from the response by setting their X, Y amplitudes to zero.
-  !    QFAM: quasiparticle pairs with E_i + E_j > qp_pair_energy_cut.
-  !    FAM:  particle-hole pairs with spenergies(i) - spenergies(j) > qp_pair_energy_cut.
-  !    Default (SENTINEL_DP) means no cut is applied.
   !-----------------------------------------------------------------------------
   ! FAM strength
   complex(KIND=dp) :: strength_complex = CMPLX(0.0_dp,0.0_dp,KIND=dp)
@@ -335,7 +329,7 @@ contains
     namelist /fam/  omega, omega_min, omega_max, omega_step, smear, maxiter, &
     &               maxhist, l, m, fam_precision, mixingscheme, fam_lin_mix, &
     &               eff_charge_n, eff_charge_p, XYtoF, unit_test, operator_type, &
-    &               remove_spurious, qp_pair_energy_cut
+    &               remove_spurious
 
     if(MPI_rank .eq. 0) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -424,7 +418,7 @@ contains
 
     print 1
     print 2, omega_min, omega_max, omega_step, smear
-    if (qp_pair_energy_cut .ne. SENTINEL_DP) print 6, qp_pair_energy_cut
+    if (qp_pair_energy_cut > 0) print 6, qp_pair_energy_cut
     if (XYtoF) then
       print 5
     else
@@ -951,7 +945,7 @@ contains
 
             ! apply energy cut if set
             E_diff = spenergies(si+i) - spenergies(si+j)
-            if (qp_pair_energy_cut .ne. SENTINEL_DP .and. E_diff > qp_pair_energy_cut) then
+            if (qp_pair_energy_cut > 0 .and. E_diff > qp_pair_energy_cut) then
               X(si+i,si+j) = 0.0_dp
               Y(si+i,si+j) = 0.0_dp
             else
@@ -981,7 +975,7 @@ contains
             E_sum = qpenergies(si2+T+i) + qpenergies(si2+T+j)
 
             ! apply energy cut if set
-            if (qp_pair_energy_cut .ne. SENTINEL_DP .and. E_sum > qp_pair_energy_cut) then
+            if (qp_pair_energy_cut > 0 .and. E_sum > qp_pair_energy_cut) then
               X(si+i,si+j) = 0.0_dp
               Y(si+i,si+j) = 0.0_dp
             else
@@ -1043,7 +1037,7 @@ contains
 
             ! apply energy cut if set
             E_diff = spenergies(si+i) - spenergies(si+j)
-            if (qp_pair_energy_cut .ne. SENTINEL_DP .and. E_diff > qp_pair_energy_cut) then
+            if (qp_pair_energy_cut > 0 .and. E_diff > qp_pair_energy_cut) then
               F(si+i,si+j,1) = 0.0_dp
               F(si+i,si+j,2) = 0.0_dp
             else
@@ -1074,7 +1068,7 @@ contains
             E_sum = qpenergies(si2+T+i) + qpenergies(si2+T+j)
 
             ! apply energy cut if set
-            if (qp_pair_energy_cut .ne. SENTINEL_DP .and. E_sum > qp_pair_energy_cut) then
+            if (qp_pair_energy_cut > 0 .and. E_sum > qp_pair_energy_cut) then
               F(si+i,si+j,1) = 0.0_dp
               F(si+i,si+j,2) = 0.0_dp
             else
