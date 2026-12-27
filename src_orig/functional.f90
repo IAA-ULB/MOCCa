@@ -622,9 +622,9 @@ $PRINTCOEF_PAIR
     endif
     print 1
     print  99, total_energy
-    print 100, spwfenergy
-    print 103, total_energy - spwfenergy
     print 991, variational_energy
+    print 100, spwfenergy
+    print 103, variational_energy - spwfenergy
 
     if(inversetemp .ne. -1) then
         ! F = E - T * S
