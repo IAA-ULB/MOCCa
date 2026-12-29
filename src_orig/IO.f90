@@ -674,8 +674,12 @@ contains
         ! file; they overwrite the densities of the Nilsson seed in
         ! set_up_mean_field. Pairing densities are not carried by density
         ! files; the pairing field is re-determined by this run (guessgaps).
+#if(USE_HDF5>0)
         densities_from_file = .true.
         densinput           = inputfilename
+#else
+        call stp('Density files require HDF5 support at compilation.')
+#endif
       endif
 
       if( SYM_CODE .ne. "0 1 001 000 10 000 010 111" ) then
@@ -917,7 +921,9 @@ subroutine write_header(iochannel)
     !     SPCANFILE: information on the single-particle wavefunctions in the 
     !                Canonical basis.
     !---------------------------------------------------------------------------
+#if(USE_HDF5>0)
     use IO_wf, only: write_densfile_hdf5
+#endif
     integer          :: iter
     character(len=*) :: iomsg
     integer          :: idot_dens
