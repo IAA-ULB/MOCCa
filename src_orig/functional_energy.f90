@@ -1156,7 +1156,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
  end subroutine update_E_history
 
 
-  module function EnergyOfDensities(Rin) result(E)
+  module function EnergyOfDensities(Rin, routhian) result(E)
     !---------------------------------------------------------------------------
     ! Side-effect-free (up to the EDF term bookkeeping written by
     ! CompSkyrme) evaluation of the variational energy for the given
@@ -1168,6 +1168,8 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     !
     ! The 2-body COM correction and the rotational/vibrational corrections
     ! are NOT included: they are not functionals of the local densities.
+    ! With routhian=.true., the constraint contributions of the running
+    ! calculation are added on top (the Routhian instead of the energy).
     !
     ! The derived density components (gradients/laplacians) and the charge
     ! density of Rin are recomputed from its value components, so Rin need
@@ -1183,6 +1185,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
 
     real(KIND=dp)                      :: E
     type(DensityVector), intent(inout) :: Rin
+    logical, intent(in), optional      :: routhian
 
     real(KIND=dp)                      :: S, T_even, T_odd, PE(2), Kin(2)
     real(KIND=dp)                      :: stab(2), COM1(2), Butler_t, Butler_f
@@ -1233,6 +1236,23 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     end select
 
     E = S + sum(Kin) + E + sum(COM1)
+
+    ! Optionally the constraint contributions, i.e. the Routhian instead
+    ! of the bare variational energy: the cranking term and the
+    ! multipole-constraint term, assembled exactly as in CalcEnergy.
+    ! These use the constraint Lagrange fields and the cranking
+    ! frequencies of the RUNNING calculation; they are not functionals of
+    ! the density alone.
+    if (present(routhian)) then
+      if (routhian) then
+        if (allocated(Constraint_I_I)) then
+          E = E - sum(crankenergy_cut)/2.0_dp &
+          &       + sum(Constraint_I_I(:,1:2) * Rin%D_I_I(:,1:2))*dv/2.0_dp
+        else
+          E = E - sum(crankenergy_cut)/2.0_dp
+        endif
+      endif
+    endif
 
   end function EnergyOfDensities
 
