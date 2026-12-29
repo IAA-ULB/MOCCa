@@ -780,14 +780,14 @@ $NTR        HFBgaps(wave2, wave) = -HFBgaps(wave, wave2)
       case(+1)
         call solvepairing_HFB_gradient( sphamil,                               &
         &   HFBgaps,FermiEnergy,Bogoliubov,rho_pairing,                        &
-        &   kappa_pairing, configmatrix, qpenergies,BlockType, Blockindices,   &
-        &   blocklowest, blocked_qps, partner_qps, partner_overlaps,           &
+        &   kappa_pairing, configmatrix, qpenergies,BlockType, blocklowest,    &
+        &   blocked_qps, partner_qps, partner_overlaps,                       &
         &   .true. , 1, HFBmix, ifail)
       case(-1)
         call solvepairing_HFB_gradient( sphamil,                               &
         &   HFBgaps,FermiEnergy,Bogoliubov,rho_pairing,                        &
-        &   kappa_pairing, configmatrix, qpenergies,BlockType, Blockindices,   &
-        &   blocklowest, blocked_qps, partner_qps, partner_overlaps,           &
+        &   kappa_pairing, configmatrix, qpenergies,BlockType, blocklowest,    &
+        &   blocked_qps, partner_qps, partner_overlaps,                       &
         &  .false., 1,HFBmix, ifail)
       end select
     end select
