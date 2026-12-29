@@ -101,3 +101,29 @@ running executable.
 
 Densities and potentials are shared across MPI ranks (only the spwfs are
 distributed), so the files are written by rank 0 and are valid in MPI runs.
+
+## Standalone evaluation mode
+
+Set `EvaluateOnly = .true.` in the `&IO` namelist to run MOCCa as a
+*density oracle*: the code sets up the mean-field state exactly as for a
+density warm start (including the density-only energy printout and the
+restoration of the constraint Lagrange fields from a snapshot or full
+restart file), prints the full state (energies, Routhian, multipole
+moments) for the read densities, and **stops before any SCF iteration**.
+No output files are written.
+
+This is the ground-truth oracle for density-based emulation: given a
+density (a superposition of snapshot densities, say) written as a
+`.dens.hdf5` file, the printed
+`Energy of the read densities (density-only evaluation)` is the exact
+variational energy functional evaluated on that density, and the printed
+moments are its multipole moments. When the input file carries constraint
+Lagrange fields (a snapshot or full restart file), the
+`Routhian of the read densities (density-only evaluation)` line prints
+the Routhian including the `λ·Q` constraint terms of the calculation that
+wrote the file.
+
+> **Careful**: evaluation mode still covers the particle-hole sector only.
+> The pairing densities are not read (see above); for paired calculations
+> the printed energy corresponds to the particle-hole EDF with the
+> re-determined pairing field, not to a fully self-consistent HFB state.

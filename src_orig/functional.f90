@@ -263,7 +263,7 @@ $DECLARATION
     ! ---- functional_energy
     module subroutine CalcEnergy(Rin, Fin, calc_expensive)
     logical, intent(in) :: calc_expensive
-    type(DensityVector), intent(in)   :: Rin
+    type(DensityVector), intent(inout) :: Rin
     type(PotentialVector), intent(in) :: Fin
   end subroutine CalcEnergy
     module subroutine CompSkyrme(R, F, S, T_even, T_odd, PE)
@@ -312,27 +312,32 @@ $DECLARATION
     real(KIND=dp)             :: stab(2)
     real(KIND=dp), intent(in) :: PairE(2)
   end function CompStabilisingFactor
-    module function EnergyOfDensities(Rin, routhian) result(E)
-    ! Side-effect-free (up to the EDF term bookkeeping written by
-    ! CompSkyrme) evaluation of the variational energy for the given
-    ! densities:
+    module function EnergyOfDensities(Rin, routhian, constraint_fields) result(E)
+    ! Side-effect-free (up to the EDF term bookkeeping) evaluation of the
+    ! variational energy for the given densities:
     !   E = Skyrme EDF (pairing included, stabilised) + kinetic energy
     !       from the kinetic density + Coulomb direct and exchange
-    !       + the self-consistent 1-body COM correction (COM1body=2,3).
+    !       + the self-consistent 1-body COM correction (COM1body=2, 3;
+    !       skipped for PASTA and FAM builds, matching CalcEnergy).
     ! The 2-body COM correction and the rotational/vibrational corrections
     ! are NOT included: they are not functionals of the local densities.
     ! The derived density components and the charge density of Rin are
     ! recomputed from its value components; Rin need only carry
     ! consistent value densities. Requires $TAUPRESENT == 1.
+    ! Term bookkeeping: the module-level Kinetic, CoulombDirect and
+    ! CoulombExchange variables are written with the values of Rin
+    ! (CalcEnergy relies on this for its single evaluation path).
     ! With routhian=.true., the constraint contributions are added on top,
     ! i.e. the Routhian is returned instead of the bare variational
     ! energy: the cranking term and the multipole-constraint term. These
     ! are NOT functionals of the density alone: they use the constraint
-    ! Lagrange fields (Constraint_I_I) and cranking frequencies
-    ! (crankenergy_cut) of the running calculation.
+    ! Lagrange fields and cranking frequencies of the running calculation,
+    ! unless constraint_fields is passed explicitly (the offline
+    ! evaluation of snapshot files, which store the fields).
     real(KIND=dp)                   :: E
     type(DensityVector), intent(inout) :: Rin
     logical, intent(in), optional   :: routhian
+    real(KIND=dp), intent(in), optional :: constraint_fields(:,:)
   end function EnergyOfDensities
     module subroutine verify_COM_motion()
   end subroutine verify_COM_motion

@@ -1196,15 +1196,22 @@ module IO_wf
     type(DensityVector), INTENT(IN)   :: R
     type(PotentialVector), INTENT(IN) :: F
     integer                           :: h5ferr
+    real(kind=dp)                     :: constraint_zero(2*nx*ny*nz)
 
     call write_hdf5_densities(file_id,  R)
     call write_hdf5_potentials(file_id, F)
 
     ! The multipole-constraint Lagrange fields (not part of the
     ! potentialvector); additive, ignored by readers that do not need it.
+    ! Always written (zero when the run has no constraints), so that the
+    ! snapshot and restart readers can restore them unconditionally.
     if (allocated(Constraint_I_I)) then
       call hdf5_write_dataset_1d(file_id, 'Constraint_I_I', Constraint_I_I, &
       &                          size(Constraint_I_I), groupname='fields')
+    else
+      constraint_zero = 0.0_dp
+      call hdf5_write_dataset_1d(file_id, 'Constraint_I_I', constraint_zero, &
+      &                          2*nx*ny*nz, groupname='fields')
     endif
 
     ! Setting up some links for easier access
@@ -1367,6 +1374,7 @@ module IO_wf
     type(PotentialVector), intent(in) :: F
     integer(HID_T)                    :: file_id, group_id, subgroup_id
     integer                           :: h5ferr
+    real(kind=dp)                     :: constraint_zero(2*nx*ny*nz)
 
     call h5open_f(h5ferr)
     call h5fcreate_f(ofn, H5F_ACC_TRUNC_F, file_id, h5ferr)
@@ -1387,9 +1395,15 @@ module IO_wf
 
     call write_ph_densities_hdf5(file_id, R)
     call write_hdf5_potentials(file_id, F)
+    ! Always written (zero when the run has no constraints); see
+    ! read_densfile_hdf5.
     if (allocated(Constraint_I_I)) then
       call hdf5_write_dataset_1d(file_id, 'Constraint_I_I', Constraint_I_I, &
       &                          size(Constraint_I_I), groupname='fields')
+    else
+      constraint_zero = 0.0_dp
+      call hdf5_write_dataset_1d(file_id, 'Constraint_I_I', constraint_zero, &
+      &                          2*nx*ny*nz, groupname='fields')
     endif
     call write_hdf5_multipoles(file_id)
 
@@ -1398,7 +1412,7 @@ module IO_wf
 
   end subroutine write_snapshotfile_hdf5
 
-  subroutine read_densfile_hdf5(ifn, R)
+  subroutine read_densfile_hdf5(ifn, R, constraint_fields)
     !-----------------------------------------------------------------------------
     ! Read the particle-hole densities of a standalone HDF5 file into the
     ! particle-hole components of R, which must be allocated beforehand.
@@ -1414,11 +1428,15 @@ module IO_wf
     ! Output:
     !   R   : densityvector whose particle-hole densities are overwritten
     !         with the ones on file; the charge density is reconstructed
+    !   constraint_fields : optional, allocatable. The constraint Lagrange
+    !         fields stored in the file, when it carries them (snapshot
+    !         and full restart files always do; plain density files do
+    !         not). Unallocated when the file has none.
     !-----------------------------------------------------------------------------
     use HDF5
     use HDF5_auxiliary, only : hdf5_read_attr_integer, hdf5_read_attr_double
-    use HDF5_auxiliary, only : hdf5_read_attr_char_alloc
-    use geninfo,        only : dx, dy, dz, protons, neutrons
+    use HDF5_auxiliary, only : hdf5_read_attr_char_alloc, hdf5_read_dataset_1d
+    use geninfo,        only : dx, dy, dz, nx, ny, nz, protons, neutrons
     use functional,     only : func_name, name_param
     use densities,      only : read_ph_densities_hdf5, DensityVector
     use densities,      only : sx_rho, sy_rho, sz_rho
@@ -1426,14 +1444,17 @@ module IO_wf
 
     character(len=*), intent(in)      :: ifn
     type(DensityVector), intent(inout):: R
+    real(kind=dp), allocatable, intent(out), optional :: constraint_fields(:,:)
     integer(HID_T)                    :: file_id
     integer                           :: h5ferr, file_nx, file_ny, file_nz
     integer                           :: file_format
+    integer                           :: mv_mesh
     double precision                  :: file_dx, file_dy, file_dz
     double precision                  :: file_neutrons, file_protons
     character(len=:), allocatable     :: file_func_name, file_name_param
     character(len=:), allocatable     :: file_sym_code, file_type
     logical                           :: exists
+    real(kind=dp), allocatable        :: constraint_flat(:)
 
     inquire(file=ifn, exist=exists)
     if(.not. exists) then
@@ -1490,6 +1511,26 @@ module IO_wf
     endif
 
     call read_ph_densities_hdf5(file_id, R)
+
+    ! The constraint Lagrange fields: snapshot and full restart files
+    ! always carry them (zeros for unconstrained runs); plain density
+    ! files do not. They are returned separately, NOT stored in the
+    ! module Constraint_I_I: CalcEnergy's bookkeeping recomputes that
+    ! array from the input multipliers. The caller decides what to do
+    ! with them (evaluate the Routhian of the read densities).
+    if (trim(file_type) /= 'density') then
+      if (present(constraint_fields)) then
+        mv_mesh = nx*ny*nz
+        allocate(constraint_flat(2*mv_mesh))
+        call hdf5_read_dataset_1d(file_id, 'Constraint_I_I', constraint_flat, &
+        &                         2*mv_mesh, '/fields/')
+        allocate(constraint_fields(mv_mesh, 2))
+        constraint_fields = reshape(constraint_flat, [mv_mesh, 2])
+        deallocate(constraint_flat)
+        print *, '      constraint Lagrange fields read from the file.'
+      endif
+    endif
+
     call h5fclose_f(file_id, h5ferr)
     call h5close_f(h5ferr)
 

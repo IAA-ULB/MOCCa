@@ -16,7 +16,9 @@ contains
     ! for a given set of mean-field densities.
     !
     ! Input: 
-    !    Rin           : density-vector
+    !    Rin           : density-vector. The derived density components and
+    !                    the charge density are recomputed from the value
+    !                    densities (idempotent for the SCF state).
     !    Fin           : potential-vector
     !    calc_expensive: controls the calculation of the numerically expensive 
     !                    parts of the total energy. 
@@ -41,35 +43,36 @@ contains
     use densities
 
     logical, intent(in) :: calc_expensive
-    type(DensityVector), intent(in)   :: Rin
+    type(DensityVector), intent(inout) :: Rin
     type(PotentialVector), intent(in) :: Fin
 
     call start_timer(T_energy)
 
     !---------------------------------------------------------------------------
-    ! First we calculate all the individual terms/parts
-    ! Kinetic energy
+    ! The variational energy and the term bookkeeping come from the pure
+    ! density entry point EnergyOfDensities: there is ONE evaluation path
+    ! for the energy. Its callees (CompSkyrme, CompKinetic_density and the
+    ! Coulomb energy functions) write the module-level term variables used
+    ! by the print-outs as side effects; the kinetic energy is the
+    ! density-based evaluation (CompKinetic_density of Rin%tau), which for
+    ! store_derivatives builds differs from the old spwf-based evaluation
+    ! only at the discretisation level (~1e-6 MeV).
+    ! The 2-body COM, rotational and vibrational corrections are computed
+    ! here as before: they are perturbative, not part of the variational
+    ! energy, and not functionals of the densities alone.
+    !---------------------------------------------------------------------------
 #if ( $TAUPRESENT == 1 )
-    if(store_derivatives) then
-      Kinetic = CompKinetic_spwfs()
-    else
-      Kinetic = CompKinetic_density(Rin)
-    endif
-#else 
-    Kinetic = CompKinetic_spwfs() 
-#endif
-
-    ! COM correction
-    ! (pass signal if we want to skip the calculation of the two-body part)
-#if(PASTA == 0)
-    call CompCOMCorrection(Kinetic, .not. calc_expensive, COMCorrection)
+    variational_energy = EnergyOfDensities(Rin)
 #else
-    ! A waste of CPU time for pasta calculations
-    COMCorrection = 0.0d0
+    ! Functionals without a kinetic density cannot be evaluated from the
+    ! densities alone; keep the spwf-based evaluation of the terms.
+    Kinetic = CompKinetic_spwfs()
+    call CompSkyrme(Rin, Fin, Skyrme, tot_even, tot_odd, pairdenenergy)
+    ! Direct contribution of the Coulomb potential
+    CoulombDirect   = coulomb_energy_direct(Rin, Fin)
+    ! Exchange contribution
+    CoulombExchange = coulomb_energy_exchange(Rin)
 #endif
-
-    ! Skyrme functional
-    call compSkyrme(Rin, Fin, Skyrme, tot_even, tot_odd, pairdenenergy)
 
     ! Pairing energy: can be used to check the validity of the calculation.
     ! It is summed by integrating Delta instead of the pairing densities.
@@ -107,12 +110,15 @@ contains
       ! We correct the 'Skyrme' energy here, as the pairing energy was already
       ! summed in there. Hence, we subtract it and add the stabilised one.
       Skyrme = Skyrme - sum(PairDenEnergy) + sum(PairdenE_stab)
+#if ( $TAUPRESENT == 1 )
+      ! The stabilised pairing energy is already contained in
+      ! variational_energy (EnergyOfDensities applies the same correction
+      ! with the same factor); only the printed term needed updating.
+#else
+      variational_energy = Skyrme + sum(Kinetic)                        &
+      &                 + CoulombDirect + CoulombExchange
+#endif
     endif
-
-    ! Direct contribution of the Coulomb potential
-    CoulombDirect   = coulomb_energy_direct(Rin, Fin)   
-    ! Exchange contribution
-    CoulombExchange = coulomb_energy_exchange(Rin) 
 
     call calcrigid(Rin)
 #if(PASTA == 0 && $FAM == 0 )
@@ -145,14 +151,23 @@ contains
 #else
     call calcElectronEnergy()
 #endif
-    ! The variational energy is comprised of
-    !      Kinetic part + Skyrme part + Coulomb energy
-    ! The perturbative corrections are never included in it, so that
-    ! the convergence checks monitor the variational mean-field energy
-    ! only; they are carried separately in perturbative_E.
-    variational_energy = Skyrme + sum(Kinetic)
-    variational_energy = variational_energy + CoulombDirect + CoulombExchange
 
+    ! COM correction: recomputed here for the term bookkeeping and the
+    ! perturbative assembly. For COM1body = 2, 3 the 1-body correction
+    ! (from the same kinetic energy, same formula) is already contained
+    ! in variational_energy via EnergyOfDensities.
+    ! (pass signal if we want to skip the calculation of the two-body part)
+#if(PASTA == 0)
+    call CompCOMCorrection(Kinetic, .not. calc_expensive, COMCorrection)
+#else
+    ! A waste of CPU time for pasta calculations
+    COMCorrection = 0.0d0
+#endif
+
+    ! The perturbative corrections are never included in the variational
+    ! energy, so that the convergence checks monitor the variational
+    ! mean-field energy only; they are carried separately in
+    ! perturbative_E.
     ! The 1-body COM correction belongs to the variational energy when it is
     ! included self-consistently in the mean field via the reduced mass
     ! (COM1body = 2 or 3); for COM1body = 1 it is a perturbative correction.
@@ -162,7 +177,11 @@ contains
     case(1)
       perturbative_E = perturbative_E + sum(COMCorrection(1,:))
     case(2,3)
+#if ( $TAUPRESENT == 0 )
+      ! The density-based evaluation could not be used; the 1-body COM
+      ! correction is added here.
       variational_energy = variational_energy + sum(COMCorrection(1,:))
+#endif
     end select
     ! The total energy of the calculation
     total_energy = variational_energy + perturbative_E
@@ -1156,7 +1175,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
  end subroutine update_E_history
 
 
-  module function EnergyOfDensities(Rin, routhian) result(E)
+  module function EnergyOfDensities(Rin, routhian, constraint_fields) result(E)
     !---------------------------------------------------------------------------
     ! Side-effect-free (up to the EDF term bookkeeping written by
     ! CompSkyrme) evaluation of the variational energy for the given
@@ -1178,6 +1197,11 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     ! the given density, not taken from the SCF state. The module-level
     ! pairing stabilisation factor (PairstabFactor) is not touched: the
     ! stabilised pairing energy is computed with a local factor.
+    !
+    ! As term bookkeeping, this routine also writes the module-level
+    ! Kinetic, CoulombDirect and CoulombExchange variables with the
+    ! values corresponding to Rin; CalcEnergy relies on this to keep a
+    ! single evaluation path for the energy.
     !---------------------------------------------------------------------------
     use Coulombmod, only: solve_coulomb, coulomb_energy_direct, coulomb_energy_exchange
     use densities,  only: derive_densities, sx_rho, sy_rho, sz_rho
@@ -1186,8 +1210,9 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     real(KIND=dp)                      :: E
     type(DensityVector), intent(inout) :: Rin
     logical, intent(in), optional      :: routhian
+    real(KIND=dp), intent(in), optional:: constraint_fields(:,:)
 
-    real(KIND=dp)                      :: S, T_even, T_odd, PE(2), Kin(2)
+    real(KIND=dp)                      :: S, T_even, T_odd, PE(2)
     real(KIND=dp)                      :: stab(2), COM1(2), Butler_t, Butler_f
     type(PotentialVector)              :: Floc
 
@@ -1209,43 +1234,55 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
       S    = S - sum(PE) + sum(PE*(1.0_dp - stab))
     endif
 
-    ! Kinetic energy from the kinetic density
+    ! Kinetic energy from the kinetic density, into the module-level
+    ! term bookkeeping
 #if( $TAUPRESENT == 1 )
-    Kin = CompKinetic_density(Rin)
+    Kinetic = CompKinetic_density(Rin)
 #else
     call stp('EnergyOfDensities: the functional has no kinetic density; &
     &the energy cannot be evaluated from the densities alone.')
-    Kin = 0.0_dp
+    Kinetic = 0.0_dp
 #endif
 
-    ! Coulomb energy
-    E = coulomb_energy_direct(Rin, Floc) + coulomb_energy_exchange(Rin)
+    ! Coulomb energy, into the module-level term bookkeeping
+    CoulombDirect   = coulomb_energy_direct(Rin, Floc)
+    CoulombExchange = coulomb_energy_exchange(Rin)
 
     ! The self-consistent 1-body COM correction (COM1body = 2, 3); for
     ! COM1body = 1 the correction is perturbative and not included here.
+    ! The correction is not meaningful for infinite systems (PASTA) and
+    ! is not part of the FAM variational-energy convention (CalcEnergy
+    ! zeroes the COM correction there).
     COM1 = 0.0_dp
+#if(PASTA == 0 && $FAM == 0)
     select case(COM1body)
     case(2)
-      COM1 = - Kin*nucleonmass/ &
+      COM1 = - Kinetic*nucleonmass/ &
       &       (neutrons*nucleonmass(1) + protons*nucleonmass(2))
     case(3)
       Butler_t = (1.5d0*(neutrons + protons))**(1.d0/3.d0)
       Butler_f = 2.d0/(Butler_t + 1.d0/(3*Butler_t))
-      COM1 = - Kin*nucleonmass*Butler_f/ &
+      COM1 = - Kinetic*nucleonmass*Butler_f/ &
       &        (neutrons*nucleonmass(1) + protons*nucleonmass(2))
     end select
+#endif
 
-    E = S + sum(Kin) + E + sum(COM1)
+    E = S + sum(Kinetic) + CoulombDirect + CoulombExchange + sum(COM1)
 
     ! Optionally the constraint contributions, i.e. the Routhian instead
     ! of the bare variational energy: the cranking term and the
     ! multipole-constraint term, assembled exactly as in CalcEnergy.
-    ! These use the constraint Lagrange fields and the cranking
-    ! frequencies of the RUNNING calculation; they are not functionals of
-    ! the density alone.
+    ! These are not functionals of the density alone: they reflect the
+    ! constraint/cranking state of the RUNNING calculation. The constraint
+    ! Lagrange fields can be passed explicitly (the offline evaluation of
+    ! snapshot files, where the fields are restored from the file); when
+    ! not passed, the fields of the running calculation are used.
     if (present(routhian)) then
       if (routhian) then
-        if (allocated(Constraint_I_I)) then
+        if (present(constraint_fields)) then
+          E = E - sum(crankenergy_cut)/2.0_dp &
+          &       + sum(constraint_fields(:,1:2) * Rin%D_I_I(:,1:2))*dv/2.0_dp
+        elseif (allocated(Constraint_I_I)) then
           E = E - sum(crankenergy_cut)/2.0_dp &
           &       + sum(Constraint_I_I(:,1:2) * Rin%D_I_I(:,1:2))*dv/2.0_dp
         else

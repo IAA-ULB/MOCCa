@@ -100,6 +100,12 @@ implicit none
   ! Density warm start: set when InputFileName is a density file
   logical             :: densities_from_file = .false.
   character(len=120)  :: densinput = ''
+  ! Standalone evaluation mode: set up the mean-field state (including
+  ! the density warm start), print energies and moments, and stop before
+  ! any SCF iteration. The ground-truth oracle for density-based
+  ! emulation; the same path with SCF iterations enabled is the
+  ! density warm start.
+  logical             :: EvaluateOnly = .false.
 
   logical             :: passed_block_test = .true.
 
@@ -343,7 +349,7 @@ contains
     &           sphffile, spcanfile,checkpointiter, AllowTransform, extraspwfs,&
     &           tofile, blockfile, inertfile,  famfile, xyfile, xyinfile,      &
     &           finfile, foutfile, dhoutfile, N_inertia, potentials_from_file,&
-    &           writedensfile, writepotfile, writesnapshotfile
+    &           writedensfile, writepotfile, writesnapshotfile, EvaluateOnly
 
     ! Only the first MPI RANK reads input
     if(MPI_RANK .eq. 0) then
@@ -394,6 +400,8 @@ contains
     call MPI_Bcast(writepotfile  , 1                  , MPI_LOGICAL, 0, &
     &                                                   MPI_COMM_WORLD, mpi_err)
     call MPI_Bcast(writesnapshotfile, 1               , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(EvaluateOnly  , 1                  , MPI_LOGICAL, 0, &
     &                                                   MPI_COMM_WORLD, mpi_err)
 
     call MPI_Bcast(N_inertia     , 1                  , MPI_INTEGER, 0, &

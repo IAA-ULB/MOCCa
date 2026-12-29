@@ -22,6 +22,9 @@
 #  - the pairing-density notice is printed by run 2
 #  - the density-only evaluation of the read densities reproduces the
 #    reference energy to 1 keV
+#  - the standalone evaluation mode (EvaluateOnly=.true.) prints the
+#    energies of the read densities and stops before any SCF iteration,
+#    writing no output files
 #  - consistency of ALL standalone HDF5 outputs of run 1 (density,
 #    potentials, snapshot, full restart): warm starts from the density,
 #    snapshot and full files give density-only energies agreeing to 1e-6
@@ -201,7 +204,83 @@ Eread3=$(grep "density-only evaluation" warm3.out | grep -oE '[-+]?[0-9]+([.][0-
 compare_floats $Eread3 $refE 0.001
 check_Eread3=$?
 
-# g) cross-file consistency through MOCCa itself: warm start from a copy of
+# g) standalone evaluation mode (EvaluateOnly=.true.): set up from the
+#    density file, print energies and moments, and stop before any SCF
+#    iteration. This is the ground-truth oracle for density-based
+#    emulation.
+cat << EOF > mocca5.data
+&nucleus
+neutrons=8, protons=8
+/
+&mesh
+nx=12, ny=12, nz=12, dx=1.0
+/
+&func
+name_param='SLy4'
+/
+&pairing
+/
+&evolution
+maxiter=300
+/
+&scfiteration
+/
+&wfs
+nwn = 15, nwp = 15
+osc_freq = 0.2, 0.2, 0.2
+/
+&IO
+InputFilename='ref.dens.hdf5'
+OutputFilename='eval'
+EvaluateOnly=.true.
+/
+&MomentParam
+/
+&Cranking
+/
+EOF
+if ! ./$exe < mocca5.data > eval.out; then
+  echo "FAIL: the evaluation-mode run failed; last lines of its output:"
+  tail -20 eval.out
+  exit 1
+fi
+
+#    - the evaluation-mode marker was printed
+if grep -q "MOCCA-EVALUATION" eval.out; then
+  check_evalmarker=0
+else
+  echo "FAIL: the evaluation-mode marker was not printed."
+  check_evalmarker=1
+fi
+#    - exactly one printout (iteration 0 of the set-up), no SCF iterations
+niter_eval=$(grep -c "Iteration = " eval.out)
+if [ $niter_eval -ne 1 ]; then
+  echo "FAIL: the evaluation run printed $niter_eval iteration headers (expected 1, the set-up)."
+  check_evaliter=1
+else
+  echo "Evaluation run: set-up printout only, no SCF iterations."
+  check_evaliter=0
+fi
+#    - the density-only energy of the evaluation run matches the reference
+Eread5=$(grep "density-only evaluation" eval.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread5 $refE 0.001
+check_evalE=$?
+#    - the SCF-path energy of the read densities (iteration-0 Total energy
+#      printed by the set-up) matches as well
+Eeval=$(get_total_energy_stdout eval.out)
+compare_floats $Eeval $refE 0.001
+check_evalE=$?
+#    - no output files are written in evaluation mode
+for f in eval.hdf5 eval.dens.hdf5; do
+  if [ -f $f ]; then
+    echo "FAIL: the evaluation run wrote $f."
+    check_evalfiles=1
+  else
+    check_evalfiles=0
+  fi
+done
+
+# h) cross-file consistency through MOCCa itself: warm start from a copy of
 #    the FULL restart file (its file_type is 'wavefunction'; the reader
 #    accepts any file carrying /fields/densities + the common metadata).
 #    The printed density-only energy fingerprints the densities read: the
@@ -221,7 +300,7 @@ check_Eread4=$?
 compare_floats $Eread4 $Eread3 0.000001
 check_Eread4=$(($check_Eread4 || $?))
 
-# h) dataset-level consistency of all four files (skipped when h5py is
+# i) dataset-level consistency of all four files (skipped when h5py is
 #    unavailable; see snapshot_check.py)
 if python3 -c "import h5py, numpy" 2>/dev/null; then
   cp ../snapshot_check.py .
@@ -236,4 +315,4 @@ fi
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3 || $check_Eread4 || $check_h5))
+exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3 || $check_Eread4 || $check_evalmarker || $check_evaliter || $check_evalE || $check_evalfiles || $check_h5))
