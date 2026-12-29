@@ -90,6 +90,11 @@ jobs:
           cd testing/integration/
           bash beta_constraint.sh $SUFFIX
 
+      - name: Run densfile test
+        run: |
+          cd testing/integration/
+          bash densfile.sh $SUFFIX
+
       - name: Upload test results
         if: success() || failure()
         uses: actions/upload-artifact@v7
@@ -98,6 +103,7 @@ jobs:
           path: |
             testing/integration/logs/minimal.${{ env.SUFFIX }}.out
             testing/integration/logs/beta_constraint.*.${{ env.SUFFIX }}.out
+            testing/integration/logs/densfile.*.${{ env.SUFFIX }}.out
           retention-days: 2
 
   anisotropic_mesh:

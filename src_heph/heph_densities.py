@@ -356,6 +356,8 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
     Multiply         = ''
     Memory           = ''
     Write            = ''
+    WritePH          = ''
+    ReadPH           = ''
 
     if(verbose):
         print (line)
@@ -386,7 +388,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
       # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       # "Diagonal" summation of particle-hole densities in the canonical basis
       #         + "offdiagonal" summation of particle-particle densities
-      (e,dec,spwf_dec,ini,der,isoi,mpii,zeroi,memi,cleani,addi,multi,writei, ompi)  = \
+      (e,dec,spwf_dec,ini,der,isoi,mpii,zeroi,memi,cleani,addi,multi,writei, ompi, readi)  = \
       GenDensityExpression(Densities_needed[i],deriv_needed[i],intermediate_status[i], \
                           'wave'     ,'wave',                                          \
                           'der_index', 'der_index',so, fam_active,                     \
@@ -503,7 +505,7 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         silent_call = False 
         if(not verbose):
             silent_call = True
-        (e,dec,spwf_dec,ini,der,isoi,mpii,zeroi,memi,cleani,addi,multi, writei,ompi)  = \
+        (e,dec,spwf_dec,ini,der,isoi,mpii,zeroi,memi,cleani,addi,multi, writei,ompi, readi)  = \
                      GenDensityExpression(Densities_needed[i], deriv_needed[i],    \
                                           intermediate_status[i],                  \
                                          'si+wave2' , 'si+wave'  ,                 \
@@ -541,6 +543,10 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         Multiply       = Multiply       + '\n' + multi
         Memory         = Memory         + '\n' + memi
         Write          = Write          + '\n' + writei
+        if('P' not in den):
+          # The particle-hole density file excludes the pairing densities
+          WritePH       = WritePH        + '\n' + writei
+          ReadPH        = ReadPH         + '\n' + readi
         OMP_sharing    = OMP_sharing    + '\n' + ompi
     
     if(verbose):
@@ -612,6 +618,10 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
     dic['ADD'             ] = Add
     dic['MULTIPLY'        ] = Multiply
     dic['WRITEDENSITIES_HDF5'] = Write
+    # Particle-hole densities only: the pairing densities are excluded from
+    # the standalone density files written/read by the densfile routines.
+    dic['WRITEPHDENSITIES_HDF5'] = WritePH
+    dic['READPHDENSITIES_HDF5']  = ReadPH
 
     # Symmetry options
     if(so.timelike):
@@ -882,6 +892,7 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
     MPI_reduce    = ''
     Memory        = ''
     Write         = ''
+    Read          = ''
     OMP           = ''
     #---------------------------------------------------------------------------
     # Parse the structure from the name
@@ -1010,6 +1021,7 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
         Add            = ta.Add_template.substitute(dic)
         Multiply       = ta.Multiply_template.substitute(dic)
         Write          = ta.write_template.substitute(dic)
+        Read           = ta.read_template.substitute(dic)
         # memory requirement for this density
         Memory         = ta.Memory.substitute(dic)
     spwf_dec    = ta.Dec_spwf.substitute(dic)
@@ -1571,7 +1583,7 @@ def GenDensityExpression(denin,derivative_combinations,intermediate,
         
     return (Expression, Declaration, spwf_dec, Initialisation, Derivation, Isospincoupl,\
                                    MPI_reduce, Zeroing, Memory, Cleaning, Add, Multiply,\
-                                   Write, omp)
+                                   Write, omp, Read)
     
 def GenVecProd(density, coupling):
     #---------------------------------------------------------------------------

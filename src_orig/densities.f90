@@ -617,6 +617,50 @@ subroutine write_hdf5_densities(file_id, R)
 $WRITEDENSITIES_HDF5
 
 end subroutine write_hdf5_densities
+
+subroutine write_ph_densities_hdf5(file_id, R)
+  !---------------------------------------------------------------------------
+  ! Write the particle-hole densities to an open HDF5 file, in the group
+  ! "fields/densities". This is the dataset set carried by the standalone
+  ! density (.dens.hdf5) files; it EXCLUDES the pairing densities.
+  !
+  ! Input:
+  !   file_id : HDF5 file identifier of an open file
+  !   R       : DensityVector type containing the densities to be written
+  !---------------------------------------------------------------------------
+  use HDF5
+  use HDF5_auxiliary
+  integer(HID_T), INTENT(IN) :: file_id
+  type(DensityVector), intent(in) :: R
+
+    ! Hephaestos fills in a call to hdf5_write_dataset_1d for every
+    ! particle-hole density
+$WRITEPHDENSITIES_HDF5
+
+end subroutine write_ph_densities_hdf5
+
+subroutine read_ph_densities_hdf5(file_id, R)
+  !---------------------------------------------------------------------------
+  ! Read the particle-hole densities written by write_ph_densities_hdf5
+  ! from an open HDF5 file into R, overwriting the corresponding components.
+  ! The pairing densities of R are NOT touched: density files do not carry
+  ! them, and the pairing field is re-determined by the run itself.
+  !
+  ! Input:
+  !   file_id : HDF5 file identifier of an open file
+  ! Output:
+  !   R       : DensityVector whose particle-hole densities are overwritten
+  !---------------------------------------------------------------------------
+  use HDF5
+  use HDF5_auxiliary
+  integer(HID_T), INTENT(IN) :: file_id
+  type(DensityVector), intent(inout) :: R
+
+    ! Hephaestos fills in a call to hdf5_read_dataset_1d for every
+    ! particle-hole density
+$READPHDENSITIES_HDF5
+
+end subroutine read_ph_densities_hdf5
 #endif
 function divJ_spwf(der_index)
     !---------------------------------------------------------------------------
