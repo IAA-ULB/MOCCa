@@ -162,11 +162,7 @@ module evolution
     !  Per-spwf heavy-ball parameters as last used by Evolve_spectrum;
     !  kept for diagnostics printing only.
     real(KIND=dp), allocatable :: dt_states(:), mu_states(:)
-    !  Diagnostics of the fixed-block LOBPCG solve (spectrum runs), set
-    !  by spectrum_lobpcg_blocks and consumed by the Ritz table and the
-    !  convergence message: the kept/tail classification the solve
-    !  converged to (stable reclassify end state, per global spwf index)
-    !  and the residual criteria actually enforced per class.
+    !  Diagnostics of the fixed-block LOBPCG solve
     logical, allocatable      :: spectrum_strict(:)
     real(KIND=dp)             :: spectrum_tol_strict = 1.0e-3_dp
     real(KIND=dp)             :: spectrum_tol_tail   = 1.0_dp
