@@ -33,6 +33,7 @@ nav:
     - "Warmstarting the code":
         - wavefunction (.wf) files: user-guide/wffile.md
         - potential (.pot) files: user-guide/potfile.md
+        - density/potentials/snapshot (.hdf5) files: user-guide/densfile.md
     - Convergence: user-guide/convergence.md
     - Breaking symmetries: user-guide/breaking-symmetries.md
   - Contributing to MOCCa:

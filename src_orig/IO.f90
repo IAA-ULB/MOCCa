@@ -86,7 +86,26 @@ implicit none
   character(len=120)  :: inertfile='', famfile='', xyfile='', xyinfile=''
   character(len=120)  :: finfile='', foutfile='', dhoutfile=''
   ! Signal the code to write the wavefunctions periodically to disk
-  integer             :: checkpointiter = 0  
+  integer             :: checkpointiter = 0
+  ! Signal the code to write a standalone density (.dens.hdf5) file
+  ! at the end of a converged run (readable as a warm start)
+  logical             :: writedensfile = .false.
+  ! Signal the code to write a standalone potentials (.pot.hdf5) file
+  ! at the end of a converged run
+  logical             :: writepotfile = .false.
+  ! Signal the code to write a snapshot (.snapshot.hdf5) file at the end
+  ! of a converged run: densities, potentials, constraint fields,
+  ! multipoles and energies (the reduced-basis-emulation snapshot)
+  logical             :: writesnapshotfile = .false.
+  ! Density warm start: set when InputFileName is a density file
+  logical             :: densities_from_file = .false.
+  character(len=120)  :: densinput = ''
+  ! Standalone evaluation mode: set up the mean-field state (including
+  ! the density warm start), print energies and moments, and stop before
+  ! any SCF iteration. The ground-truth oracle for density-based
+  ! emulation; the same path with SCF iterations enabled is the
+  ! density warm start.
+  logical             :: EvaluateOnly = .false.
 
   logical             :: passed_block_test = .true.
 
@@ -236,7 +255,10 @@ contains
     standardized_input = trim(to_upper(inputfilename))
     lenchar = len(standardized_input)
     is_restart = (standardized_input .ne. 'INIT') .and.                     &
-    &            (standardized_input(max(1,lenchar-3):lenchar) .ne. '.POT')
+    &            (standardized_input(max(1,lenchar-3):lenchar) .ne. '.POT') &
+    &            .and. (index(standardized_input, '.DENS') .eq. 0)          &
+    &            .and. (index(standardized_input, '.SNAPSHOT') .eq. 0)      &
+    &            .and. (index(standardized_input, '.POT.HDF5') .eq. 0)
 
     if(is_restart) then
       if(MPI_RANK .eq. 0) call peek_wf_header(inputfilename)
@@ -323,10 +345,11 @@ contains
     integer                             :: mpi_err
 #endif
 
-    NameList /IO/ InputFileName,OutputFileName, BXLFIT, COMBI, denfile,potfile,& 
+    NameList /IO/ InputFileName,OutputFileName, BXLFIT, COMBI, denfile,potfile,&
     &           sphffile, spcanfile,checkpointiter, AllowTransform, extraspwfs,&
     &           tofile, blockfile, inertfile,  famfile, xyfile, xyinfile,      &
-    &           finfile, foutfile, dhoutfile, N_inertia, potentials_from_file
+    &           finfile, foutfile, dhoutfile, N_inertia, potentials_from_file,&
+    &           writedensfile, writepotfile, writesnapshotfile, EvaluateOnly
 
     ! Only the first MPI RANK reads input
     if(MPI_RANK .eq. 0) then
@@ -370,6 +393,15 @@ contains
     &                                                   MPI_COMM_WORLD, mpi_err)
 
     call MPI_Bcast(allowtransform, 1                  , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+
+    call MPI_Bcast(writedensfile , 1                  , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(writepotfile  , 1                  , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(writesnapshotfile, 1               , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(EvaluateOnly  , 1                  , MPI_LOGICAL, 0, &
     &                                                   MPI_COMM_WORLD, mpi_err)
 
     call MPI_Bcast(N_inertia     , 1                  , MPI_INTEGER, 0, &
@@ -625,30 +657,57 @@ contains
 
     if(standardized_input.eq.'INIT') then
       ! option 1a : starting completely from scratch
-      inputoption = 0 
+      inputoption = 0
     else if( standardized_input(lenchar-3:lenchar) .eq. '.POT') then
       ! option 1b : reading potentials
-      inputoption = 1 
+      inputoption = 1
+    else if( lenchar.ge.10 .and. &
+    &        standardized_input(lenchar-9:lenchar) .eq. '.DENS.HDF5') then
+      ! option 1c : reading densities from a standalone density file
+      inputoption = 4
+    else if( lenchar.ge.5 .and. standardized_input(lenchar-4:lenchar) .eq. '.DENS') then
+      ! option 1c : reading densities from a standalone density file
+      inputoption = 4
+    else if( index(standardized_input, '.SNAPSHOT') .gt. 0) then
+      ! option 1c : reading densities from a snapshot file
+      inputoption = 4
+    else if( index(standardized_input, '.POT.HDF5') .gt. 0) then
+      ! potentials files carry no densities: they cannot start a calculation
+      call stp('Potentials files cannot start a calculation; &
+      &start from densities (a .dens.hdf5 or .snapshot.hdf5 file).')
     else if( standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
       ! option 2a : reading complete .hdf5 file
-      inputoption = 2 
+      inputoption = 2
     else
       ! option 2b : reading complete .wf file
-      inputoption = 3        
-    endif   
+      inputoption = 3
+    endif
     !---------------------------------------------------------------------------
     ! Input options 
-    if( inputoption.eq.0  .or. inputoption .eq. 1) then
+    if( inputoption.eq.0  .or. inputoption .eq. 1 .or. inputoption .eq. 4) then
       ! Generate starting point with Nilsson wavefunctions.
       call iniwavefunctions($ININX, $ININY, $ININZ, $ININWN, $ININWP)
 
       guessgaps         = .true.
       fileblocks        = HFBlocks
-      
+
       if(inputoption.eq.1) then
         Potentials_read = readpotentials_separate(12, inputfilename)
-        Coulomb_read_from_file = .true. 
+        Coulomb_read_from_file = .true.
         ! Signalling that we have direct and Exchange potentials read
+      endif
+
+      if(inputoption.eq.4) then
+        ! The particle-hole densities are read from a standalone density
+        ! file; they overwrite the densities of the Nilsson seed in
+        ! set_up_mean_field. Pairing densities are not carried by density
+        ! files; the pairing field is re-determined by this run (guessgaps).
+#if(USE_HDF5>0)
+        densities_from_file = .true.
+        densinput           = inputfilename
+#else
+        call stp('Density files require HDF5 support at compilation.')
+#endif
       endif
 
       if( SYM_CODE .ne. "0 1 001 000 10 000 010 111" ) then
@@ -890,8 +949,13 @@ subroutine write_header(iochannel)
     !     SPCANFILE: information on the single-particle wavefunctions in the 
     !                Canonical basis.
     !---------------------------------------------------------------------------
+#if(USE_HDF5>0)
+    use IO_wf, only: write_densfile_hdf5, write_potfile_hdf5, write_snapshotfile_hdf5
+#endif
     integer          :: iter
     character(len=*) :: iomsg
+    integer          :: idot_dens
+    character(len=120) :: densfilename, potfilename, snapfilename
 
     ! Bonus file for quick feedback into the fit
     if(BXLFIT .ne. '') then
@@ -906,10 +970,53 @@ subroutine write_header(iochannel)
 $TR   call stp('Time-odd densities do not figure in a calculation that assumes time-reversal.')
 $NTR  call write_timeodd_densities(Density, TOFILE)
     endif
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     ! Write the relevant potentials to a file for postprocessing
     if(POTFILE .ne. '') then
       call write_potentialfile(potentials, POTFILE)
+    endif
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Write the particle-hole densities to a standalone density file, which
+    ! can serve as a warm start (InputFileName = <name>.dens.hdf5). NOTE:
+    ! the density file carries NO pairing densities.
+    if(writedensfile) then
+#if(USE_HDF5>0)
+      idot_dens = index(outputfilename, '.', back=.true.)
+      if(idot_dens .gt. 1) then
+        densfilename = outputfilename(1:idot_dens-1)//'.dens.hdf5'
+      else
+        densfilename = trim(outputfilename)//'.dens.hdf5'
+      endif
+      if(MPI_RANK == 0) call write_densfile_hdf5(densfilename, Density)
+#else
+      call stp('writedensfile requires HDF5 support at compilation.')
+#endif
+    endif
+    if(writepotfile) then
+#if(USE_HDF5>0)
+      idot_dens = index(outputfilename, '.', back=.true.)
+      if(idot_dens .gt. 1) then
+        potfilename = outputfilename(1:idot_dens-1)//'.pot.hdf5'
+      else
+        potfilename = trim(outputfilename)//'.pot.hdf5'
+      endif
+      if(MPI_RANK == 0) call write_potfile_hdf5(potfilename, potentials)
+#else
+      call stp('writepotfile requires HDF5 support at compilation.')
+#endif
+    endif
+    if(writesnapshotfile) then
+#if(USE_HDF5>0)
+      idot_dens = index(outputfilename, '.', back=.true.)
+      if(idot_dens .gt. 1) then
+        snapfilename = outputfilename(1:idot_dens-1)//'.snapshot.hdf5'
+      else
+        snapfilename = trim(outputfilename)//'.snapshot.hdf5'
+      endif
+      if(MPI_RANK == 0) call write_snapshotfile_hdf5(snapfilename, Density, potentials)
+#else
+      call stp('writesnapshotfile requires HDF5 support at compilation.')
+#endif
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Single-particle wave function information 

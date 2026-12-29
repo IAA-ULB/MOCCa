@@ -190,6 +190,16 @@ implicit none
       type(DensityVector)       :: R
     end function densit
 
+    module subroutine derive_densities(R)
+      ! Recompute all derived (gradient/laplacian) density components of R
+      ! from its value components, and build the isospin representation
+      ! (components 3,4) of every density. Called by densit; public so that
+      ! density vectors assembled by hand (e.g. read from a density file)
+      ! can be made self-consistent. No-op for the derived components in
+      ! builds where those are accumulated from the spwfs instead.
+      type(DensityVector), intent(inout) :: R
+    end subroutine derive_densities
+
     module subroutine densit_offdiag(rho, kappa_plus, kappa_minus, Rs, Ra, R_pp_plus, R_pp_minus)
       complex(KIND=dp), intent(in)     :: rho(:,:), kappa_plus(:,:), kappa_minus(:,:)
       type(DensityVector), intent(out) :: Rs, Ra, R_pp_plus, R_pp_minus
@@ -617,6 +627,51 @@ subroutine write_hdf5_densities(file_id, R)
 $WRITEDENSITIES_HDF5
 
 end subroutine write_hdf5_densities
+
+subroutine write_ph_densities_hdf5(file_id, R)
+  !---------------------------------------------------------------------------
+  ! Write ALL local densities to an open HDF5 file, in the group
+  ! "fields/densities". This is the dataset set carried by the standalone
+  ! density (.dens.hdf5) files: the particle-hole densities AND the pairing
+  ! densities (DP_I_I); only the spwf-level quantity divJ stays out.
+  !
+  ! Input:
+  !   file_id : HDF5 file identifier of an open file
+  !   R       : DensityVector type containing the densities to be written
+  !---------------------------------------------------------------------------
+  use HDF5
+  use HDF5_auxiliary
+  integer(HID_T), INTENT(IN) :: file_id
+  type(DensityVector), intent(in) :: R
+
+    ! Hephaestos fills in a call to hdf5_write_dataset_1d for every
+    ! particle-hole density
+$WRITEPHDENSITIES_HDF5
+
+end subroutine write_ph_densities_hdf5
+
+subroutine read_ph_densities_hdf5(file_id, R)
+  !---------------------------------------------------------------------------
+  ! Read ALL local densities written by write_ph_densities_hdf5 from an
+  ! open HDF5 file into R, overwriting the corresponding components: the
+  ! particle-hole densities AND the pairing densities (DP_I_I). Only the
+  ! spwf-level quantity divJ is not carried by the files.
+  !
+  ! Input:
+  !   file_id : HDF5 file identifier of an open file
+  ! Output:
+  !   R       : DensityVector whose local densities are overwritten
+  !---------------------------------------------------------------------------
+  use HDF5
+  use HDF5_auxiliary
+  integer(HID_T), INTENT(IN) :: file_id
+  type(DensityVector), intent(inout) :: R
+
+    ! Hephaestos fills in a call to hdf5_read_dataset_1d for every
+    ! particle-hole density
+$READPHDENSITIES_HDF5
+
+end subroutine read_ph_densities_hdf5
 #endif
 function divJ_spwf(der_index)
     !---------------------------------------------------------------------------

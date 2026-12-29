@@ -63,63 +63,6 @@ $MULTIPLY_POTENTIALS
     endif
 end function multiply_potentialvector
 
-!  function calcRouth_onthefly(Rin, Fin) result(routh)
-!     !---------------------------------------------------------------------------
-!     ! This routine calculates the total Routhian for a given set of densities.
-!     !
-!     ! Note:
-!     !   (*) It only includes contributions that are included in the calculation
-!     !       in a variational way, i.e. any rotational correction or two-body
-!     !       COM-correction is not included.
-!     !
-!     !   (*) This routine has NO side-effects, i.e. it calculates the total
-!     !       routhian and ONLY the total Routhian. No module-level variables
-!     !       are set.
-!     !
-!     ! ATTENTION: testing routine, results not guaranteed!
-!     !
-!     !
-!     !---------------------------------------------------------------------------
-!     use Coulombmod
-!     use Densities
-!
-!     real(KIND=dp)                     :: routh
-!     type(DensityVector), intent(in)   :: Rin
-!     type(PotentialVector), intent(in) :: Fin
-!
-!     real(KIND=dp) :: K(2), TE, TO, PE(2), S, C, CE, COM(2,2)
-!
-!     routh = 0.0d0
-!
-!     ! Kinetic energy
-!     K = CompKinetic_density(Rin)
-!     ! Note that this estimate of the energy does NOT include the 2-body COM
-!     ! To save CPU cycles, we override its calculation
-! #if(PASTA == 0)
-!     call compComCorrection(K, .true., COM)
-! #else
-!     ! A waste of CPU time for pasta calculations
-!     COM = 0.0d0
-! #endif
-!     ! Skyrme energy
-!     call compSkyrme(Rin, Fin, S, TE, TO, PE)
-!     ! Coulomb energies
-!     C  = CoulombEnergy_Direct(Rin,Fin)
-!     CE = CoulombEnergy_Exchange(Rin)
-!
-!     ! The total energy is comprised of
-!     !      Kinetic part + Skyrme part + corrections + Coulomb energy
-!     routh =sum(S + K) + sum(COM) + C + CE
-!     ! Note again: no 2-body COM or rotational correction in here
-!
-!     ! Addition of the various constraints
-!     ! TODO: correct this!
-!     !routh = routh  + sum(Constraint_I_I * Rin%D_I_I)*dv/2.0_dp
-!     ! Missing = cranking contribution and correct multipole contribution
-!
-!
-!  end function calcRouth_onthefly
- 
 
 #if( $FAM == 0)
   module function PVectorInproduct(F1, F2) result(x)
