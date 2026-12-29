@@ -23,9 +23,14 @@ replaced by `.dens.hdf5`).
 
 Set `InputFilename = '<name>.dens.hdf5'` (or `<name>.dens`). The calculation
 starts from the Nilsson wavefunctions as usual, but the particle-hole
-densities of the seed are overwritten by the ones on file before the first
-potentials are built. The mesh (`&mesh`) and the spwf counts (`&wfs`) must
-be provided in the input file, as for a calculation started from scratch.
+densities of the seed are overwritten by the ones on file, their derived
+components (gradients, laplacians, isospin representation) are recomputed
+from the read values, and the mean-field potentials are built from them
+before the first iteration. The energy of the read densities, evaluated
+from the densities alone, is printed at startup
+(`Energy of the read densities (density-only evaluation)`). The mesh
+(`&mesh`) and the spwf counts (`&wfs`) must be provided in the input file,
+as for a calculation started from scratch.
 
 The file's mesh, mesh spacing, symmetry scenario, proton/neutron numbers and
 functional/parameterization must match the requesting calculation; otherwise

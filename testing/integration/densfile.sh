@@ -20,6 +20,8 @@
 #  - Total energy of run 2 (warm started)       = run 1 energy       1 keV
 #  - run 2 takes no more iterations than run 1
 #  - the pairing-density notice is printed by run 2
+#  - the density-only evaluation of the read densities reproduces the
+#    reference energy to 1 keV
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
@@ -161,8 +163,17 @@ else
   check_notice=1
 fi
 
+# e) The density-only evaluation of the read densities (EnergyOfDensities,
+#    printed by the warm-started run) reproduces the reference energy to
+#    1 keV. The residual w.r.t. the SCF energy is the kinetic-energy
+#    discretisation difference between the tau-density and spwf
+#    evaluations (cf. the "E_fu - E_sp" line of the output).
+Eread=$(grep "density-only evaluation" warm.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread $refE 0.001
+check_Eread=$?
+
 # remove working directory and traces of these calculations
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice))
+exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread))

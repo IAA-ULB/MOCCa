@@ -312,6 +312,21 @@ $DECLARATION
     real(KIND=dp)             :: stab(2)
     real(KIND=dp), intent(in) :: PairE(2)
   end function CompStabilisingFactor
+    module function EnergyOfDensities(Rin) result(E)
+    ! Side-effect-free (up to the EDF term bookkeeping written by
+    ! CompSkyrme) evaluation of the variational energy for the given
+    ! densities:
+    !   E = Skyrme EDF (pairing included, stabilised) + kinetic energy
+    !       from the kinetic density + Coulomb direct and exchange
+    !       + the self-consistent 1-body COM correction (COM1body=2,3).
+    ! The 2-body COM correction and the rotational/vibrational corrections
+    ! are NOT included: they are not functionals of the local densities.
+    ! The derived density components and the charge density of Rin are
+    ! recomputed from its value components; Rin need only carry
+    ! consistent value densities. Requires $TAUPRESENT == 1.
+    real(KIND=dp)                   :: E
+    type(DensityVector), intent(inout) :: Rin
+  end function EnergyOfDensities
     module subroutine verify_COM_motion()
   end subroutine verify_COM_motion
     module subroutine calcElectronEnergy()
