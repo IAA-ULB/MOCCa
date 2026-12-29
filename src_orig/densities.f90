@@ -630,9 +630,10 @@ end subroutine write_hdf5_densities
 
 subroutine write_ph_densities_hdf5(file_id, R)
   !---------------------------------------------------------------------------
-  ! Write the particle-hole densities to an open HDF5 file, in the group
+  ! Write ALL local densities to an open HDF5 file, in the group
   ! "fields/densities". This is the dataset set carried by the standalone
-  ! density (.dens.hdf5) files; it EXCLUDES the pairing densities.
+  ! density (.dens.hdf5) files: the particle-hole densities AND the pairing
+  ! densities (DP_I_I); only the spwf-level quantity divJ stays out.
   !
   ! Input:
   !   file_id : HDF5 file identifier of an open file
@@ -651,15 +652,15 @@ end subroutine write_ph_densities_hdf5
 
 subroutine read_ph_densities_hdf5(file_id, R)
   !---------------------------------------------------------------------------
-  ! Read the particle-hole densities written by write_ph_densities_hdf5
-  ! from an open HDF5 file into R, overwriting the corresponding components.
-  ! The pairing densities of R are NOT touched: density files do not carry
-  ! them, and the pairing field is re-determined by the run itself.
+  ! Read ALL local densities written by write_ph_densities_hdf5 from an
+  ! open HDF5 file into R, overwriting the corresponding components: the
+  ! particle-hole densities AND the pairing densities (DP_I_I). Only the
+  ! spwf-level quantity divJ is not carried by the files.
   !
   ! Input:
   !   file_id : HDF5 file identifier of an open file
   ! Output:
-  !   R       : DensityVector whose particle-hole densities are overwritten
+  !   R       : DensityVector whose local densities are overwritten
   !---------------------------------------------------------------------------
   use HDF5
   use HDF5_auxiliary

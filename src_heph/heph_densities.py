@@ -543,10 +543,11 @@ def ProcessDensities(fname, src, target, so, fam_active, density_spwf_summation,
         Multiply       = Multiply       + '\n' + multi
         Memory         = Memory         + '\n' + memi
         Write          = Write          + '\n' + writei
-        if('P' not in den):
-          # The particle-hole density file excludes the pairing densities
-          WritePH       = WritePH        + '\n' + writei
-          ReadPH        = ReadPH         + '\n' + readi
+        # The standalone density files carry ALL local densities,
+        # including the pairing densities (DP_I_I); only the spwf-level
+        # quantities (divJ) stay out.
+        WritePH       = WritePH        + '\n' + writei
+        ReadPH        = ReadPH         + '\n' + readi
         OMP_sharing    = OMP_sharing    + '\n' + ompi
     
     if(verbose):

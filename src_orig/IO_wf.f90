@@ -1264,14 +1264,11 @@ module IO_wf
 
   subroutine write_densfile_hdf5(ofn, R)
     !-----------------------------------------------------------------------------
-    ! Write a standalone density (.dens.hdf5) file: the particle-hole
-    ! densities of R, plus the common metadata (see
-    ! write_hdf5_file_metadata).
+    ! Write a standalone density (.dens.hdf5) file: ALL local densities of R
+    ! (particle-hole densities AND pairing densities DP_I_I), plus the
+    ! common metadata (see write_hdf5_file_metadata).
     !
-    ! NOTE: pairing densities (kappa-tilde) are NOT written: the density
-    ! file covers the particle-hole sector only. A calculation started
-    ! from this file re-determines its pairing field as usual. divJ is
-    ! not written either (it is a spwf-level quantity). Densities and
+    ! NOTE: divJ is not written (it is a spwf-level quantity). Densities and
     ! potentials are shared across MPI ranks; rank 0 writes the file.
     !
     ! Input:
@@ -1298,7 +1295,7 @@ module IO_wf
 
     call write_hdf5_file_metadata(file_id, 'density')
     call hdf5_write_attr_char(file_id, 'description',            &
-        &   'Particle-hole densities only: no pairing densities (kappa-tilde), no divJ')
+        &   'Particle-hole and pairing (kappa-tilde) densities; no divJ')
 
     call write_ph_densities_hdf5(file_id, R)
 
@@ -1352,11 +1349,12 @@ module IO_wf
     ! targets, multipliers) and the energies of the converged state, plus the
     ! common metadata (see write_hdf5_file_metadata).
     !
-    ! NOTE: pairing densities (kappa-tilde) are NOT written (see the density
-    ! file); the pairing fields are part of the potentials and ride along as
-    ! auxiliary data. The potentials are written as they are, i.e. INCLUDING
-    ! the constraint (and, when present, cranking) contributions; the
-    ! Constraint_I_I dataset allows reconstructing the bare EDF fields.
+    ! NOTE: the pairing densities (kappa-tilde, DP_I_I) ARE written (they
+    ! are part of the densityvector); the pairing fields ride along in the
+    ! potentials as auxiliary data. The potentials are written as they
+    ! are, i.e. INCLUDING the constraint (and, when present, cranking)
+    ! contributions; the Constraint_I_I dataset allows reconstructing the
+    ! bare EDF fields.
     !
     ! Input:
     !   ofn : character, filename to write to (created or truncated)
@@ -1414,20 +1412,21 @@ module IO_wf
 
   subroutine read_densfile_hdf5(ifn, R, constraint_fields)
     !-----------------------------------------------------------------------------
-    ! Read the particle-hole densities of a standalone HDF5 file into the
-    ! particle-hole components of R, which must be allocated beforehand.
+    ! Read ALL local densities of a standalone HDF5 file into the
+    ! corresponding components of R, which must be allocated beforehand:
+    ! the particle-hole densities AND the pairing densities (DP_I_I).
     ! Accepted file types: 'density', 'snapshot' and 'wavefunction' (the full
     ! restart file carries the same /fields/densities datasets); a
     ! 'potentials' file is rejected. The common metadata (see
     ! write_hdf5_file_metadata) of the file must match the running
-    ! calculation; the pairing densities of R are left untouched (they are
-    ! not part of the particle-hole dataset set).
+    ! calculation. Only the spwf-level quantity divJ is not carried by
+    ! the files.
     !
     ! Input:
     !   ifn : character, filename to read from
     ! Output:
-    !   R   : densityvector whose particle-hole densities are overwritten
-    !         with the ones on file; the charge density is reconstructed
+    !   R   : densityvector whose local densities are overwritten with the
+    !         ones on file; the charge density is reconstructed
     !   constraint_fields : optional, allocatable. The constraint Lagrange
     !         fields stored in the file, when it carries them (snapshot
     !         and full restart files always do; plain density files do
@@ -1540,9 +1539,9 @@ module IO_wf
 
     print *, '***********************************************************'
     print *, 'Densities read from file for the warm start: ', trim(ifn)
-    print *, 'NOTE: the particle-hole densities were read; NO pairing'
-    print *, '      densities are carried by the file, and the pairing'
-    print *, '      field is re-determined by this run.'
+    print *, 'NOTE: the particle-hole and pairing (kappa-tilde) densities'
+    print *, '      were read; the pairing state (gaps) is re-determined'
+    print *, '      by this run.'
     print *, '***********************************************************'
 
   end subroutine read_densfile_hdf5

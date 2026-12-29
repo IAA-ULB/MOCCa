@@ -18,10 +18,10 @@
 #      snapshot and full file;
 #   6. the energy attributes (variational_energy, routhian) agree between
 #      snapshot and full file;
-#   7. the pairing densities (kappa-tilde), when the run has pairing at all,
-#      are present in the full restart file and ABSENT from the density and
-#      snapshot files (the documented nesting; pairing densities are not
-#      covered by the standalone files).
+#   7. the pairing densities (kappa-tilde), when the functional has them,
+#      are present in ALL files and bit-identical (covered by check 2's
+#      dataset-equality walk), and the spwf-level divJ is absent from the
+#      standalone files.
 #
 # Usage: python3 snapshot_check.py <base>   (i.e. OutputFilename without its
 # .hdf5 extension; the files <base>.dens.hdf5 etc. must exist)
@@ -96,18 +96,14 @@ for name in dens_ref:
         if not np.array_equal(d, group[name][()]):
             die("dataset fields/densities/" + name + " differs in the " + ftype + " file")
 
-# 7. pairing densities (kappa-tilde): present in the full restart file,
-#    absent from the density AND snapshot files (pairing densities are not
-#    covered by the standalone files)
-pairing = [n for n in hf["wavefunction"]["/fields/densities"] if n.startswith("DP")
-           or n.startswith("CP")]
-for name in pairing:
-    if name not in hf["wavefunction"]["/fields/densities"]:
-        die("pairing density " + name + " missing from the full file")
-for ftype in ("density", "snapshot"):
-    for name in pairing:
-        if name in hf[ftype]["/fields/densities"]:
-            die("pairing density " + name + " unexpectedly present in the " + ftype + " file")
+# 7. the pairing densities (kappa-tilde, DP*/CP* datasets): present in ALL
+#    files when the functional has them (checked by the dataset-equality
+#    test above, which walks the density file's datasets), and the
+#    spwf-level quantity divJ is absent from the standalone files
+dens_all = [n for ftype in ("density", "snapshot", "wavefunction")
+            for n in hf[ftype]["/fields/densities"]]
+if any("divJ" in n for n in dens_all):
+    die("divJ unexpectedly present in a standalone file")
 
 # 3. potential datasets: potentials file ⊆ snapshot ⊆ full, bit-identical
 pot_ref = hf["potentials"]["/fields/potentials"]

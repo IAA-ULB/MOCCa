@@ -123,7 +123,65 @@ Lagrange fields (a snapshot or full restart file), the
 the Routhian including the `λ·Q` constraint terms of the calculation that
 wrote the file.
 
-> **Careful**: evaluation mode still covers the particle-hole sector only.
-> The pairing densities are not read (see above); for paired calculations
-> the printed energy corresponds to the particle-hole EDF with the
-> re-determined pairing field, not to a fully self-consistent HFB state.
+> **Careful**: the files carry all *local* densities, including the pairing
+> density $\tilde{\kappa}$ (`DP_I_I`); a calculation started from one of
+> these files therefore starts from the file's pairing densities as well.
+> The pairing *state* (the gaps, the canonical basis) is still
+> re-determined by the run itself, exactly as in a calculation started
+> from scratch or from a `.pot` file; the code prints a notice to this
+> effect when it reads a density file. The divergence of the current,
+> $\nabla\cdot\mathbf{J}$, is a wavefunction-level quantity and is not
+> read from the file. The pairing *fields* (part of the potentials) ride
+> along in the potentials/snapshot files; the pairing energy evaluated
+> from the read $\tilde{\kappa}$ is the bare pairing functional
+> (pairing stabilisation, when activated in the parameterization, is
+> recomputed with the local factor of the state being evaluated).
+
+## Warm start from densities
+
+Set `InputFilename = '<name>.dens.hdf5'` (or `<name>.dens`,
+`<name>.snapshot.hdf5`). The calculation starts from the Nilsson
+wavefunctions as usual, but the particle-hole densities of the seed are
+overwritten by the ones on file, their derived components (gradients,
+laplacians, isospin representation) are recomputed from the read values,
+and the mean-field potentials are built from them before the first
+iteration. The energy of the read densities, evaluated from the densities
+alone, is printed at startup
+(`Energy of the read densities (density-only evaluation)`). The mesh
+(`&mesh`) and the spwf counts (`&wfs`) must be provided in the input file,
+as for a calculation started from scratch.
+
+The file's mesh, mesh spacing, symmetry scenario, proton/neutron numbers
+and functional/parameterization must match the requesting calculation;
+otherwise the code stops with an error. Densities are never
+symmetry-transformed: the `SYM_CODE` on file must equal that of the
+running executable.
+
+Densities and potentials are shared across MPI ranks (only the spwfs are
+distributed), so the files are written by rank 0 and are valid in MPI runs.
+
+## Standalone evaluation mode
+
+Set `EvaluateOnly = .true.` in the `&IO` namelist to run MOCCa as a
+*density oracle*: the code sets up the mean-field state exactly as for a
+density warm start (including the density-only energy printout and the
+restoration of the constraint Lagrange fields from a snapshot or full
+restart file), prints the full state (energies, Routhian, multipole
+moments) for the read densities, and **stops before any SCF iteration**.
+No output files are written.
+
+This is the ground-truth oracle for density-based emulation: given a
+density (a superposition of snapshot densities, say) written as a
+`.dens.hdf5` file, the printed
+`Energy of the read densities (density-only evaluation)` is the exact
+variational energy functional evaluated on that density, and the printed
+moments are its multipole moments. When the input file carries constraint
+Lagrange fields (a snapshot or full restart file), the
+`Routhian of the read densities (density-only evaluation)` line prints
+the Routhian including the `λ·Q` constraint terms of the calculation that
+wrote the file.
+
+> **Careful**: for paired calculations the evaluation is the variational
+> energy of the *read* state $(\rho, \tilde{\kappa})$; the pairing state
+> (gaps) of a follow-up SCF is still re-determined by the run (see
+> above).
