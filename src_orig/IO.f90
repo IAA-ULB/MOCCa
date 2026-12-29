@@ -90,6 +90,13 @@ implicit none
   ! Signal the code to write a standalone density (.dens.hdf5) file
   ! at the end of a converged run (readable as a warm start)
   logical             :: writedensfile = .false.
+  ! Signal the code to write a standalone potentials (.pot.hdf5) file
+  ! at the end of a converged run
+  logical             :: writepotfile = .false.
+  ! Signal the code to write a snapshot (.snapshot.hdf5) file at the end
+  ! of a converged run: densities, potentials, constraint fields,
+  ! multipoles and energies (the reduced-basis-emulation snapshot)
+  logical             :: writesnapshotfile = .false.
   ! Density warm start: set when InputFileName is a density file
   logical             :: densities_from_file = .false.
   character(len=120)  :: densinput = ''
@@ -243,7 +250,9 @@ contains
     lenchar = len(standardized_input)
     is_restart = (standardized_input .ne. 'INIT') .and.                     &
     &            (standardized_input(max(1,lenchar-3):lenchar) .ne. '.POT') &
-    &            .and. (index(standardized_input, '.DENS') .eq. 0)
+    &            .and. (index(standardized_input, '.DENS') .eq. 0)          &
+    &            .and. (index(standardized_input, '.SNAPSHOT') .eq. 0)      &
+    &            .and. (index(standardized_input, '.POT.HDF5') .eq. 0)
 
     if(is_restart) then
       if(MPI_RANK .eq. 0) call peek_wf_header(inputfilename)
@@ -334,7 +343,7 @@ contains
     &           sphffile, spcanfile,checkpointiter, AllowTransform, extraspwfs,&
     &           tofile, blockfile, inertfile,  famfile, xyfile, xyinfile,      &
     &           finfile, foutfile, dhoutfile, N_inertia, potentials_from_file,&
-    &           writedensfile
+    &           writedensfile, writepotfile, writesnapshotfile
 
     ! Only the first MPI RANK reads input
     if(MPI_RANK .eq. 0) then
@@ -381,6 +390,10 @@ contains
     &                                                   MPI_COMM_WORLD, mpi_err)
 
     call MPI_Bcast(writedensfile , 1                  , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(writepotfile  , 1                  , MPI_LOGICAL, 0, &
+    &                                                   MPI_COMM_WORLD, mpi_err)
+    call MPI_Bcast(writesnapshotfile, 1               , MPI_LOGICAL, 0, &
     &                                                   MPI_COMM_WORLD, mpi_err)
 
     call MPI_Bcast(N_inertia     , 1                  , MPI_INTEGER, 0, &
@@ -647,6 +660,13 @@ contains
     else if( lenchar.ge.5 .and. standardized_input(lenchar-4:lenchar) .eq. '.DENS') then
       ! option 1c : reading densities from a standalone density file
       inputoption = 4
+    else if( index(standardized_input, '.SNAPSHOT') .gt. 0) then
+      ! option 1c : reading densities from a snapshot file
+      inputoption = 4
+    else if( index(standardized_input, '.POT.HDF5') .gt. 0) then
+      ! potentials files carry no densities: they cannot start a calculation
+      call stp('Potentials files cannot start a calculation; &
+      &start from densities (a .dens.hdf5 or .snapshot.hdf5 file).')
     else if( standardized_input(lenchar-4:lenchar) .eq. '.HDF5') then
       ! option 2a : reading complete .hdf5 file
       inputoption = 2
@@ -922,12 +942,12 @@ subroutine write_header(iochannel)
     !                Canonical basis.
     !---------------------------------------------------------------------------
 #if(USE_HDF5>0)
-    use IO_wf, only: write_densfile_hdf5
+    use IO_wf, only: write_densfile_hdf5, write_potfile_hdf5, write_snapshotfile_hdf5
 #endif
     integer          :: iter
     character(len=*) :: iomsg
     integer          :: idot_dens
-    character(len=120) :: densfilename
+    character(len=120) :: densfilename, potfilename, snapfilename
 
     ! Bonus file for quick feedback into the fit
     if(BXLFIT .ne. '') then
@@ -962,6 +982,32 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
       if(MPI_RANK == 0) call write_densfile_hdf5(densfilename, Density)
 #else
       call stp('writedensfile requires HDF5 support at compilation.')
+#endif
+    endif
+    if(writepotfile) then
+#if(USE_HDF5>0)
+      idot_dens = index(outputfilename, '.', back=.true.)
+      if(idot_dens .gt. 1) then
+        potfilename = outputfilename(1:idot_dens-1)//'.pot.hdf5'
+      else
+        potfilename = trim(outputfilename)//'.pot.hdf5'
+      endif
+      if(MPI_RANK == 0) call write_potfile_hdf5(potfilename, potentials)
+#else
+      call stp('writepotfile requires HDF5 support at compilation.')
+#endif
+    endif
+    if(writesnapshotfile) then
+#if(USE_HDF5>0)
+      idot_dens = index(outputfilename, '.', back=.true.)
+      if(idot_dens .gt. 1) then
+        snapfilename = outputfilename(1:idot_dens-1)//'.snapshot.hdf5'
+      else
+        snapfilename = trim(outputfilename)//'.snapshot.hdf5'
+      endif
+      if(MPI_RANK == 0) call write_snapshotfile_hdf5(snapfilename, Density, potentials)
+#else
+      call stp('writesnapshotfile requires HDF5 support at compilation.')
 #endif
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 

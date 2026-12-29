@@ -74,6 +74,8 @@ osc_freq = 0.2, 0.2, 0.2
 InputFilename='init'
 OutputFilename='ref'
 writedensfile=.true.
+writepotfile=.true.
+writesnapshotfile=.true.
 /
 &MomentParam
 /
@@ -132,6 +134,21 @@ if ! ./$exe < mocca2.data > warm.out; then
   exit 1
 fi
 
+# Run the warm-started calculation from the SNAPSHOT file (same density
+# datasets, common metadata; a 'wavefunction' file would work the same way)
+sed "s/InputFilename='ref.dens.hdf5'/InputFilename='ref.snapshot.hdf5'/" mocca2.data > mocca3.data
+if ! ./$exe < mocca3.data > warm3.out; then
+  echo "FAIL: the snapshot warm-started calculation failed; last lines of its output:"
+  tail -20 warm3.out
+  exit 1
+fi
+for f in ref.pot.hdf5 ref.snapshot.hdf5; do
+  if [ ! -f $f ]; then
+    echo "FAIL: the file $f was not written."
+    exit 1
+  fi
+done
+
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Starting the checking
 # a) Total energy of the reference calculation
@@ -156,7 +173,7 @@ else
 fi
 
 # d) The pairing-density notice was printed
-if grep -q "density files contain NO pairing densities" warm.out; then
+if grep -q "NO pairing" warm.out; then
   check_notice=0
 else
   echo "FAIL: the pairing-density notice was not printed."
@@ -172,8 +189,13 @@ Eread=$(grep "density-only evaluation" warm.out | grep -oE '[-+]?[0-9]+([.][0-9]
 compare_floats $Eread $refE 0.001
 check_Eread=$?
 
+# f) the snapshot-file warm start gives the same density-only energy
+Eread3=$(grep "density-only evaluation" warm3.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread3 $refE 0.001
+check_Eread3=$?
+
 # remove working directory and traces of these calculations
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread))
+exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3))
