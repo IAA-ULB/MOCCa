@@ -64,7 +64,7 @@ module evolution
     use timing
     use HFB, only : estimategradparams, gradient_stepsize,             &
                     gradient_safety, gradient_mu
-    use pairing, only : qpenergies, hfbgaps
+    use pairing, only : qpenergies, hfbgaps, FermiEnergy
     use BCS, only : BCSgaps
     use Cranking, only : CrankType, crank_smooth, CrankValues,          &
                         TotalAngMom, totalangmom_dens, J2_sp,          &
@@ -166,6 +166,14 @@ module evolution
     !  Per-spwf heavy-ball parameters as last used by Evolve_spectrum;
     !  kept for diagnostics printing only.
     real(KIND=dp), allocatable :: dt_states(:), mu_states(:)
+    !  Diagnostics of the fixed-block LOBPCG solve (spectrum runs), set
+    !  by spectrum_lobpcg_blocks and consumed by the Ritz table and the
+    !  convergence message: the kept/tail classification the solve
+    !  converged to (stable reclassify end state, per global spwf index)
+    !  and the residual criteria actually enforced per class.
+    logical, allocatable      :: spectrum_strict(:)
+    real(KIND=dp)             :: spectrum_tol_strict = 1.0e-3_dp
+    real(KIND=dp)             :: spectrum_tol_tail   = 1.0_dp
 
 contains
 
@@ -2099,7 +2107,7 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
       call stop_timer(T_calc_sph)
     end function calc_sphamil
     
-    subroutine spectrum_ritz(F)
+    subroutine spectrum_ritz(F, cutoff)
         !-----------------------------------------------------------------------
         ! Report the joint Rayleigh-Ritz spectrum of all spwfs in memory.
         ! Per symmetry block, apply h to every spwf (locked and active
@@ -2110,9 +2118,13 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
         ! (deflated-constrained) spenergies are not.
         !-----------------------------------------------------------------------
         ! Input:  F - the (frozen) mean-field potentials
+        !         cutoff - FermiEnergy + qp_pair_energy_cut per isospin;
+        !                  with spectrum_strict it decides each Ritz
+        !                  state's flag in the printed table
         ! Side-effect: prints one table per isospin, sorted by energy.
         !-----------------------------------------------------------------------
         type(PotentialVector), intent(in) :: F
+        real(KIND=dp), intent(in)    :: cutoff(2)
         real(KIND=dp), allocatable :: wfs(:,:,:), hpsi(:,:,:), hu(:,:,:)
         real(KIND=dp), allocatable :: S(:,:), work(:)
         real(KIND=dp)             :: ritz(nwt), resid(nwt)
@@ -2182,24 +2194,30 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
            dispersions(k) = resid(k)**2
         enddo
 
-        call print_ritz_table('Neutrons', 1, nwn, ritz, resid)
-        call print_ritz_table('Protons', nwn+1, nwt, ritz, resid)
+        call print_ritz_table('Neutrons', 1, nwn, ritz, resid, cutoff(1))
+        call print_ritz_table('Protons', nwn+1, nwt, ritz, resid, cutoff(2))
 
     end subroutine spectrum_ritz
 
-    subroutine print_ritz_table(label, lo, hi, ritz, resid)
+    subroutine print_ritz_table(label, lo, hi, ritz, resid, ecut)
         !-----------------------------------------------------------------------
         ! Sorted printout of the joint Ritz spectrum for one isospin.
         !-----------------------------------------------------------------------
         ! Input: label - table header
         !        lo,hi - global spwf index range of the isospin
         !        ritz, resid - (nwt) Ritz energies and residual bounds
+        !        ecut  - this isospin's spectrum ceiling (Fermi energy
+        !                + qp_pair_energy_cut); with spectrum_strict it
+        !                decides the kept(k)/tail(t) flag of each state
         !-----------------------------------------------------------------------
         character(*),   intent(in) :: label
         integer,        intent(in) :: lo, hi
         real(KIND=dp),  intent(in) :: ritz(nwt), resid(nwt)
+        real(KIND=dp),  intent(in) :: ecut
         integer, allocatable      :: order(:)
-        integer                   :: nn, k, i, j
+        integer                   :: nn, k, i, j, nkept, nok
+        real(KIND=dp)             :: maxres
+        character(len=1)          :: flag
 
         nn = hi - lo + 1
         if(nn.le.0) return
@@ -2216,10 +2234,35 @@ $N3         &                   HFdddPsi(:,:,:,der_index),                &
         enddo
         print '(a,a,a,i5,a)', ' Final joint Rayleigh-Ritz spectrum, ', label,  &
              &    ' (', nn, ') states'
-        print '(a)', '       E_ritz   resid_bound'
+        print '(a,f9.3,a,f7.2,a)', '  Fermi ',                            &
+             &  merge(FermiEnergy(1), FermiEnergy(2), lo == 1),           &
+             &  ', ceiling ', ecut, ' MeV'
+        print '(a,es9.2,a,es9.2,a)', '  kept resid < ', spectrum_tol_strict, &
+             &  ', tail < ', spectrum_tol_tail, ' MeV'
+        print '(a)', '       E_ritz   resid_bound  k/t'
         do i=1,nn
-           print '(i6,f11.3,es12.3)', i, ritz(order(i)), resid(order(i))
+           if(spectrum_strict(order(i))) then
+              flag = 'k'
+              if(resid(order(i)) > spectrum_tol_strict) flag = '*'
+           else
+              flag = 't'
+           endif
+           print '(i6,f11.3,es12.3,4x,a1)', i, ritz(order(i)),             &
+                &                            resid(order(i)), flag
         enddo
+        nkept = count(spectrum_strict(lo:hi))
+        nok   = count(spectrum_strict(lo:hi)                             &
+             &          .and. resid(lo:hi) <= spectrum_tol_strict)
+        if(nkept > 0) then
+           maxres = maxval(resid(lo:hi), mask=spectrum_strict(lo:hi))
+           print '(a,es9.2,a,i0,a,i0,a)',                                &
+                &    '  max resid, kept states ', maxres,                &
+                &    '  (', nok, '/', nkept, ' within the strict bound)'
+        endif
+        if(nn > nkept) then
+           maxres = maxval(resid(lo:hi), mask=.not.spectrum_strict(lo:hi))
+           print '(a,es9.2,a)', '  max resid, tail states ', maxres, ' MeV'
+        endif
         deallocate(order)
 
     end subroutine print_ritz_table
@@ -2468,6 +2511,10 @@ $N3   real(dp), allocatable :: dddpr(:,:,:)
       else
          lock_treshold = locking_treshold
       endif
+      spectrum_tol_strict = sqrt(lock_treshold)
+      spectrum_tol_tail   = spectrum_tolerance_above
+      if(allocated(spectrum_strict)) deallocate(spectrum_strict)
+      allocate(spectrum_strict(nwt))
       if(lobpcg_lock_fraction <= 0 .or. lobpcg_lock_fraction >= 1)          &
            &   call stp('spectrum_lobpcg_blocks: lobpcg_lock_fraction '//   &
            &               'must lie in (0,1); it sets how far below the '//&
@@ -2549,6 +2596,7 @@ $N3   allocate(dddpr(mv,10,4))
          do wg=i1,si
             spenergies(spwf_map(wg))  = thetas(wg - i1 + 1)
             dispersions(spwf_map(wg)) = resids(wg - i1 + 1)**2
+            spectrum_strict(spwf_map(wg)) = strict(wg - i1 + 1)
          enddo
          deallocate(x, thetas, resids, shift, tolerances, strict)
          print '(a,i0,a,f9.1,a)', '  spectrum lobpcg, block ', b, ': ',     &
