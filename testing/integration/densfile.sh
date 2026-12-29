@@ -29,7 +29,9 @@
 # where EXESUFFIX specifies the suffix of the executable to be used
 #            Example: "NLO" for "MOCCa.NLO.exe".
 #
-# Dependencies: none
+# Dependencies: the executable must be compiled with HDF5 support
+# (USE_HDF5=1); the intel CI builds are compiled without it, so this test
+# runs on the gfortran builds only.
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Owner                : W. Ryssens [wouter.ryssens@ulb.be]
 # Reference commit hash: (this branch; obtained on vibe/density-warm-start, base 9cd78e31bd98f45ef1c2d9c1ebfcf548ac4ec9a8)
@@ -110,16 +112,23 @@ OutputFilename='warm'
 EOF
 
 # Run the reference calculation; this writes ref.dens.hdf5
-./$exe < mocca1.data > $outfile
-mocca_check=$?
+if ! ./$exe < mocca1.data > $outfile; then
+  echo "FAIL: the reference calculation failed; last lines of its output:"
+  tail -20 $outfile
+  exit 1
+fi
+mocca_check=0
 if [ ! -f ref.dens.hdf5 ]; then
   echo "FAIL: the density file ref.dens.hdf5 was not written."
   exit 1
 fi
 
 # Run the warm-started calculation
-./$exe < mocca2.data > warm.out
-mocca_check=$(($mocca_check || $?))
+if ! ./$exe < mocca2.data > warm.out; then
+  echo "FAIL: the warm-started calculation failed; last lines of its output:"
+  tail -20 warm.out
+  exit 1
+fi
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Starting the checking
