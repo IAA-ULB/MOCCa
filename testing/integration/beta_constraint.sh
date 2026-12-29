@@ -100,17 +100,31 @@ logA="../logs/beta_constraint.A.$1.out"
 logB="../logs/beta_constraint.B.$1.out"
 logC="../logs/beta_constraint.C.$1.out"
 
-# Run A: constraint in Q20 units; writes trash.dens.hdf5 for the
-# evaluation-mode run D
-make_input moccaA.data "" "Constraint=$Qtarget" "writedensfile=.true., writesnapshotfile=.true."
+# The density/snapshot files need HDF5 support at compilation; the intel
+# builds are compiled without it (see the densfile test).
+case "$1" in
+  *ifx*) hdf5=false ;;
+  *)     hdf5=true ;;
+esac
+
+# Run A: constraint in Q20 units; writes trash.dens.hdf5 and
+# trash.snapshot.hdf5 for the evaluation-mode run D (HDF5 builds only)
+if $hdf5; then
+  make_input moccaA.data "" "Constraint=$Qtarget" "writedensfile=.true., writesnapshotfile=.true."
+else
+  make_input moccaA.data "" "Constraint=$Qtarget"
+fi
 ./$exe < moccaA.data > $logA 2>&1
 mocca_check_A=$?
 
 # Run D: standalone evaluation (EvaluateOnly=.true.) of run A's converged
 # densities, read from the SNAPSHOT file (which also stores the converged
 # constraint Lagrange fields). The Routhian of the read densities must
-# reproduce run A's converged Routhian.
-make_input moccaD.data "" "Constraint=$Qtarget" "InputFilename='trash.snapshot.hdf5', EvaluateOnly=.true."
+# reproduce run A's converged Routhian. (HDF5 builds only: the snapshot
+# file requires HDF5.)
+if $hdf5; then
+  make_input moccaD.data "" "Constraint=$Qtarget" "InputFilename='trash.snapshot.hdf5', EvaluateOnly=.true."
+fi
 
 # Run B: same constraint in dimensionless beta units
 make_input moccaB.data "" "Beta_lm=$refBeta"
@@ -144,8 +158,12 @@ compare_floats $EA $EB $tolE
 check_energy=$?
 
 # e) Evaluation-mode run D: warm start from run A's density file, no SCF
-#    iterations
+#    iterations (HDF5 builds only)
 logD="../logs/beta_constraint.D.$1.out"
+if ! $hdf5; then
+  teardown_test_env
+  exit $(($mocca_check_A || $mocca_check_B || $mocca_check_C || $check_conv || $check_target || $check_R0 || $check_energy))
+fi
 if ! ./$exe < moccaD.data > $logD; then
   echo "FAIL: the evaluation-mode run D failed; last lines of its output:"
   tail -20 $logD
@@ -184,4 +202,4 @@ fi
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check_A || $mocca_check_B || $mocca_check_C || $check_conv || $check_target || $check_R0 || $check_energy || $check_evalE || $check_routh || $check_evalB || $check_evaliter))
+exit $(($mocca_check_A || $mocca_check_B || $mocca_check_C || $check_conv || $check_target || $check_R0 || $check_energy || ${check_evalE:-0} || ${check_routh:-0} || ${check_evalB:-0} || ${check_evaliter:-0}))

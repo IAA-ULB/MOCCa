@@ -73,7 +73,6 @@ contains
     ! Exchange contribution
     CoulombExchange = coulomb_energy_exchange(Rin)
 #endif
-
     ! Pairing energy: can be used to check the validity of the calculation.
     ! It is summed by integrating Delta instead of the pairing densities.
     PairingEnergy = CalcPairingEnergy()
@@ -110,15 +109,16 @@ contains
       ! We correct the 'Skyrme' energy here, as the pairing energy was already
       ! summed in there. Hence, we subtract it and add the stabilised one.
       Skyrme = Skyrme - sum(PairDenEnergy) + sum(PairdenE_stab)
-#if ( $TAUPRESENT == 1 )
-      ! The stabilised pairing energy is already contained in
-      ! variational_energy (EnergyOfDensities applies the same correction
-      ! with the same factor); only the printed term needed updating.
-#else
-      variational_energy = Skyrme + sum(Kinetic)                        &
-      &                 + CoulombDirect + CoulombExchange
-#endif
     endif
+
+#if ( $TAUPRESENT == 0 )
+    ! The variational energy from the term evaluations above (after the
+    ! pairing-stabilisation correction of the Skyrme term). For
+    ! $TAUPRESENT == 1 builds, variational_energy was already set by
+    ! EnergyOfDensities, which applies the same stabilisation internally.
+    variational_energy = Skyrme + sum(Kinetic)                            &
+    &                 + CoulombDirect + CoulombExchange
+#endif
 
     call calcrigid(Rin)
 #if(PASTA == 0 && $FAM == 0 )
