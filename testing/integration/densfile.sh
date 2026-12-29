@@ -22,6 +22,13 @@
 #  - the pairing-density notice is printed by run 2
 #  - the density-only evaluation of the read densities reproduces the
 #    reference energy to 1 keV
+#  - consistency of ALL standalone HDF5 outputs of run 1 (density,
+#    potentials, snapshot, full restart): warm starts from the density,
+#    snapshot and full files give density-only energies agreeing to 1e-6
+#    MeV, and snapshot_check.py verifies the common metadata, the
+#    bit-identical density/potential datasets, the constraint fields,
+#    multipoles and energy attributes across the four files (skipped when
+#    h5py is unavailable)
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
@@ -72,7 +79,7 @@ osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='init'
-OutputFilename='ref'
+OutputFilename='ref.hdf5'
 writedensfile=.true.
 writepotfile=.true.
 writesnapshotfile=.true.
@@ -194,8 +201,39 @@ Eread3=$(grep "density-only evaluation" warm3.out | grep -oE '[-+]?[0-9]+([.][0-
 compare_floats $Eread3 $refE 0.001
 check_Eread3=$?
 
+# g) cross-file consistency through MOCCa itself: warm start from a copy of
+#    the FULL restart file (its file_type is 'wavefunction'; the reader
+#    accepts any file carrying /fields/densities + the common metadata).
+#    The printed density-only energy fingerprints the densities read: the
+#    density, snapshot and full files must agree to much better than the
+#    1 keV of the checks above, since they were all written from the same
+#    converged state.
+cp ref.hdf5 fullcopy.dens.hdf5
+sed "s/InputFilename='ref.dens.hdf5'/InputFilename='fullcopy.dens.hdf5'/" mocca2.data > mocca4.data
+if ! ./$exe < mocca4.data > warm4.out; then
+  echo "FAIL: the warm start from the full restart file failed; last lines:"
+  tail -20 warm4.out
+  exit 1
+fi
+Eread4=$(grep "density-only evaluation" warm4.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread4 $Eread  0.000001
+check_Eread4=$?
+compare_floats $Eread4 $Eread3 0.000001
+check_Eread4=$(($check_Eread4 || $?))
+
+# h) dataset-level consistency of all four files (skipped when h5py is
+#    unavailable; see snapshot_check.py)
+if python3 -c "import h5py, numpy" 2>/dev/null; then
+  cp ../snapshot_check.py .
+  python3 snapshot_check.py ref
+  check_h5=$?
+else
+  echo "NOTE: h5py not available; skipping the dataset-level consistency check."
+  check_h5=0
+fi
+
 # remove working directory and traces of these calculations
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3))
+exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3 || $check_Eread4 || $check_h5))
