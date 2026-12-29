@@ -386,7 +386,9 @@ contains
     &          '    omega_step       = ', f10.3, /,  &
     &          '    complex smearing = ' ,f10.3)
     6 format (' Pair energy cut:      ', /, &
-    &          '    E_cut =  ', f10.3, ' MeV')
+    &          '    qp_pair_energy_cut =  ', f10.3, ' MeV')
+    61 format (' Pair energy cut:      ', /, &
+    &          '    qp_pair_energy_cut =  off')
     ! 3 format ( ' Perturbing field:   ', /, &
     ! &          '    F = Q_', i1, i1,/, &
     ! &          '    neutron eff charge = ', f10.3, ' e', /, &
@@ -418,7 +420,11 @@ contains
 
     print 1
     print 2, omega_min, omega_max, omega_step, smear
-    if (qp_pair_energy_cut > 0) print 6, qp_pair_energy_cut
+    if (qp_pair_energy_cut > 0) then
+      print 6, qp_pair_energy_cut
+    else
+      print 61
+    endif
     if (XYtoF) then
       print 5
     else

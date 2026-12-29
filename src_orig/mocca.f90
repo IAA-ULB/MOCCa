@@ -1227,7 +1227,7 @@ $NTR      enddo
      use wavefunctions, only : ITS_ACTIVE, ITS_LOCKED, ITS_SACRIFICIAL
      use wavefunctions, only : nwt, nwn
      use pairing,       only : FermiEnergy
-     use scfiteration,  only : qp_pair_energy_cut
+     use scfiteration,  only : qp_pair_energy_cut, spectrum_batch
 
      integer, intent(in) :: iter
      integer             :: nlock
@@ -1237,6 +1237,12 @@ $NTR      enddo
 1    format(86('-'))
 
      print 1
+     if(qp_pair_energy_cut > 0) then
+        print '(a,f7.2,a,i4)', '  ecut ', qp_pair_energy_cut,           &
+             &                    '   batch ', spectrum_batch
+     else
+        print '(a,i4)', '  ecut off   batch ', spectrum_batch
+     endif
      nlock = count(iteration_status(1:nwt) == ITS_LOCKED)
      print '(a,i6,a,i5,3(a,i5))', ' Iter ', iter, '  nwt', nwt,               &
           &                    '  locked', nlock, '  active',                   &
