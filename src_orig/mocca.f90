@@ -634,12 +634,10 @@ contains
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      if (qp_pair_energy_cut > 0) then
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-        ! Certified pairing-window margin (pairing calculations): the
-        ! trimmed set must contain every state with a non-negligible
-        ! pairing occupation, else the trim silently drops pairing
-        ! content. The cutoff occupations die off over a few PairingMu
-        ! beyond the window edge pairingcut; demanding 10 PairingMu of
-        ! headroom puts the dropped tail states at v^2 below 1e-4.
+        ! The trimmed set of spwfs must contain every state with a non-negligible
+        ! pairing occupation content. The cutoff occupations die off over 
+        ! a few PairingMu beyond the window edge pairingcut; demanding 
+        ! 10 PairingMu of headroom puts the dropped tail states at v^2 below 1e-4.
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         do it=1,2
            if(qp_pair_energy_cut <= pairingcut(it)                            &
@@ -680,10 +678,6 @@ $NTR      enddo
      endif
 
      do iter=1, maxiter
-         ! Item 007, step 2: the fixed-block LOBPCG solve replaces the
-         ! heavy-ball ladder. It either converges - every residual below
-         ! sqrt(locking_treshold), uniformly - or errors out, so one pass
-         ! through the loop suffices.
          call start_timer(T_spectrum_solve)
          call spectrum_lobpcg_blocks(potentials,                            &
             &              (/ FermiEnergy(1) + qp_pair_energy_cut,              &
@@ -756,10 +750,8 @@ $NTR      enddo
      enddo
 
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     ! Certified straddle check (pitfall 022): the fixed spwf set must
-     ! span Fermi + qp_pair_energy_cut for both isospins, else trim_spectrum
-     ! would silently write an incomplete, self-consistent-looking
-     ! spectrum file. Fail loudly instead.
+     ! Check: the fixed spwf set must span Fermi + qp_pair_energy_cut for 
+     ! both isospins.
      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      if (qp_pair_energy_cut > 0) then
         ceiling_n = maxval(spenergies(1:nwn))
@@ -1233,10 +1225,6 @@ $NTR      enddo
      endif
 
      if(qp_pair_energy_cut > 0) then
-        ! Census split at the spectrum cutoff: the kept states carry
-        ! the solve's strict residual criterion, the overallocated tail
-        ! above the cutoff is converged loosely by design (the straddle
-        ! check certifies it).
         strict(1:nwn)     = spenergies(1:nwn) <                          &
          &                    FermiEnergy(1) + qp_pair_energy_cut
         strict(nwn+1:nwt) = spenergies(nwn+1:nwt) <                      &
