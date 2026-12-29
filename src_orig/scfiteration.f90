@@ -143,17 +143,30 @@ contains
     !3 format('   denmix= '            , f7.4)        
     4 format('   Preconfactor= '      , f7.4)
     5 format('   Kerker k0   = '      , f7.4)
-    6 format('   Spectrum sized to Fermi + ', f6.2, ' MeV by Chebyshev count, overallocation ', i4, ' spwfs/block')
+    6 format('   qp_pair_energy_cut = ', f7.2, ' MeV, spectrum_batch = ', i4, ' spwfs/block')
+    61 format('   qp_pair_energy_cut = off, spectrum_batch = ', i4, ' spwfs/block')
+    7 format('   mixingscheme = ', a12, ', mixstepsize = ', f7.4, ', memory = ', i4)
+    8 format('   Evolution: fixed-block LOBPCG on the frozen h; Strategy keyword not used.')
 
     print 1
     select case(trim(scfscheme))
     case('MEANFIELD')
-      print 2, ' Potential preconditioning'
+      print 2, "scfscheme = 'MEANFIELD'"
+      if(mixingscheme == 1) then
+        print 7, 'Anderson', mixstepsize, memory
+      else
+        print 7, 'none', mixstepsize, memory
+      endif
       print 4, preconfactor
       print 5, kerker_k0
     case('SPECTRUM')
-      print 2, ' Frozen-potential spectrum'
-      if(qp_pair_energy_cut > 0) print 6, qp_pair_energy_cut, spectrum_batch
+      print 2, "scfscheme = 'SPECTRUM'"
+      if(qp_pair_energy_cut > 0) then
+        print 6, qp_pair_energy_cut, spectrum_batch
+      else
+        print 61, spectrum_batch
+      endif
+      print 8
     end select
   end subroutine printscfiteration
 

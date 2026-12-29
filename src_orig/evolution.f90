@@ -306,6 +306,10 @@ contains
         9 format(' Subspace rotation          :   ACTIVE')
        10 format(' Subspace rotation          : INACTIVE')
        44 format(' Locking: dispersion treshold = ', es10.3)
+       45 format(' Stagnation fallback: lock after ', i5, ' iterations without new best')
+       46 format(' LOBPCG lock fraction = ', es10.3)
+       47 format(' Locking: off')
+       48 format(' Stagnation fallback: off')
         print 1
         print 2, adjustl(Strategy)
         print 31, maxiter, printiter, max_inner_iter
@@ -341,7 +345,17 @@ contains
             print 10
         endif
 
-        if(locking_treshold > 0) print 44, locking_treshold
+        if(locking_treshold > 0) then
+            print 44, locking_treshold
+            print 46, lobpcg_lock_fraction
+            if(stagnation_iter > 0) then
+                print 45, stagnation_iter
+            else
+                print 48
+            endif
+        else
+            print 47
+        endif
 
     end subroutine PrintEvolution
 
