@@ -733,7 +733,10 @@ $NTR      enddo
             ! dispersions with the honest spectrum before the final
             ! printout, and report the sorted spectrum tables.
             call start_timer(T_spectrum_ritz)
-            call spectrum_ritz(potentials)
+            call spectrum_ritz(potentials, (/ FermiEnergy(1)              &
+             &                                 + qp_pair_energy_cut,       &
+             &                                 FermiEnergy(2)              &
+             &                                 + qp_pair_energy_cut /))
             call stop_timer(T_spectrum_ritz)
 
             call update_spwf_properties_HF()
@@ -1204,20 +1207,18 @@ $NTR      enddo
    subroutine print_summary_spectrum(iter)
      !------------------------------------------------------------------
      ! Compact per-iteration banner of the frozen-potential spectrum
-     ! run: spwf census, progress of the locked ceilings toward the
-     ! Fermi + ecut target, heavy-ball diagnostics.
+     ! run: the run's sizing inputs, the kept/tail census against the
+     ! Fermi + ecut target, the ceilings' progress toward it, and the
+     ! residual quality of both classes.
      !------------------------------------------------------------------
 
-     use evolution,     only : gradientnorm, d2h, dt_states, mu_states
      use compilation,   only : dp
-     use wavefunctions, only : dispersions, spenergies, iteration_status
-     use wavefunctions, only : ITS_ACTIVE, ITS_LOCKED, ITS_SACRIFICIAL
+     use wavefunctions, only : dispersions, spenergies
      use wavefunctions, only : nwt, nwn
      use pairing,       only : FermiEnergy
      use scfiteration,  only : qp_pair_energy_cut, spectrum_batch
 
      integer, intent(in) :: iter
-     integer             :: nlock
      real(dp)            :: cn, cp
      logical             :: strict(nwt)
 
@@ -1230,55 +1231,36 @@ $NTR      enddo
      else
         print '(a,i4)', '  ecut off   batch ', spectrum_batch
      endif
-     nlock = count(iteration_status(1:nwt) == ITS_LOCKED)
-     print '(a,i6,a,i5,3(a,i5))', ' Iter ', iter, '  nwt', nwt,               &
-          &                    '  locked', nlock, '  active',                   &
-          &                  count(iteration_status(1:nwt) == ITS_ACTIVE),    &
-          &                  '  sacrificial',                                   &
-          &                  count(iteration_status(1:nwt) == ITS_SACRIFICIAL)
-     if(nlock > 0) then
-        cn = maxval(spenergies(1:nwn),                                          &
-             &          mask=iteration_status(1:nwn) == ITS_LOCKED)
-        cp = maxval(spenergies(nwn+1:nwt),                                      &
-             &          mask=iteration_status(nwn+1:nwt) == ITS_LOCKED)
-        print '(a,f10.3,a,f10.3,2(a,f10.3))',                                   &
-             &    '  locked ceilings (n,p)', cn, ' /', cp,                      &
-             &    '   target ', FermiEnergy(1) + qp_pair_energy_cut, ' /',            &
+
+     if(qp_pair_energy_cut > 0) then
+        ! Census split at the spectrum cutoff: the kept states carry
+        ! the solve's strict residual criterion, the overallocated tail
+        ! above the cutoff is converged loosely by design (the straddle
+        ! check certifies it).
+        strict(1:nwn)     = spenergies(1:nwn) <                          &
+         &                    FermiEnergy(1) + qp_pair_energy_cut
+        strict(nwn+1:nwt) = spenergies(nwn+1:nwt) <                      &
+         &                    FermiEnergy(2) + qp_pair_energy_cut
+        print '(a,i6,3(a,i6))', ' Iter ', iter, '  nwt ', nwt,           &
+             &    '  kept ', count(strict(1:nwt)), '  tail ',            &
+             &    count((.not.strict(1:nwt)))
+        cn = maxval(spenergies(1:nwn))
+        cp = maxval(spenergies(nwn+1:nwt))
+        print '(a,f10.3,a,f10.3,2(a,f10.3))',                            &
+             &    '  ceilings (n,p)', cn, ' /', cp,                      &
+             &    '   target ', FermiEnergy(1) + qp_pair_energy_cut, ' /', &
              &              FermiEnergy(2) + qp_pair_energy_cut
-     endif
-     print '(a,es10.2,a,es9.1)', '  gradn ', gradientnorm, '  D2H ', d2h
-     if(allocated(dt_states)) then
-        print '(a,es9.2,a,es9.2,a)', '  per-spwf dt in [ ',                        &
-             &    minval(dt_states), ' , ', maxval(dt_states), ' ]'
-        print '(a,es9.2,a,es9.2,a)', '  per-spwf mu in [ ',                        &
-             &    minval(mu_states), ' , ', maxval(mu_states), ' ]'
-     endif
-     if(any(iteration_status == ITS_ACTIVE)) then
-        if(qp_pair_energy_cut > 0) then
-           ! Dispersion quality split at the spectrum cutoff: the kept
-           ! states carry the solve's strict residual criterion, the
-           ! overallocated tail above the cutoff is converged loosely
-           ! by design (the straddle check certifies it).
-           strict(1:nwn)     = spenergies(1:nwn) <                              &
-            &                    FermiEnergy(1) + qp_pair_energy_cut
-           strict(nwn+1:nwt) = spenergies(nwn+1:nwt) <                          &
-            &                    FermiEnergy(2) + qp_pair_energy_cut
-           print '(a,es10.2)', '  max dispersion, kept states    ',             &
-                &    maxval(dispersions(1:nwt), mask=strict(1:nwt)              &
-                &                  .and. iteration_status(1:nwt) == ITS_ACTIVE)
-           if(any((.not.strict(1:nwt)) .and.                                    &
-                &            iteration_status(1:nwt) == ITS_ACTIVE))            &
-                &   print '(a,es10.2)',                                         &
-                &    '  max dispersion, tail states    ',                       &
-                &    maxval(dispersions(1:nwt), mask=(.not.strict(1:nwt))       &
-                &                                       .and.                   &
-                &            iteration_status(1:nwt) == ITS_ACTIVE)
-        else
-           print '(a,es10.2)', '  max active dispersion ',                      &
-                &    maxval(dispersions, mask=iteration_status == ITS_ACTIVE)
-        endif
+        if(count(strict(1:nwt)) > 0)                                     &
+             &   print '(a,es10.2)', '  max resid^2, kept states    ',   &
+             &                    maxval(dispersions(1:nwt),            &
+             &                           mask=strict(1:nwt))
+        if(any((.not.strict(1:nwt))))                                    &
+             &   print '(a,es10.2)', '  max resid^2, tail states    ',   &
+             &                    maxval(dispersions(1:nwt),            &
+             &                           mask=(.not.strict(1:nwt)))
      else
-        print '(a)', '  max active dispersion  - all lockable spwfs locked'
+        print '(a,i6,a,i6)', ' Iter ', iter, '  nwt ', nwt
+        print '(a,es10.2)', '  max resid^2  ', maxval(dispersions(1:nwt))
      endif
      print 1
      ! Flush the buffered piped stdout: a crashed run keeps the exact
@@ -1409,8 +1391,17 @@ $NTR      enddo
       !-----------------------------------------------------------------------------
       use geninfo, only : energy_prec, moment_prec, disp_prec, gradient_prec, &
            &              fermi_prec, angmom_prec, MPI_RANK
+      use compilation,   only : dp
+      use scfiteration,  only : scfscheme
+      use wavefunctions, only : dispersions, nwt
+      use evolution,     only : spectrum_strict, spectrum_tol_strict,       &
+           &                    spectrum_tol_tail
 
       integer, intent(in) :: iter
+      logical             :: spectrum_run
+      integer             :: nk, nt
+      real(KIND=dp)       :: kmax, tmax
+      logical             :: strict(nwt)
 
 1     format('----------------------------------')
 2     format('| Convergence criteria satisfied.|')
@@ -1422,17 +1413,44 @@ $NTR      enddo
 7     format('| dmu   < ', es10.3, 12x, ' | ')
 71    format('| dJz   < ', es10.3, 12x, ' | ')
 8     format('| Ending the iterative proces.   |')
+! Spectrum runs: name the criteria actually enforced (the LOBPCG
+! residual bounds per class and the straddle check), with their
+! realised maxima, not the SCF precisions.
+21    format('| Spectrum solve converged.      |')
+22    format('| Needed ', i4, ' LOBPCG passes.      |')
+23    format('| kept < ', es9.2, ' max ', es8.1, 2x, '|')
+24    format('| tail < ', es9.2, ' max ', es8.1, 2x, '|')
+25    format('| ', i4, ' kept /', i4, ' tail states    |')
+26    format('| Ceilings span Fermi+ecut.      |')
+
+      spectrum_run = (trim(scfscheme) == 'SPECTRUM')
 
       if (MPI_RANK == 0) then
          print 1
-         print 2
-         print 3, iter
-         print 4, energy_prec
-         print 5, moment_prec
-         print 6, disp_prec
-         print 61, gradient_prec
-         print 7, fermi_prec
-         print 71, angmom_prec
+         if (spectrum_run .and. allocated(spectrum_strict)) then
+            strict(1:nwt) = spectrum_strict(1:nwt)
+            nk = count(strict(1:nwt))
+            nt = nwt - nk
+            kmax = 0.0_dp ; tmax = 0.0_dp
+            if(nk > 0) kmax = sqrt(maxval(dispersions(1:nwt), mask=strict))
+            if(nt > 0) tmax = sqrt(maxval(dispersions(1:nwt),            &
+                 &                             mask=.not.strict))
+            print 21
+            print 22, iter
+            print 23, spectrum_tol_strict, kmax
+            print 25, nk, nt
+            print 24, spectrum_tol_tail, tmax
+            print 26
+         else
+            print 2
+            print 3, iter
+            print 4, energy_prec
+            print 5, moment_prec
+            print 6, disp_prec
+            print 61, gradient_prec
+            print 7, fermi_prec
+            print 71, angmom_prec
+         end if
          print 8
          print 1
       end if
