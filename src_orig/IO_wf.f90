@@ -1193,6 +1193,175 @@ module IO_wf
 
   end subroutine write_hdf5_fields
 
+  subroutine write_densfile_hdf5(ofn, R)
+    !-----------------------------------------------------------------------------
+    ! Write a standalone density (.dens.hdf5) file: the particle-hole
+    ! densities of R, plus the metadata needed to validate a warm start
+    ! from it (mesh, symmetries, system, functional).
+    !
+    ! NOTE: pairing densities (kappa-tilde) are NOT written: the density
+    ! file covers the particle-hole sector only. A calculation started
+    ! from this file re-determines its pairing field as usual. divJ is
+    ! not written either (it is a spwf-level quantity).
+    !
+    ! Input:
+    !   ofn : character, filename to write to (created or truncated)
+    !   R   : densityvector with the densities to be written
+    !-----------------------------------------------------------------------------
+    use HDF5
+    use HDF5_auxiliary, only : hdf5_write_attr_integer, hdf5_write_attr_double
+    use HDF5_auxiliary, only : hdf5_write_attr_char
+    use geninfo,        only : dx, dy, dz, protons, neutrons
+    use functional,     only : func_name, name_param
+    use densities,      only : write_ph_densities_hdf5, DensityVector
+
+    character(len=*), intent(in)      :: ofn
+    type(DensityVector), intent(in)   :: R
+    integer(HID_T)                    :: file_id, group_id, subgroup_id
+    integer                           :: h5ferr
+
+#if(USE_MPI > 0)
+    call stp('write_densfile_hdf5: density files are not implemented for MPI runs.')
+#endif
+
+    call h5open_f(h5ferr)
+    call h5fcreate_f(ofn, H5F_ACC_TRUNC_F, file_id, h5ferr)
+    if(h5ferr .ne. 0) call stp('Error creating density file '//trim(ofn)//'.')
+
+    call h5gcreate_f(file_id, 'fields', group_id, h5ferr)
+    call h5gcreate_f(file_id, 'fields/densities' , subgroup_id, h5ferr)
+    call h5gclose_f(subgroup_id, h5ferr)
+    call h5gclose_f(group_id, h5ferr)
+
+    call hdf5_write_attr_integer(file_id, 'densfile_version', 1)
+    call hdf5_write_attr_char(file_id, 'description',            &
+        &   'Particle-hole densities only: no pairing densities (kappa-tilde), no divJ')
+    call hdf5_write_attr_integer(file_id, 'nx', nx)
+    call hdf5_write_attr_integer(file_id, 'ny', ny)
+    call hdf5_write_attr_integer(file_id, 'nz', nz)
+    call hdf5_write_attr_double (file_id, 'dx', dx)
+    call hdf5_write_attr_double (file_id, 'dy', dy)
+    call hdf5_write_attr_double (file_id, 'dz', dz)
+    call hdf5_write_attr_double (file_id, 'neutrons', neutrons)
+    call hdf5_write_attr_double (file_id, 'protons',  protons)
+    ! Written at their full declared length: the reader reads buffers of
+    ! exactly these lengths, and hdf5_read_attr_char leaves anything past
+    ! the stored length untouched.
+    call hdf5_write_attr_char   (file_id, 'func_name', func_name)
+    call hdf5_write_attr_char   (file_id, 'name_param', name_param)
+    call hdf5_write_attr_char   (file_id, 'SYM_CODE', SYM_CODE)
+
+    call write_ph_densities_hdf5(file_id, R)
+
+    call h5fclose_f(file_id, h5ferr)
+    call h5close_f(h5ferr)
+
+  end subroutine write_densfile_hdf5
+
+  subroutine read_densfile_hdf5(ifn, R)
+    !-----------------------------------------------------------------------------
+    ! Read a standalone density (.dens.hdf5) file into the particle-hole
+    ! components of R, which must be allocated beforehand. The mesh, mesh
+    ! spacing, symmetry scenario, system and functional of the file must
+    ! match the running calculation; the pairing densities of R are left
+    ! untouched (they are not on the file).
+    !
+    ! Input:
+    !   ifn : character, filename to read from
+    ! Output:
+    !   R   : densityvector whose particle-hole densities are overwritten
+    !         with the ones on file; the charge density is reconstructed
+    !-----------------------------------------------------------------------------
+    use HDF5
+    use HDF5_auxiliary, only : hdf5_read_attr_integer, hdf5_read_attr_double
+    use HDF5_auxiliary, only : hdf5_read_attr_char
+    use geninfo,        only : dx, dy, dz, protons, neutrons
+    use functional,     only : func_name, name_param
+    use densities,      only : read_ph_densities_hdf5, DensityVector
+    use densities,      only : sx_rho, sy_rho, sz_rho
+    use vectors,        only : construct_charge_density
+
+    character(len=*), intent(in)      :: ifn
+    type(DensityVector), intent(inout):: R
+    integer(HID_T)                    :: file_id
+    integer                           :: h5ferr, file_nx, file_ny, file_nz
+    integer                           :: file_version
+    double precision                  :: file_dx, file_dy, file_dz
+    double precision                  :: file_neutrons, file_protons
+    character(len=20)                 :: file_func_name
+    character(len=30)                 :: file_name_param
+    character(len=26)                 :: file_sym_code
+    logical                           :: exists
+
+#if(USE_MPI > 0)
+    call stp('read_densfile_hdf5: density files are not implemented for MPI runs.')
+#endif
+
+    inquire(file=ifn, exist=exists)
+    if(.not. exists) then
+      call stp('The density file you asked for does not exist! \n' // 'Input: ' // trim(ifn))
+    endif
+
+    call h5open_f(h5ferr)
+    call h5fopen_f(ifn, H5F_ACC_RDONLY_F, file_id, h5ferr)
+    if(h5ferr .ne. 0) call stp('Error opening density file '//trim(ifn)//'.')
+
+    call hdf5_read_attr_integer(file_id, 'densfile_version', file_version)
+    if(file_version .ne. 1) then
+      call stp('Unknown density file version; regenerate the file with this version of MOCCa.')
+    endif
+
+    call hdf5_read_attr_integer(file_id, 'nx', file_nx)
+    call hdf5_read_attr_integer(file_id, 'ny', file_ny)
+    call hdf5_read_attr_integer(file_id, 'nz', file_nz)
+    if(file_nx .ne. nx .or. file_ny .ne. ny .or. file_nz .ne. nz) then
+      call stp('Density file mesh does not correspond to the requested mesh.')
+    endif
+
+    call hdf5_read_attr_double(file_id, 'dx', file_dx)
+    call hdf5_read_attr_double(file_id, 'dy', file_dy)
+    call hdf5_read_attr_double(file_id, 'dz', file_dz)
+    if(abs(file_dx-dx).gt.1.d-12 .or. abs(file_dy-dy).gt.1.d-12 &
+    &  .or. abs(file_dz-dz).gt.1.d-12) then
+      call stp('Density file mesh spacing does not correspond to the requested mesh.')
+    endif
+
+    call hdf5_read_attr_double(file_id, 'neutrons', file_neutrons)
+    call hdf5_read_attr_double(file_id, 'protons' , file_protons)
+    if(abs(file_neutrons-neutrons).gt.1.d-8 .or. abs(file_protons-protons).gt.1.d-8) then
+      call stp('Density file describes a different system (N,Z mismatch).')
+    endif
+
+    call hdf5_read_attr_char(file_id, 'func_name' , file_func_name , len(file_func_name ,kind=8))
+    call hdf5_read_attr_char(file_id, 'name_param', file_name_param, len(file_name_param,kind=8))
+    if(trim(file_func_name) .ne. trim(func_name) .or. trim(file_name_param) .ne. trim(name_param)) then
+      call stp('Density file was written for a different functional/parameterization.')
+    endif
+
+    ! Densities are stored on the symmetry wedge: no transformation of
+    ! densities is supported, so the symmetry scenario must match exactly.
+    call hdf5_read_attr_char(file_id, 'SYM_CODE', file_sym_code, len(file_sym_code,kind=8))
+    if(file_sym_code .ne. SYM_CODE) then
+      call stp('Density file symmetry does not correspond to this calculation; &
+      &density files cannot be symmetry-transformed.')
+    endif
+
+    call read_ph_densities_hdf5(file_id, R)
+    call h5fclose_f(file_id, h5ferr)
+    call h5close_f(h5ferr)
+
+    ! The charge density is not on the file (it is a folded quantity);
+    ! reconstruct it from the read particle densities.
+    call construct_charge_density(R, sx_rho, sy_rho, sz_rho)
+
+    print *, '***********************************************************'
+    print *, 'Densities read from file for the warm start: ', trim(ifn)
+    print *, 'NOTE: density files contain NO pairing densities;'
+    print *, '      the pairing field is re-determined by this run.'
+    print *, '***********************************************************'
+
+  end subroutine read_densfile_hdf5
+
   subroutine write_hdf5_multipoles(file_id)
     !------------------------------------------------------------------------------------
     ! Subroutine that writes all information on the multipole operators to 

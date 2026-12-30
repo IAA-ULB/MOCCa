@@ -180,8 +180,12 @@ contains
            &                   CalcEnergy, potentials
       use printing,      only: print_adv_spwf_properties
       use cranking,      only: updateAM
-      use IO,            only: potentials_from_file
+      use IO,            only: potentials_from_file, densities_from_file, densinput
+#if(USE_HDF5>0)
+      use IO_wf,         only: readHFBinfofile, read_densfile_hdf5
+#else
       use IO_wf,         only: readHFBinfofile
+#endif
       use momentsofinertia, only: setBelyaevProcedure
       use wavefunctions, only: allocate_memory_derivatives, deriveHF
 
@@ -229,6 +233,14 @@ contains
       ! Calculate the initial density vector
       call construct_canonical_basis(rho_pairing, kappa_pairing, rho_can, kappa_can)
       Density = densit(rho_can, kappa_pairing)
+
+      ! Density warm start: overwrite the particle-hole densities of the
+      ! seed with the ones from a standalone density file. NOTE: the
+      ! pairing densities are NOT read (density files do not carry them);
+      ! the pairing field was re-determined by SolvePairing above.
+#if(USE_HDF5>0)
+      if (densities_from_file) call read_densfile_hdf5(densinput, Density)
+#endif
 
       call CalculateMoments(Density, .true.)
       !=> vital to be called here,
