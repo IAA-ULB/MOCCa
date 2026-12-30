@@ -312,6 +312,28 @@ $DECLARATION
     real(KIND=dp)             :: stab(2)
     real(KIND=dp), intent(in) :: PairE(2)
   end function CompStabilisingFactor
+    module function EnergyOfDensities(Rin, routhian) result(E)
+    ! Side-effect-free (up to the EDF term bookkeeping written by
+    ! CompSkyrme) evaluation of the variational energy for the given
+    ! densities:
+    !   E = Skyrme EDF (pairing included, stabilised) + kinetic energy
+    !       from the kinetic density + Coulomb direct and exchange
+    !       + the self-consistent 1-body COM correction (COM1body=2,3).
+    ! The 2-body COM correction and the rotational/vibrational corrections
+    ! are NOT included: they are not functionals of the local densities.
+    ! The derived density components and the charge density of Rin are
+    ! recomputed from its value components; Rin need only carry
+    ! consistent value densities. Requires $TAUPRESENT == 1.
+    ! With routhian=.true., the constraint contributions are added on top,
+    ! i.e. the Routhian is returned instead of the bare variational
+    ! energy: the cranking term and the multipole-constraint term. These
+    ! are NOT functionals of the density alone: they use the constraint
+    ! Lagrange fields (Constraint_I_I) and cranking frequencies
+    ! (crankenergy_cut) of the running calculation.
+    real(KIND=dp)                   :: E
+    type(DensityVector), intent(inout) :: Rin
+    logical, intent(in), optional   :: routhian
+  end function EnergyOfDensities
     module subroutine verify_COM_motion()
   end subroutine verify_COM_motion
     module subroutine calcElectronEnergy()

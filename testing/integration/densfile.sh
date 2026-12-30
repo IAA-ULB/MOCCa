@@ -20,6 +20,15 @@
 #  - Total energy of run 2 (warm started)       = run 1 energy       1 keV
 #  - run 2 takes no more iterations than run 1
 #  - the pairing-density notice is printed by run 2
+#  - the density-only evaluation of the read densities reproduces the
+#    reference energy to 1 keV
+#  - consistency of ALL standalone HDF5 outputs of run 1 (density,
+#    potentials, snapshot, full restart): warm starts from the density,
+#    snapshot and full files give density-only energies agreeing to 1e-6
+#    MeV, and snapshot_check.py verifies the common metadata, the
+#    bit-identical density/potential datasets, the constraint fields,
+#    multipoles and energy attributes across the four files (skipped when
+#    h5py is unavailable)
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Useage
@@ -70,8 +79,10 @@ osc_freq = 0.2, 0.2, 0.2
 /
 &IO
 InputFilename='init'
-OutputFilename='ref'
+OutputFilename='ref.hdf5'
 writedensfile=.true.
+writepotfile=.true.
+writesnapshotfile=.true.
 /
 &MomentParam
 /
@@ -130,6 +141,21 @@ if ! ./$exe < mocca2.data > warm.out; then
   exit 1
 fi
 
+# Run the warm-started calculation from the SNAPSHOT file (same density
+# datasets, common metadata; a 'wavefunction' file would work the same way)
+sed "s/InputFilename='ref.dens.hdf5'/InputFilename='ref.snapshot.hdf5'/" mocca2.data > mocca3.data
+if ! ./$exe < mocca3.data > warm3.out; then
+  echo "FAIL: the snapshot warm-started calculation failed; last lines of its output:"
+  tail -20 warm3.out
+  exit 1
+fi
+for f in ref.pot.hdf5 ref.snapshot.hdf5; do
+  if [ ! -f $f ]; then
+    echo "FAIL: the file $f was not written."
+    exit 1
+  fi
+done
+
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Starting the checking
 # a) Total energy of the reference calculation
@@ -154,15 +180,60 @@ else
 fi
 
 # d) The pairing-density notice was printed
-if grep -q "density files contain NO pairing densities" warm.out; then
+if grep -q "NO pairing" warm.out; then
   check_notice=0
 else
   echo "FAIL: the pairing-density notice was not printed."
   check_notice=1
 fi
 
+# e) The density-only evaluation of the read densities (EnergyOfDensities,
+#    printed by the warm-started run) reproduces the reference energy to
+#    1 keV. The residual w.r.t. the SCF energy is the kinetic-energy
+#    discretisation difference between the tau-density and spwf
+#    evaluations (cf. the "E_fu - E_sp" line of the output).
+Eread=$(grep "density-only evaluation" warm.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread $refE 0.001
+check_Eread=$?
+
+# f) the snapshot-file warm start gives the same density-only energy
+Eread3=$(grep "density-only evaluation" warm3.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread3 $refE 0.001
+check_Eread3=$?
+
+# g) cross-file consistency through MOCCa itself: warm start from a copy of
+#    the FULL restart file (its file_type is 'wavefunction'; the reader
+#    accepts any file carrying /fields/densities + the common metadata).
+#    The printed density-only energy fingerprints the densities read: the
+#    density, snapshot and full files must agree to much better than the
+#    1 keV of the checks above, since they were all written from the same
+#    converged state.
+cp ref.hdf5 fullcopy.dens.hdf5
+sed "s/InputFilename='ref.dens.hdf5'/InputFilename='fullcopy.dens.hdf5'/" mocca2.data > mocca4.data
+if ! ./$exe < mocca4.data > warm4.out; then
+  echo "FAIL: the warm start from the full restart file failed; last lines:"
+  tail -20 warm4.out
+  exit 1
+fi
+Eread4=$(grep "density-only evaluation" warm4.out | grep -oE '[-+]?[0-9]+([.][0-9]+)?' | tail -1)
+compare_floats $Eread4 $Eread  0.000001
+check_Eread4=$?
+compare_floats $Eread4 $Eread3 0.000001
+check_Eread4=$(($check_Eread4 || $?))
+
+# h) dataset-level consistency of all four files (skipped when h5py is
+#    unavailable; see snapshot_check.py)
+if python3 -c "import h5py, numpy" 2>/dev/null; then
+  cp ../snapshot_check.py .
+  python3 snapshot_check.py ref
+  check_h5=$?
+else
+  echo "NOTE: h5py not available; skipping the dataset-level consistency check."
+  check_h5=0
+fi
+
 # remove working directory and traces of these calculations
 teardown_test_env
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Return exit code 1 if any of the checks failed
-exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice))
+exit $(($mocca_check || $check_E || $check_Ew || $check_iter || $check_notice || $check_Eread || $check_Eread3 || $check_Eread4 || $check_h5))

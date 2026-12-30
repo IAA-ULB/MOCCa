@@ -1182,6 +1182,108 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
     Fhistory(1)    = FreeEner
     SpwfHistory(1) = SpwfEnergy
  end subroutine update_E_history
+
+
+  module function EnergyOfDensities(Rin, routhian) result(E)
+    !---------------------------------------------------------------------------
+    ! Side-effect-free (up to the EDF term bookkeeping written by
+    ! CompSkyrme) evaluation of the variational energy for the given
+    ! densities:
+    !
+    !   E = Skyrme EDF (pairing included, stabilised) + kinetic energy
+    !       from the kinetic density + Coulomb direct and exchange energy
+    !       + the self-consistent 1-body COM correction (COM1body = 2, 3).
+    !
+    ! The 2-body COM correction and the rotational/vibrational corrections
+    ! are NOT included: they are not functionals of the local densities.
+    ! With routhian=.true., the constraint contributions of the running
+    ! calculation are added on top (the Routhian instead of the energy).
+    !
+    ! The derived density components (gradients/laplacians) and the charge
+    ! density of Rin are recomputed from its value components, so Rin need
+    ! only carry consistent value densities. Requires a functional with a
+    ! kinetic density ($TAUPRESENT); the Hartree potential is solved for
+    ! the given density, not taken from the SCF state. The module-level
+    ! pairing stabilisation factor (PairstabFactor) is not touched: the
+    ! stabilised pairing energy is computed with a local factor.
+    !---------------------------------------------------------------------------
+    use Coulombmod, only: solve_coulomb, coulomb_energy_direct, coulomb_energy_exchange
+    use densities,  only: derive_densities, sx_rho, sy_rho, sz_rho
+    use vectors,    only: construct_charge_density
+
+    real(KIND=dp)                      :: E
+    type(DensityVector), intent(inout) :: Rin
+    logical, intent(in), optional      :: routhian
+
+    real(KIND=dp)                      :: S, T_even, T_odd, PE(2), Kin(2)
+    real(KIND=dp)                      :: stab(2), COM1(2), Butler_t, Butler_f
+    type(PotentialVector)              :: Floc
+
+    ! Consistency of the derived densities and of the charge density
+    call derive_densities(Rin)
+    call construct_charge_density(Rin, sx_rho, sy_rho, sz_rho)
+
+    ! Hartree potential for this density, in a local potential vector
+    call solve_coulomb(Rin, Floc, sx_rho, sy_rho, sz_rho)
+
+    ! The Skyrme EDF (incl. the pairing energy from the densities, PE)
+    call CompSkyrme(Rin, Floc, S, T_even, T_odd, PE)
+
+    ! Pairing stabilisation: same correction as CalcEnergy applies, but
+    ! with a local factor (module PairstabFactor is left alone)
+    if (PairingType /= 0 .and.                                            &
+    &   (abs(Estabp) .gt. 1.d-10 .or. abs(Estabn) .gt. 1.d-10)) then
+      stab = CompStabilisingFactor(PE)
+      S    = S - sum(PE) + sum(PE*(1.0_dp - stab))
+    endif
+
+    ! Kinetic energy from the kinetic density
+#if( $TAUPRESENT == 1 )
+    Kin = CompKinetic_density(Rin)
+#else
+    call stp('EnergyOfDensities: the functional has no kinetic density; &
+    &the energy cannot be evaluated from the densities alone.')
+    Kin = 0.0_dp
+#endif
+
+    ! Coulomb energy
+    E = coulomb_energy_direct(Rin, Floc) + coulomb_energy_exchange(Rin)
+
+    ! The self-consistent 1-body COM correction (COM1body = 2, 3); for
+    ! COM1body = 1 the correction is perturbative and not included here.
+    COM1 = 0.0_dp
+    select case(COM1body)
+    case(2)
+      COM1 = - Kin*nucleonmass/ &
+      &       (neutrons*nucleonmass(1) + protons*nucleonmass(2))
+    case(3)
+      Butler_t = (1.5d0*(neutrons + protons))**(1.d0/3.d0)
+      Butler_f = 2.d0/(Butler_t + 1.d0/(3*Butler_t))
+      COM1 = - Kin*nucleonmass*Butler_f/ &
+      &        (neutrons*nucleonmass(1) + protons*nucleonmass(2))
+    end select
+
+    E = S + sum(Kin) + E + sum(COM1)
+
+    ! Optionally the constraint contributions, i.e. the Routhian instead
+    ! of the bare variational energy: the cranking term and the
+    ! multipole-constraint term, assembled exactly as in CalcEnergy.
+    ! These use the constraint Lagrange fields and the cranking
+    ! frequencies of the RUNNING calculation; they are not functionals of
+    ! the density alone.
+    if (present(routhian)) then
+      if (routhian) then
+        if (allocated(Constraint_I_I)) then
+          E = E - sum(crankenergy_cut)/2.0_dp &
+          &       + sum(Constraint_I_I(:,1:2) * Rin%D_I_I(:,1:2))*dv/2.0_dp
+        else
+          E = E - sum(crankenergy_cut)/2.0_dp
+        endif
+      endif
+    endif
+
+  end function EnergyOfDensities
+
  
 
 end submodule functional_energy

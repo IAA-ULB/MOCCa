@@ -177,7 +177,7 @@ contains
       use densities,     only: Density, densit, construct_canonical_basis
       use moments,       only: CalculateMoments, adapt_COM
       use functional,    only: potentials_read,calcPotentials,           &
-           &                   CalcEnergy, potentials
+           &                   CalcEnergy, potentials, EnergyOfDensities
       use printing,      only: print_adv_spwf_properties
       use cranking,      only: updateAM
       use IO,            only: potentials_from_file, densities_from_file, densinput
@@ -188,8 +188,10 @@ contains
 #endif
       use momentsofinertia, only: setBelyaevProcedure
       use wavefunctions, only: allocate_memory_derivatives, deriveHF
+      use compilation,   only: dp
 
       integer :: scheme, ifail
+      real(dp) :: E_read
 
 #if(USE_MPI > 0)
       integer :: mpi_err
@@ -239,7 +241,14 @@ contains
       ! pairing densities are NOT read (density files do not carry them);
       ! the pairing field was re-determined by SolvePairing above.
 #if(USE_HDF5>0)
-      if (densities_from_file) call read_densfile_hdf5(densinput, Density)
+      if (densities_from_file) then
+        call read_densfile_hdf5(densinput, Density)
+        ! Recompute the derived densities from the read values, and print
+        ! the energy of the read densities as evaluated from the densities
+        ! alone (pure density functional; no spwf information involved).
+        E_read = EnergyOfDensities(Density)
+        print *, ' Energy of the read densities (density-only evaluation): ', E_read
+      endif
 #endif
 
       call CalculateMoments(Density, .true.)

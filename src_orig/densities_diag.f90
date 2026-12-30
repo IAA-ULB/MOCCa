@@ -330,15 +330,7 @@ $MPIDEN
     ! Calculation of the 'derived' densities, densities obtainable by 
     ! deriving other ones. 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-    call start_timer(T_den_der)
-    do it=1,2
-$DERIVATION
-    enddo  
-    call stop_timer(T_den_der)
-
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-    ! Calculate the densities in isospin representation 
-$ISOSPINCOUPL
+    call derive_densities(R)
 
     R%divJ(:,3) = R%divJ(:,1) + R%divJ(:,2)
     R%divJ(:,4) = R%divJ(:,1) - R%divJ(:,2)
@@ -348,6 +340,33 @@ $ISOSPINCOUPL
 
     call stop_timer(T_densities)
 end function densit
+
+  module subroutine derive_densities(R)
+    !---------------------------------------------------------------------------
+    ! Recompute all derived (gradient/laplacian) density components of R
+    ! from its value components, via the derivative routines. Called by
+    ! densit; public so that density vectors assembled by hand (e.g. read
+    ! from a density file) can be made self-consistent.
+    !
+    ! In builds that accumulate the derived densities from the spwfs
+    ! instead (DENSUM=1), the marker below is empty and this routine does
+    ! nothing: there the derived components are filled during the spwf
+    ! sweep of densit and cannot be recomputed from the values alone.
+    !---------------------------------------------------------------------------
+    use timing, only: start_timer, stop_timer, T_den_der
+
+    type(DensityVector), intent(inout) :: R
+    integer                            :: it
+
+    call start_timer(T_den_der)
+    do it=1,2
+$DERIVATION
+    enddo
+    call stop_timer(T_den_der)
+
+    ! Calculate the densities in isospin representation
+$ISOSPINCOUPL
+  end subroutine derive_densities
 
 
 end submodule densities_diag
