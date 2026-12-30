@@ -41,6 +41,7 @@ contains
       use geninfo,       only: MPI_RANK
       use IO,            only: ReadInput, PrintInput, write_advanced_output
       use IO,            only: readwavefunction, outputfilename, writewavefunction
+      use IO,            only: EvaluateOnly
       use fission_MOI,   only: calc_collective_inertia, print_collective_inertia
       use fission_MOI,   only: N_inertia
       use version,       only: print_header
@@ -109,6 +110,21 @@ contains
       call run_mean_field(iteration, iomsg)
       call stop_timer(T_scf)
       !------------------------------------------------------------------------------
+      ! In standalone evaluation mode the mean-field state was set up and
+      ! printed; nothing was iterated and there is nothing to analyse or
+      ! write.
+      if (EvaluateOnly) then
+#if(USE_MPI > 0)
+         call MPI_Barrier(MPI_COMM_WORLD, mpi_err)
+#endif
+         call stop_timer(T_MOCCa)
+         call print_all_timers()
+#if(USE_MPI > 0)
+         call mpi_finalize(mpi_err)
+#endif
+         return
+      end if
+      !------------------------------------------------------------------------------
       ! Perform analysis on the final many-body state
       ! (i) calculate and print the collective moment of inertias
       if (N_inertia > 0) then
@@ -149,13 +165,22 @@ contains
      !   iomsg: character, message about convergence
      !----------------------------------------------------------------------------
      use scfiteration, only : scfscheme
+     use IO,           only : EvaluateOnly
 
      integer, intent(out)           :: iter
      character(len=99), intent(out) :: iomsg
 
      ! 1. set-up phase, construction of the starting point
      call set_up_mean_field()
-     ! 2. Iteration phase, start of iterations
+     ! 2. Iteration phase, start of iterations. In standalone evaluation
+     !    mode the set-up printed the energies and moments of the state
+     !    read from the density file; stop before any SCF iteration.
+     if (EvaluateOnly) then
+        iter  = 0
+        iomsg = 'EvaluateOnly: standalone evaluation, no SCF iterations.'
+        print *, ' MOCCA-EVALUATION: standalone evaluation finished; no SCF iterations performed.'
+        return
+     endif
      if(scfscheme /= 2) then
         call iterate_mean_field(iter, iomsg)
      else
@@ -177,9 +202,10 @@ contains
       use densities,     only: Density, densit, construct_canonical_basis
       use moments,       only: CalculateMoments, adapt_COM
       use functional,    only: potentials_read,calcPotentials,           &
-           &                   CalcEnergy, potentials
+           &                   CalcEnergy, potentials, EnergyOfDensities,&
+           &                   Constraint_I_I
       use printing,      only: print_adv_spwf_properties
-      use cranking,      only: updateAM
+      use cranking,      only: updateAM, crankenergy_cut
       use IO,            only: potentials_from_file, densities_from_file, densinput
 #if(USE_HDF5>0)
       use IO_wf,         only: readHFBinfofile, read_densfile_hdf5
@@ -188,8 +214,11 @@ contains
 #endif
       use momentsofinertia, only: setBelyaevProcedure
       use wavefunctions, only: allocate_memory_derivatives, deriveHF
+      use compilation,   only: dp
 
       integer :: scheme, ifail
+      real(dp) :: E_read, Routhian_read
+      real(dp), allocatable :: Constraint_fields_read(:,:)
 
 #if(USE_MPI > 0)
       integer :: mpi_err
@@ -239,7 +268,14 @@ contains
       ! pairing densities are NOT read (density files do not carry them);
       ! the pairing field was re-determined by SolvePairing above.
 #if(USE_HDF5>0)
-      if (densities_from_file) call read_densfile_hdf5(densinput, Density)
+      if (densities_from_file) then
+        call read_densfile_hdf5(densinput, Density, Constraint_fields_read)
+        ! Recompute the derived densities from the read values, and print
+        ! the energy of the read densities as evaluated from the densities
+        ! alone (pure density functional; no spwf information involved).
+        E_read = EnergyOfDensities(Density)
+        print *, ' Energy of the read densities (density-only evaluation): ', E_read
+      endif
 #endif
 
       call CalculateMoments(Density, .true.)
@@ -284,6 +320,32 @@ contains
       !---------------------------------------------------------------------------
       ! Calculate the energy WITH all the expensive parts included.
       call CalcEnergy(Density, Potentials, .true.)
+      !---------------------------------------------------------------------------
+      ! The Routhian of the read densities, evaluated from the densities
+      ! alone. When the input file carried constraint Lagrange fields
+      ! (a snapshot or full restart file), they are passed explicitly: the
+      ! Routhian then corresponds to the constraint state of the
+      ! calculation that wrote the file, and must agree with the converged
+      ! Routhian of that calculation. Without constraint fields in the
+      ! file, the multipliers at iteration 0 are the input ones; the
+      ! Routhian is printed only when the constraint/cranking state is
+      ! nontrivial.
+#if(USE_HDF5>0)
+      if (densities_from_file) then
+        if (allocated(Constraint_fields_read)) then
+          Routhian_read = EnergyOfDensities(Density, routhian=.true.,     &
+          &              constraint_fields=Constraint_fields_read)
+          print *, ' Routhian of the read densities (density-only evaluation): ',&
+          &        Routhian_read
+        elseif (any(abs(crankenergy_cut) > 0.0_dp) .or.                   &
+        &       (allocated(Constraint_I_I) .and.                           &
+        &        any(Constraint_I_I(:,1:2) /= 0.0_dp))) then
+          Routhian_read = EnergyOfDensities(Density, routhian=.true.)
+          print *, ' Routhian of the read densities (density-only evaluation): ',&
+          &        Routhian_read
+        endif
+      endif
+#endif
       call calc_avg_gap()
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! Initial printout

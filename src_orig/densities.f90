@@ -196,6 +196,16 @@ integer, parameter :: kcach = 32
       type(DensityVector)       :: R
     end function densit
 
+    module subroutine derive_densities(R)
+      ! Recompute all derived (gradient/laplacian) density components of R
+      ! from its value components, and build the isospin representation
+      ! (components 3,4) of every density. Called by densit; public so that
+      ! density vectors assembled by hand (e.g. read from a density file)
+      ! can be made self-consistent. No-op for the derived components in
+      ! builds where those are accumulated from the spwfs instead.
+      type(DensityVector), intent(inout) :: R
+    end subroutine derive_densities
+
     module subroutine densit_offdiag(rho, kappa_plus, kappa_minus, Rs, Ra, R_pp_plus, R_pp_minus)
       complex(KIND=dp), intent(in)     :: rho(:,:), kappa_plus(:,:), kappa_minus(:,:)
       type(DensityVector), intent(out) :: Rs, Ra, R_pp_plus, R_pp_minus

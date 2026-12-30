@@ -727,6 +727,41 @@ contains
 
   end subroutine hdf5_read_dataset_2d
 
+  subroutine hdf5_read_attr_char_alloc(id, name, attribute)
+    !----------------------------------------------------------------------------
+    ! Reads a character scalar attribute into an allocatable string sized to
+    ! the attribute's stored length. Unlike hdf5_read_attr_char with a
+    ! caller-chosen buffer length, this is robust w.r.t. attributes written
+    ! with any (trimmed or padded) length: nothing past the stored length is
+    ! ever looked at, so no garbage can leak into the comparison.
+    !----------------------------------------------------------------------------
+    integer(hid_t), intent(in)      :: id
+    character(len=*), intent(in)    :: name
+    character(len=:), allocatable, intent(out) :: attribute
+    integer(HID_T)                  :: attribute_id, type_id
+    integer(size_t)                 :: alen
+    integer                         :: error
+    Integer(hsize_t), dimension(1)  :: dims
+    character(len=:), allocatable   :: buf
+
+    call h5aopen_name_f(id, name, attribute_id, error)
+    if (error/=0) call report_hdf5_error(id, name, 'reading')
+    call h5aget_type_f(attribute_id, type_id, error)
+    if (error/=0) call report_hdf5_error(id, name, 'reading')
+    call h5tget_size_f(type_id, alen, error)
+    if (error/=0) call report_hdf5_error(id, name, 'reading')
+
+    dims(1) = 1
+    buf = repeat(' ', int(alen))
+    call h5aread_f(attribute_id, type_id, buf, dims, error)
+    if (error/=0) call report_hdf5_error(id, name, 'reading')
+    attribute = buf
+
+    call h5aclose_f(attribute_id, error)
+    call h5tclose_f(type_id, error)
+    if (error/=0) call report_hdf5_error(id, name, 'reading')
+  end subroutine hdf5_read_attr_char_alloc
+
   subroutine report_hdf5_error(id, name, operation)
     !----------------------------------------------------------------------------
     ! This routine reports an HDF5 error with some additional information
