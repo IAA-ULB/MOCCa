@@ -38,6 +38,7 @@ module fam
   use fission_MOI
   use evolution
   use pairing
+  use scfiteration, only : qp_pair_energy_cut
 
   implicit none
 
@@ -384,6 +385,10 @@ contains
     &          '    omega_max        = ', f10.3, /,  &
     &          '    omega_step       = ', f10.3, /,  &
     &          '    complex smearing = ' ,f10.3)
+    6 format (' Pair energy cut:      ', /, &
+    &          '    qp_pair_energy_cut =  ', f10.3, ' MeV')
+    61 format (' Pair energy cut:      ', /, &
+    &          '    qp_pair_energy_cut =  off')
     ! 3 format ( ' Perturbing field:   ', /, &
     ! &          '    F = Q_', i1, i1,/, &
     ! &          '    neutron eff charge = ', f10.3, ' e', /, &
@@ -415,6 +420,11 @@ contains
 
     print 1
     print 2, omega_min, omega_max, omega_step, smear
+    if (qp_pair_energy_cut > 0) then
+      print 6, qp_pair_energy_cut
+    else
+      print 61
+    endif
     if (XYtoF) then
       print 5
     else
@@ -914,6 +924,7 @@ contains
     complex(KIND=dp), intent(in)  :: dH(nwt,nwt,2) 
 
     integer       :: i, j, si, si2, N, N2, B, T, degeneracy
+    real(KIND=dp) :: E_sum, E_diff
 
     if (fam_verbose > 1) print *, "calculate_XY :: update X and Y"
 
@@ -937,8 +948,16 @@ contains
           if(rho_can(si+j) < 1d-6) cycle  ! skip if j is not a hole state
           do i = 1, T
             if(abs(degeneracy - rho_can(si+i)) < 1d-6) cycle  ! skip if i is not a particle state
-            X(si+i,si+j) = X(si+i,si+j) / (spenergies(si+i) - spenergies(si+j) - CMPLX(omega_fam,smear,KIND=dp) )
-            Y(si+i,si+j) = Y(si+i,si+j) / (spenergies(si+i) - spenergies(si+j) + CMPLX(omega_fam,smear,KIND=dp) )
+
+            ! apply energy cut if set
+            E_diff = spenergies(si+i) - spenergies(si+j)
+            if (qp_pair_energy_cut > 0 .and. E_diff > qp_pair_energy_cut) then
+              X(si+i,si+j) = 0.0_dp
+              Y(si+i,si+j) = 0.0_dp
+            else
+              X(si+i,si+j) = X(si+i,si+j) / (E_diff - CMPLX(omega_fam,smear,KIND=dp) )
+              Y(si+i,si+j) = Y(si+i,si+j) / (E_diff + CMPLX(omega_fam,smear,KIND=dp) )
+            endif
           enddo
         enddo
         si = si+T
@@ -959,9 +978,16 @@ contains
           do i = 1, T
 
             ! fetch qpenergies from second half (si2 + T), i.e. positive qp spectrum 
+            E_sum = qpenergies(si2+T+i) + qpenergies(si2+T+j)
 
-            X(si+i,si+j) = X(si+i,si+j) / (qpenergies(si2+T+i) + qpenergies(si2+T+j) - CMPLX(omega_fam,smear,KIND=dp) )
-            Y(si+i,si+j) = Y(si+i,si+j) / (qpenergies(si2+T+i) + qpenergies(si2+T+j) + CMPLX(omega_fam,smear,KIND=dp) )
+            ! apply energy cut if set
+            if (qp_pair_energy_cut > 0 .and. E_sum > qp_pair_energy_cut) then
+              X(si+i,si+j) = 0.0_dp
+              Y(si+i,si+j) = 0.0_dp
+            else
+              X(si+i,si+j) = X(si+i,si+j) / (E_sum - CMPLX(omega_fam,smear,KIND=dp) )
+              Y(si+i,si+j) = Y(si+i,si+j) / (E_sum + CMPLX(omega_fam,smear,KIND=dp) )
+            endif
           enddo
         enddo
         si  = si  +   T ! move start index by size of IP block 
@@ -993,6 +1019,7 @@ contains
     complex(KIND=dp), intent(out) :: F(:,:,:) ! induced external field F in QP basis
 
     integer       :: i, j, si, si2, N, N2, B, T, degeneracy
+    real(KIND=dp) :: E_sum, E_diff
 
     if (fam_verbose > 1) print *, "compute_F_from_XYdH ::"
 
@@ -1014,8 +1041,15 @@ contains
           do i = 1, T
             if(abs(degeneracy - rho_can(si+i)) < 1d-6) cycle  ! skip if i is not a particle state
 
-            F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (spenergies(si+i) - spenergies(si+j) - omega )
-            F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (spenergies(si+i) - spenergies(si+j) + omega )
+            ! apply energy cut if set
+            E_diff = spenergies(si+i) - spenergies(si+j)
+            if (qp_pair_energy_cut > 0 .and. E_diff > qp_pair_energy_cut) then
+              F(si+i,si+j,1) = 0.0_dp
+              F(si+i,si+j,2) = 0.0_dp
+            else
+              F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (E_diff - omega )
+              F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (E_diff + omega )
+            endif
           enddo
         enddo
         si = si+T
@@ -1037,9 +1071,16 @@ contains
           do i = 1, T
 
             ! fetch qpenergies from second half (si2 + T), i.e. positive qp spectrum 
+            E_sum = qpenergies(si2+T+i) + qpenergies(si2+T+j)
 
-            F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (qpenergies(si2+T+i) + qpenergies(si2+T+j) - omega )
-            F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (qpenergies(si2+T+i) + qpenergies(si2+T+j) + omega )
+            ! apply energy cut if set
+            if (qp_pair_energy_cut > 0 .and. E_sum > qp_pair_energy_cut) then
+              F(si+i,si+j,1) = 0.0_dp
+              F(si+i,si+j,2) = 0.0_dp
+            else
+              F(si+i,si+j,1) = F(si+i,si+j,1) - X(si+i,si+j) * (E_sum - omega )
+              F(si+i,si+j,2) = F(si+i,si+j,2) - Y(si+i,si+j) * (E_sum + omega )
+            endif
           enddo
         enddo
         si  = si  +   T ! move start index by size of IP block 

@@ -1,0 +1,61 @@
+####################################################################
+#  LUCIA make include file.                                        #
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -#
+#  For use with the Cray GNU programming environment: gfortran     #
+#  through the ftn wrapper, linking libsci (craype auto-links it). #
+#  Route around the crayftn throughput gap (build-hpc item 067);   #
+#  gfortran solves the Pb208 20^3 count phase in <5 min single-    #
+#  threaded at -O0 where crayftn -O3 on 8 threads took >70 min.    #
+#                                                                  #
+#  Requires the modules                                            #
+#  - PrgEnv-gnu   (ftn -> gfortran, libsci linked automatically)   #
+#  - cray-python  (Hephaestos)                                     #
+#  - cray-hdf5    (only if USE_HDF5 = 1; verify the module name    #
+#    and the -hdf5 link flag on the cluster before enabling)       #
+#                                                                  #
+#  Status: DRAFT - module names and the libsci/OpenMP link flags   #
+#  need verification on LUCIA. Nothing here is machine-tuned yet.  #
+#                                                                  #
+#  Tested on:                                                      #
+#  - (none yet)                                                    #
+####################################################################
+# Directory names  (will be created if they don't exist)
+EXEC_DIR    =  exec
+MF_SRC_DIR  =   src
+MF_OBJ_DIR  =   obj
+MF_MOD_DIR  =   mod
+FAM_SRC_DIR =   src_fam
+FAM_OBJ_DIR =   obj_fam
+FAM_MOD_DIR =   mod_fam
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# Python interpreter with which to invoke Hephaestos
+PYTHON_CMD  = python3
+
+# Direct compiler options
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+CXX       = ftn
+OPTFLAGS  = -O2 -fopenmp
+CXXFLAGS  =
+MODFLAG   = -J
+PREPFLAG  = -cpp
+
+# DEBUGFLAGS : debugging flags to pass to the compiler
+DEBUG_LEVEL = 0
+
+# USE_MPI    : whether (1) or not (0) to compile with MPI support
+USE_MPI   = 0
+
+# Linking options
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# USE_HDF5    :  have the executable offer HDF5 support or not
+# HDF5_LIB    :  linking statements for the HDF5 library
+# LINEAR_ALGEBRA_LIB : linking statements for (Sca)LAPACK and BLAS.
+#                      Empty: with PrgEnv-gnu, ftn links libsci
+#                      (ScaLAPACK/BLAS) automatically.
+USE_HDF5           = 0
+HDF5_LIB           =
+LINEAR_ALGEBRA_LIB =
+
+# OpenMP preprocessor flag (timing.f90 omp_lib guard, Makefile DIRECTIVES)
+USE_OpenMP = 1

@@ -39,17 +39,33 @@ module SCFiteration
   use geninfo, only : MPI_RANK
   use mpi_f08, only : MPI_Bcast, MPI_COMM_WORLD, MPI_INTEGER, MPI_REAL8
 #endif
+  use geninfo,   only : to_upper
 
   implicit none
   
   !-----------------------------------------------------------------------------
   ! Determine the SCF-evolution scheme
-  !  (0) => Preconditioning of necessary potentials  (here F_I_I)
-  !  (1) => Linear mixing of the necessary densities (here D_I_I)
-  !  (2) => No updates of potentials/densities at all, pure evolution of spwfs.
-  !
-  ! Note: (1) does not work at the moment!
-  integer  :: scfscheme = 0
+  !  'MEANFIELD'  => SCF iteration: update the potentials from the
+  !                  densities (with potential preconditioning)
+  !  'SPECTRUM'   => No updates of potentials/densities at all: evolve the
+  !                  spwfs on frozen potentials to diagonalize h and grow
+  !                  the spwf space to the spectrum cutoff.
+  character(len=20) :: scfscheme = 'MEANFIELD'
+  !-----------------------------------------------------------------------------
+  ! Pair energy cut, in MeV. One flag drives the energy selection of both the
+  ! ground state and the linear response:
+  !   SPECTRUM scheme : the spwf set is sized and solved up to FermiEnergy +
+  !                     qp_pair_energy_cut per symmetry block and isospin
+  !                     (plus an overallocation of spectrum_batch states).
+  !   FAM response    : pairs with an excitation energy above the cut are
+  !                     excluded by zeroing their X, Y amplitudes; with
+  !                     pairing (QFAM) the excitation energy is the
+  !                     quasiparticle energy sum E_i + E_j, without
+  !                     pairing (FAM) the particle-hole difference
+  !                     spenergies(i) - spenergies(j).
+  !   qp_pair_energy_cut <= 0 : no cut applied.
+  real(dp)  :: qp_pair_energy_cut = -1.0
+  integer   :: spectrum_batch = 5
   !-----------------------------------------------------------------------------
   ! Determine what to do with mixing of the potentials
   integer  :: mixingscheme = 0
@@ -70,7 +86,8 @@ contains
 #endif
 
     namelist /scfiteration/ preconfactor, mixingscheme,mixstepsize, memory, &
-    &                       kerker_k0, scfscheme
+    &                       kerker_k0, scfscheme,                          &
+    &                       qp_pair_energy_cut, spectrum_batch
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Only the very first MPI rank reads the input
@@ -82,24 +99,36 @@ contains
       endif
 
       ! Sanity checks
-      if((scfscheme .lt. 0) .or. (scfscheme.gt.2)) then
-        call stp('Invalid scfscheme value.')
+      scfscheme = to_upper(adjustl(scfscheme))
+      select case(trim(scfscheme))
+      case('MEANFIELD','SPECTRUM')
+      case default
+        call stp("Invalid scfscheme value : use 'MEANFIELD' or 'SPECTRUM'.")
+      end select
+
+      if(locking_treshold > 0 .and. trim(scfscheme) /= 'SPECTRUM') then
+         call stp('Locking is not compatible with evolving potentials.')
       endif
 
-      if(locking_treshold > 0 .and. scfscheme .ne. 2) then
-         call stp('Locking is not compatible with evolving potentials.')
+      if(qp_pair_energy_cut > 0 .and. trim(scfscheme) /= 'SPECTRUM') then
+         print *, 'WARNING: qp_pair_energy_cut is set but scfscheme /= '//  &
+            &   'SPECTRUM: the ground-state spectrum is not sized to the cut.'
+      endif
+      if(spectrum_batch < 1) then
+         call stp('spectrum_batch must be at least 1.')
       endif
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     ! Broadcasting the MPI information
 #if(USE_MPI > 0)
-    !call MPI_BCAST(scfscheme   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(preconfactor, 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(kerker_k0   , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(mixingscheme, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(mixstepsize , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(memory      , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
-    call MPI_BCAST(scfscheme   , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(scfscheme   , len(scfscheme), MPI_CHARACTER, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(qp_pair_energy_cut, 1, MPI_REAL8 , 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(spectrum_batch, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 #endif
   
   end subroutine readscfiteration
@@ -114,17 +143,30 @@ contains
     !3 format('   denmix= '            , f7.4)        
     4 format('   Preconfactor= '      , f7.4)
     5 format('   Kerker k0   = '      , f7.4)
+    6 format('   qp_pair_energy_cut = ', f7.2, ' MeV, spectrum_batch = ', i4, ' spwfs/block')
+    61 format('   qp_pair_energy_cut = off, spectrum_batch = ', i4, ' spwfs/block')
+    7 format('   mixingscheme = ', a12, ', mixstepsize = ', f7.4, ', memory = ', i4)
+    8 format('   Evolution: fixed-block LOBPCG on the frozen h; Strategy keyword not used.')
 
     print 1
-    select case(scfscheme)
-    case(0)
-      print 2, 'Potential preconditioning'
+    select case(trim(scfscheme))
+    case('MEANFIELD')
+      print 2, "scfscheme = 'MEANFIELD'"
+      if(mixingscheme == 1) then
+        print 7, 'Anderson', mixstepsize, memory
+      else
+        print 7, 'none', mixstepsize, memory
+      endif
       print 4, preconfactor
       print 5, kerker_k0
-    case(1)
-       ! not operational!
-    case(2)
-      print 2, ' NO SCF evolution!'
+    case('SPECTRUM')
+      print 2, "scfscheme = 'SPECTRUM'"
+      if(qp_pair_energy_cut > 0) then
+        print 6, qp_pair_energy_cut, spectrum_batch
+      else
+        print 61, spectrum_batch
+      endif
+      print 8
     end select
   end subroutine printscfiteration
 
