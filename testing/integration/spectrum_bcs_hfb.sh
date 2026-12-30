@@ -18,9 +18,9 @@
 #    and trim to the cutoff                              TRIM banner       present
 #  - trimmed-spectrum total energy (BCS/HFB)             = MF energy       0.05 MeV
 #  - BCS vs HFB Ritz spectrum, level by level,           equal             0.1 MeV/level
-#    both isospins, below Fermi + spectrum_ecut
-#  - spectrum_ecut inside the pairing window             run aborts with   exit != 0
-#    (negative test, ecut = 2 MeV < 5 MeV window)        window message
+#    both isospins, below Fermi + qp_pair_energy_cut
+#  - qp_pair_energy_cut inside the pairing window       run aborts with   exit != 0
+#    (negative test, cut = 2 MeV < 5 MeV window)         window message
 #
 # The trimmed-spectrum energy must reproduce the mean-field energy: the
 # kept states are the h-eigenstates the mean-field run already represented
@@ -34,7 +34,7 @@
 # than the one the mean-field run converged (level shifts of O(0.1) MeV).
 # Both pairing types use identical unconstrained setups, so the BCS/HFB
 # comparison is unaffected.
-# spectrum_ecut = 12 MeV sits safely above the 5 MeV pairing window: the
+# qp_pair_energy_cut = 12 MeV sits safely above the 5 MeV pairing window: the
 # occupations of the trimmed tail states are < 1e-4, so the trimmed
 # spectrum carries the full pairing content of the mean-field solution.
 # store_derivatives keeps its default (.true.): the pairing gap routines
@@ -88,7 +88,7 @@ write_data()
 specopts=""
 if [ "$5" = "SPECTRUM" ] ; then
   specopts="scfscheme='SPECTRUM'
-spectrum_ecut=$6"
+qp_pair_energy_cut=$6"
 fi
 cat << EOF > mocca.data
 &nucleus
@@ -161,16 +161,16 @@ Ehfb_spec=$(get_total_energy_stdout $outfile.d)
 # Run 5 (negative test): a spectrum window that does NOT sit safely above
 # the pairing window must fail loudly, before any spectrum is written.
 write_data HFB hfb trash_small 2000 SPECTRUM 2.0
-echo "Running HFB spectrum with ecut inside the pairing window (must abort)"
+echo "Running HFB spectrum with the window inside the pairing window (must abort)"
 ./$exe < mocca.data > $outfile.e
 rc_small=$?
 # The window check fires before the Chebyshev count; the run must stop.
 if [ $rc_small -eq 0 ] ; then
-  grep -q 'spectrum_ecut must exceed the pairing window' $outfile.e
+  grep -q 'qp_pair_energy_cut must exceed the pairing window' $outfile.e
   check_window_msg=$?
   check_window_rc=1
 else
-  grep -q 'spectrum_ecut must exceed the pairing window' $outfile.e
+  grep -q 'qp_pair_energy_cut must exceed the pairing window' $outfile.e
   check_window_msg=$?
   check_window_rc=0
 fi
