@@ -1456,28 +1456,52 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         allocate(sphamil(nwt,nwt)) ; sphamil = 0.0d0
       endif
 
-      ! Locking: a spwf is locked if all lower-energy spwfs in its block
-      ! have dispersion below locking_treshold.
-      locked = .false.
+      ! Locked spwfs become active again unless they are sacrificial;
+      ! recompute the locking ladder with the branch's stagnation logic,
+      ! as Evolve_momentum does.
+      where(iteration_status == ITS_LOCKED) iteration_status = ITS_ACTIVE
       if(locking_treshold > 0) then
+        if(allocated(stagnation_counter)) then
+          if(size(stagnation_counter) < nwt) &
+            deallocate(stagnation_counter, best_dispersion)
+        endif
+        if(.not.allocated(stagnation_counter)) then
+          allocate(stagnation_counter(nwt), best_dispersion(nwt))
+          stagnation_counter = 0 ; best_dispersion = huge(1.0_dp)
+        endif
         si = 0
         do B=1,8
           N = HFBlocks(B)
           if(N.eq.0) cycle
-          allocate(order_indices(N))
           order_indices = OrderSpwfsSym(B)
+          do ai=1,N
+            if(stagnation_iter > 0 .and.                                    &
+     &         dispersions(order_indices(ai)) < 0.9_dp*best_dispersion(order_indices(ai))) then
+              best_dispersion(order_indices(ai)) = dispersions(order_indices(ai))
+              stagnation_counter(order_indices(ai)) = 0
+            elseif(stagnation_iter > 0) then
+              stagnation_counter(order_indices(ai)) =                      &
+     &          stagnation_counter(order_indices(ai)) + 1
+            endif
+          enddo
           do ai=1,N
             all_lower_converged = .true.
             do aj=1,ai
-              if(dispersions(order_indices(aj)) > locking_treshold) then
+              if(.not.(dispersions(order_indices(aj)) <= locking_treshold &
+     &              .or. (stagnation_iter > 0 .and.                        &
+     &                    stagnation_counter(order_indices(aj))            &
+     &                          >= stagnation_iter))) then
                 all_lower_converged = .false.
               endif
             enddo
-            if(all_lower_converged) locked(order_indices(ai)) = .true.
+            if(all_lower_converged .and.                                  &
+     &           iteration_status(order_indices(ai)) /= ITS_SACRIFICIAL)  &
+     &          iteration_status(order_indices(ai)) = ITS_LOCKED
           enddo
-          deallocate(order_indices)
           si = si + N
         enddo
+      else
+        where(iteration_status == ITS_LOCKED) iteration_status = ITS_ACTIVE
       endif
 
       if(EstimateParams) call IterativeEstimation(F,iteration)
@@ -1487,8 +1511,8 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       d2h          = 0.0_dp
 
       do wave=1,nwt
-        if(locked(wave)) cycle
-        hftransfo(wave,:) = 0.0d0
+        if(iteration_status(wave) == ITS_LOCKED) cycle
+        hftransfo(wave,:)= 0.0d0
         hftransfo(:,wave) = 0.0d0
         spenergies(wave)  = 0.0d0
         dispersions(wave) = 0.0d0
@@ -1508,7 +1532,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         allocate(active_list(N))
         N_active = 0
         do wave=si+1,si+N
-          if(.not.locked(wave)) then
+          if(iteration_status(wave) /= ITS_LOCKED) then
             N_active = N_active + 1
             active_list(N_active) = wave
           endif
@@ -1576,12 +1600,14 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
 #endif
             dispersions(wg) = sum(hpsi_block(:,:,ai)**2)*dv - spenergies(wg)**2
 
-            select case(pairingtype)
-            case(0,1)
-              d2h = d2h + rho_can(wg)*dispersions(wg)
-            case(2)
-              d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
-            end select
+            if(diagsphamil) then
+              select case(pairingtype)
+              case(0,1)
+                d2h = d2h + rho_can(wg)*dispersions(wg)
+              case(2)
+                d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+              end select
+            endif
           enddo
 
 #if(PASTA == 0)
@@ -1629,9 +1655,10 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
           deallocate(hpsi_block, sph_block, psi_mat, hpsi_mat)
         endif
 
-        ! d2h contribution from locked wavefunctions
+        ! d2h contribution from locked wavefunctions (only when the
+        ! dispersions are meaningful, as in Evolve_momentum)
         do wave=si+1,si+N
-          if(.not.locked(wave)) cycle
+          if(iteration_status(wave) /= ITS_LOCKED) cycle
           wg = spwf_map(wave)
           select case(pairingtype)
           case(0,1)

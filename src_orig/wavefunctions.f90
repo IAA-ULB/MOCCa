@@ -1783,7 +1783,7 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       ! Partition the block into locked and active columns
       nL = 0 ; nA = 0
       do i=1,N
-        if(locked(indices(i))) then
+        if(iteration_status(indices(i)) == ITS_LOCKED) then
           nL = nL + 1 ; Lk(:,:,nL) = hfpsi(:,:,indices(i))
         else
           nA = nA + 1 ; Xg(:,:,nA)  = hfpsi(:,:,indices(i))
@@ -1816,7 +1816,7 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
       ! Scatter the orthonormalized active columns back to their slots
       nA = 0
       do i=1,N
-        if(.not. locked(indices(i))) then
+        if(iteration_status(indices(i)) /= ITS_LOCKED) then
           nA = nA + 1
           hfpsi(:,:,indices(i)) = Xg(:,:,nA)
         endif
