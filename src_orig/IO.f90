@@ -703,6 +703,15 @@ contains
         ! set_up_mean_field. Pairing densities are not carried by density
         ! files; the pairing field is re-determined by this run (guessgaps).
 #if(USE_HDF5>0)
+#if(DENSUM == 1)
+        ! In the spwf-summation build the derived densities (gradients,
+        ! laplacians) are accumulated from the spwfs and cannot be
+        ! recomputed from the values read from the file (derive_densities
+        ! is empty): the warm start would mix the file's values with the
+        ! seed's derived densities.
+        call stp('Density warm start requires DENSUM=0; the derived &
+        &densities cannot be recomputed in the spwf-summation build.')
+#endif
         densities_from_file = .true.
         densinput           = inputfilename
 #else
