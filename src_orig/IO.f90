@@ -46,6 +46,10 @@ module IO
  ! NTR    : $NTR
  !
  ! FAM    : $FAM
+ !
+ ! TAUSCALAR : $TAUSCALAR
+ ! TAUTENSOR : $TAUTENSOR
+ ! TAUPRESENT: $TAUPRESENT
  !==============================================================================
 
 use geninfo
@@ -142,6 +146,7 @@ contains
     call ReadSCFIteration(file_number)
     call ReadWFdata(file_number)
     call ReadIOInput(file_number)
+    call resolve_restart_input()
     if(N_inertia .gt. 4) then
       call read_inertia(file_number=file_number)
     else 
@@ -170,6 +175,117 @@ contains
 #endif
 
   end subroutine ReadInput
+
+  subroutine resolve_restart_input()
+    !---------------------------------------------------------------------------
+    ! Completes the input reading for calculations that warmstart from a
+    ! wavefunction file (.wf or .hdf5): the spwf counts and the mesh
+    ! parameters are stored on file as well, and may be omitted from the
+    ! &wfs and &mesh namelists. They are then resolved from the file header
+    ! before the mesh is initialized.
+    !
+    ! The number of spwfs of the current calculation is derived from the
+    ! contents of the file and the requested input operations:
+    !  - breaking an antilinear, antihermitian symmetry doubles the counts
+    !  - breaking a spatial symmetry conserves the counts
+    !  - extra spwfs are added on top of the counts on file
+    !
+    ! Counts and mesh parameters specified on STDIN always take precedence;
+    ! their consistency with the file is checked by the wavefunction-file
+    ! readers. For calculations that do not warmstart from a wavefunction
+    ! file, all of these quantities remain mandatory input.
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! This routine must be called after ReadIOInput (InputFileName is known)
+    ! and always ends by 
+    !  (a) setting up the mesh and 
+    !  (b) building the folding matrices 
+    !---------------------------------------------------------------------------
+    use IO_wf, only : peek_wf_header, filenx, fileny, filenz, filedx,       &
+    &                 fileblocks_global
+    use parameterization, only : build_folding_matrices
+
+    integer                       :: lenchar
+    logical                       :: is_restart
+    character(len=:), allocatable :: standardized_input
+#if(USE_MPI>0)
+    integer                       :: mpi_err
+#endif
+
+    standardized_input = trim(to_upper(inputfilename))
+    lenchar = len(standardized_input)
+    is_restart = (standardized_input .ne. 'INIT') .and.                     &
+    &            (standardized_input(max(1,lenchar-3):lenchar) .ne. '.POT')
+
+    if(is_restart) then
+      if(MPI_RANK .eq. 0) call peek_wf_header(inputfilename)
+
+      if(MPI_RANK .eq. 0) then
+        if(nwn .lt. 0) then
+          if($NONSPATIAL) then
+            nwn = 2*sum(fileblocks_global(1:4))
+          elseif($SPATIAL) then
+            nwn = sum(fileblocks_global(1:4))
+          else
+            nwn = sum(fileblocks_global(1:4)) + sum(extraspwfs(1:4))
+          endif
+        endif
+        if(nwp .lt. 0) then
+          if($NONSPATIAL) then
+            nwp = 2*sum(fileblocks_global(5:8))
+          elseif($SPATIAL) then
+            nwp = sum(fileblocks_global(5:8))
+          else
+            nwp = sum(fileblocks_global(5:8)) + sum(extraspwfs(5:8))
+          endif
+        endif
+        if(nx .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDX) then
+            nx = 2*filenx
+          else
+            nx = filenx
+          endif
+        endif
+        if(ny .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDY) then
+            ny = 2*fileny
+          else
+            ny = fileny
+          endif
+        endif
+        if(nz .lt. 0) then
+          if(sym_transfo_needed .and. $EXPANDZ) then
+            nz = 2*filenz
+          else
+            nz = filenz
+          endif
+        endif
+        if(dx .lt. 0) dx = filedx
+      endif
+
+#if(USE_MPI > 0)
+      call MPI_Bcast(nwn, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nwp, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nx , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(ny , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(nz , 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
+      call MPI_Bcast(dx , 1, MPI_REAL8  , 0, MPI_COMM_WORLD, mpi_err)
+#endif
+    endif
+
+    if(nwn .lt. 0 .or. nwp .lt. 0) then
+      call stp('nwn and nwp are mandatory input unless restarting from a &
+      &wavefunction file.')
+    endif
+    if(nx .lt. 0 .or. ny .lt. 0 .or. nz .lt. 0 .or. dx .lt. 0) then
+      call stp('The &mesh parameters are mandatory input unless restarting &
+      &from a wavefunction file.')
+    endif
+
+    nwt = nwn + nwp
+    call setup_mesh()
+    call build_folding_matrices()
+
+  end subroutine resolve_restart_input
 
   subroutine ReadIOInput(file_number)
     !---------------------------------------------------------------------------
@@ -713,15 +829,18 @@ subroutine write_header(iochannel)
     integer, intent(in)          :: chan
     character(len=*), intent(in) :: ofn
 
-    if(trim(to_upper(ofn(len_trim(ofn)-3:))).eq.'HDF5') then
+    ! Guard the suffix slice: filenames shorter than 4 chars cannot end in HDF5
+    if(len_trim(ofn) >= 4) then
+      if(trim(to_upper(ofn(len_trim(ofn)-3:))).eq.'HDF5') then
 #if(USE_HDF5>0)
-      call write_mocca_hdf5(ofn) !new hdf5 format
+        call write_mocca_hdf5(ofn) !new hdf5 format
+        return
 #else
-      call stp('HDF5 support was not enabled at compilation.')
+        call stp('HDF5 support was not enabled at compilation.')
 #endif
-    else
-      call write_mocca_wf(chan, ofn) ! old style in .wf file
+      endif
     endif
+    call write_mocca_wf(chan, ofn) ! old style in .wf file
 
   end subroutine WriteWaveFunction
 #endif 
@@ -959,11 +1078,16 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
           write(1, fmt='( es25.12)', advance='no') R%chargedensity(i,j,k)
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! The kinetic density; its definition depends on the type of EDF used
-!$TAUSCALAR write(1, fmt='(2es25.12)', advance='no') &
-!$TAUSCALAR &         R%D_Nm_Nm(mi,1), R%D_Nm_Nm(mi,2)
-!$TAUTENSOR write(1, fmt='(2es25.12)', advance='no') &
-!$TAUTENSOR &         R%D_N_N(mi,1,1,1) + R%D_N_N(mi,2,2,1) + R%D_N_N(mi,3,3,1),&
-!$TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
+#if($TAUPRESENT)
+$TAUSCALAR write(1, fmt='(2es25.12)', advance='no') &
+$TAUSCALAR &         R%D_Nm_Nm(mi,1), R%D_Nm_Nm(mi,2)
+$TAUTENSOR write(1, fmt='(2es25.12)', advance='no') &
+$TAUTENSOR &         R%D_N_N(mi,1,1,1) + R%D_N_N(mi,2,2,1) + R%D_N_N(mi,3,3,1),&
+$TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
+#else
+           write(1, fmt='(2es25.12)', advance='no') 0.0d0,0.0d0
+#endif
+
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! The pairing fields FP_I_I
           write(1, fmt='(2es25.12)',advance='no') R%DP_I_I(mi,1), R%DP_I_I(mi,2)
@@ -1071,7 +1195,7 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
     ! Subtracting the coulomb potential depends on our treatment of the 
     ! proton and neutron finite size effect
     ox = coul_offset_x ; oy = coul_offset_y ; oz = coul_offset_z
-    if((all(protonsize.eq.0.0) .and. all(neutronsize.eq.0.0)) .or.         &
+    if((all(protonsize.eq.0.0d0) .and. all(neutronsize.eq.0.0d0)) .or.   &
     &                             (.not. nucleonsize_selfconsistent)) then
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
       ! No finite size effect
@@ -1238,113 +1362,118 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
     ! postprocessing to actually construct the densities in the entire box.
     !---------------------------------------------------------------------------
 
-!$NTR    real(KIND=dp), pointer           :: Sxn(:,:,:), Sxp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Jxn(:,:,:), Jxp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Syn(:,:,:), Syp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Jyn(:,:,:), Jyp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Szn(:,:,:), Szp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Jzn(:,:,:), Jzp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Txn(:,:,:), Txp(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Tyn(:,:,:), Typ(:,:,:)
-!$NTR    real(KIND=dp), pointer           :: Tzn(:,:,:), Tzp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Sxn(:,:,:), Sxp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Jxn(:,:,:), Jxp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Syn(:,:,:), Syp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Jyn(:,:,:), Jyp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Szn(:,:,:), Szp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Jzn(:,:,:), Jzp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Txn(:,:,:), Txp(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Tyn(:,:,:), Typ(:,:,:)
+$NTR    real(KIND=dp), pointer           :: Tzn(:,:,:), Tzp(:,:,:)
 
     type(DensityVector), intent(in), target :: R
     character(len=*), intent(in)            :: fname!
-!
-!    real(KIND=dp), allocatable, target      :: totalangmom(:,:,:)
-!    integer                                 :: io, i,j,k
-!$NTR integer                                :: it
-!$TR  real(KIND=dp)                          :: trash!
 
-!    1 format('#  X[fm]   Y[fm]   Z[fm] ', &
-!    &        '   Sxn     Syn     Szn   ', &
-!    &        '   Sxp     Syp     Szp   ', &
-!    &        '   jxn     jyn     jzn   ', &
-!    &        '   jxp     jyp     jzp   ', &
-!    &        '   Jxn     Jyn     Jzn   ', &
-!    &        '   Jxp     Jyp     Jzp   ')
-!    2 format('#  0       1       2     ', &
-!    &        '   3       4       5     ', &
-!    &        '   6       7       8     ', &
-!    &        '   9      10      11     ', &
-!    &        '  12      13      14     ', &
-!    &        '  15      16      17     ', &
-!    &        '  18      19      20     ')
+    real(KIND=dp), allocatable, target      :: totalangmom(:,:,:)
+    integer                                 :: io, i,j,k
+$NTR integer                                :: it
+$TR  real(KIND=dp)                          :: trash!
 
-!$TR trash = R%D_I_I(1,1) ! to stop compiler complaints when TR is conserved
+    1 format('#  X[fm]   Y[fm]   Z[fm] ', &
+    &        '   Sxn     Syn     Szn   ', &
+    &        '   Sxp     Syp     Szp   ', &
+    &        '   jxn     jyn     jzn   ', &
+    &        '   jxp     jyp     jzp   ', &
+    &        '   Jxn     Jyn     Jzn   ', &
+    &        '   Jxp     Jyp     Jzp   ')
+    2 format('#  0       1       2     ', &
+    &        '   3       4       5     ', &
+    &        '   6       7       8     ', &
+    &        '   9      10      11     ', &
+    &        '  12      13      14     ', &
+    &        '  15      16      17     ', &
+    &        '  18      19      20     ')
 
-!    open(1,file=fname, iostat=io)
-!    if(io.ne.0) then    
-!      print *, 'Something went wrong with writing a density to file.'
-!      print *, 'filename = ', fname
-!      call stp('')
-!    endif!
+$TR trash = R%D_I_I(1,1) ! to stop compiler complaints when TR is conserved
 
-!$NTR    Sxn(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,1) ; Sxp(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,2)
-!$NTR    Syn(1:nx,1:ny,1:nz)  => R%D_I_S(:,2,1) ; Syp(1:nx,1:ny,1:nz)  => R%D_I_S(:,2,2)
-!$NTR    Szn(1:nx,1:ny,1:nz)  => R%D_I_S(:,3,1) ; Szp(1:nx,1:ny,1:nz)  => R%D_I_S(:,3,2)
+   open(1,file=fname, iostat=io)
+   if(io.ne.0) then
+     print *, 'Something went wrong with writing a density to file.'
+     print *, 'filename = ', fname
+     call stp('')
+   endif!
 
-!$NTR    Jxn(1:nx,1:ny,1:nz)  => R%C_I_N(:,1,1) ; Jxp(1:nx,1:ny,1:nz)  => R%C_I_N(:,1,2)
-!$NTR    Jyn(1:nx,1:ny,1:nz)  => R%C_I_N(:,2,1) ; Jyp(1:nx,1:ny,1:nz)  => R%C_I_N(:,2,2)
-!$NTR    Jzn(1:nx,1:ny,1:nz)  => R%C_I_N(:,3,1) ; Jzp(1:nx,1:ny,1:nz)  => R%C_I_N(:,3,2)
+$NTR    Sxn(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,1) ; Sxp(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,2)
+$NTR    Syn(1:nx,1:ny,1:nz)  => R%D_I_S(:,2,1) ; Syp(1:nx,1:ny,1:nz)  => R%D_I_S(:,2,2)
+$NTR    Szn(1:nx,1:ny,1:nz)  => R%D_I_S(:,3,1) ; Szp(1:nx,1:ny,1:nz)  => R%D_I_S(:,3,2)
+
+#if($TAUPRESENT)
+! Ensure compilation can work for LO functionals - but we don't need to print
+!  the time-odd densities for these for any application that I can currently
+!  imagine.
+$NTR    Jxn(1:nx,1:ny,1:nz)  => R%C_I_N(:,1,1) ; Jxp(1:nx,1:ny,1:nz)  => R%C_I_N(:,1,2)
+$NTR    Jyn(1:nx,1:ny,1:nz)  => R%C_I_N(:,2,1) ; Jyp(1:nx,1:ny,1:nz)  => R%C_I_N(:,2,2)
+$NTR    Jzn(1:nx,1:ny,1:nz)  => R%C_I_N(:,3,1) ; Jzp(1:nx,1:ny,1:nz)  => R%C_I_N(:,3,2)
+
+    !Calculate the total angular momentum density
+$NTR    allocate(totalangmom(nx*ny*nz,3,2)) ; totalangmom = 0.0d0
+$NTR    do it=1,2
+$NTR      totalangmom(:,1,it) = 0.5 * R%D_I_S(:,1,it) ! spin part
+$NTR      totalangmom(:,2,it) = 0.5 * R%D_I_S(:,2,it) ! spin part
+$NTR      totalangmom(:,3,it) = 0.5 * R%D_I_S(:,3,it) ! spin part
+$NTR      do i=1, nx*ny*nz
+$NTR        ! X component : J_x ~ y j_z - z j_y
+$NTR        TotalAngMom(i,1,it) = TotalAngMom(i,1,it) &
+$NTR        & + meshgrid(i,2) * R%C_I_N(i,3,it) - meshgrid(i,3) * R%C_I_N(i,2,it)
+$NTR
+$NTR        ! Y component : J_y ~ z j_x - x j_z
+$NTR        TotalAngMom(i,2,it) = TotalAngMom(i,2,it) &
+$NTR        & + meshgrid(i,3) * R%C_I_N(i,1,it) - meshgrid(i,1) * R%C_I_N(i,3,it)
+$NTR
+$NTR        ! Z component : J_z ~ x j_y - y j_x
+$NTR        TotalAngMom(i,3,it) = TotalAngMom(i,3,it) &
+$NTR        & + meshgrid(i,1) * R%C_I_N(i,2,it) - meshgrid(i,2) * R%C_I_N(i,1,it)
+$NTR      enddo
+$NTR    enddo
 
 
-    ! Calculate the total angular momentum density
-!$NTR    allocate(totalangmom(nx*ny*nz,3,2)) ; totalangmom = 0.0d0
-!$NTR    do it=1,2
-!$NTR      totalangmom(:,1,it) = 0.5 * R%D_I_S(:,1,it) ! spin part
-!$NTR      totalangmom(:,2,it) = 0.5 * R%D_I_S(:,2,it) ! spin part
-!$NTR      totalangmom(:,3,it) = 0.5 * R%D_I_S(:,3,it) ! spin part
-!$NTR      do i=1, nx*ny*nz
-!$NTR        ! X component : J_x ~ y j_z - z j_y
-!$NTR        TotalAngMom(i,1,it) = TotalAngMom(i,1,it) &
-!$NTR        & + meshgrid(i,2) * R%C_I_N(i,3,it) - meshgrid(i,3) * R%C_I_N(i,2,it)
-!$NTR
-!$NTR        ! Y component : J_y ~ z j_x - x j_z
-!$NTR        TotalAngMom(i,2,it) = TotalAngMom(i,2,it) &
-!$NTR        & + meshgrid(i,3) * R%C_I_N(i,1,it) - meshgrid(i,1) * R%C_I_N(i,3,it)
-!$NTR
-!$NTR        ! Z component : J_z ~ x j_y - y j_x
-!$NTR        TotalAngMom(i,3,it) = TotalAngMom(i,3,it) &
-!$NTR        & + meshgrid(i,1) * R%C_I_N(i,2,it) - meshgrid(i,2) * R%C_I_N(i,1,it)
-!$NTR      enddo
-!$NTR    enddo
+$NTR    Txn(1:nx,1:ny,1:nz)  => TotalAngMom(:,1,1)
+$NTR    Txp(1:nx,1:ny,1:nz)  => TotalAngMom(:,1,2)
+$NTR    Tyn(1:nx,1:ny,1:nz)  => TotalAngMom(:,2,1)
+$NTR    Typ(1:nx,1:ny,1:nz)  => TotalAngMom(:,2,2)
+$NTR    Tzn(1:nx,1:ny,1:nz)  => TotalAngMom(:,3,1)
+$NTR    Tzp(1:nx,1:ny,1:nz)  => TotalAngMom(:,3,2)!!
 
-!   
-!$NTR    Txn(1:nx,1:ny,1:nz)  => TotalAngMom(:,1,1) 
-!$NTR    Txp(1:nx,1:ny,1:nz)  => TotalAngMom(:,1,2)
-!$NTR    Tyn(1:nx,1:ny,1:nz)  => TotalAngMom(:,2,1) 
-!$NTR    Typ(1:nx,1:ny,1:nz)  => TotalAngMom(:,2,2)
-!$NTR    Tzn(1:nx,1:ny,1:nz)  => TotalAngMom(:,3,1) 
-!$NTR    Tzp(1:nx,1:ny,1:nz)  => TotalAngMom(:,3,2)!!
+   call write_header(1)
+   write(1, fmt=2)
+   write(1, fmt=1)
+   do k=1,nz
+     do j=1,ny
+       do i=1,nx
+$NTR          write(1, fmt='(3f8.3, 18es25.12E3)') meshx(i), meshx(j), meshz(k),   &
+$NTR          &                                Sxn(i,j,k), Syn(i,j,k), Szn(i,j,k), &
+$NTR          &                                Sxp(i,j,k), Syp(i,j,k), Szp(i,j,k), &
+$NTR          &                                Jxn(i,j,k), Jyn(i,j,k), Jzn(i,j,k), &
+$NTR          &                                Jxp(i,j,k), Jyp(i,j,k), Jzp(i,j,k), &
+$NTR          &                                Txn(i,j,k), Tyn(i,j,k), Tzn(i,j,k), &
+$NTR          &                                Txp(i,j,k), Typ(i,j,k), Tzp(i,j,k)
 
-!    call write_header(1)
-!    write(1, fmt=2) 
-!    write(1, fmt=1) 
-!    do k=1,nz
-!      do j=1,ny
-!        do i=1,nx
-!$NTR          write(1, fmt='(3f8.3, 18es25.12E3)') meshx(i), meshx(j), meshz(k),   &
-!$NTR          &                                Sxn(i,j,k), Syn(i,j,k), Szn(i,j,k), & 
-!$NTR          &                                Sxp(i,j,k), Syp(i,j,k), Szp(i,j,k), & 
-!$NTR          &                                Jxn(i,j,k), Jyn(i,j,k), Jzn(i,j,k), & 
-!$NTR          &                                Jxp(i,j,k), Jyp(i,j,k), Jzp(i,j,k), &
-!$NTR          &                                Txn(i,j,k), Tyn(i,j,k), Tzn(i,j,k), &
-!$NTR          &                                Txp(i,j,k), Typ(i,j,k), Tzp(i,j,k)
-
-!$TR          write(1, fmt='(3f8.3, 18es25.12E3)') meshx(i), meshx(j), meshz(k),   &
-!$TR          &                                0.0d0,0.0d0,0.0d0, &
-!$TR          &                                0.0d0,0.0d0,0.0d0, &
-!$TR          &                                0.0d0,0.0d0,0.0d0, &
-!$TR          &                                0.0d0,0.0d0,0.0d0, &
-!$TR          &                                0.0d0,0.0d0,0.0d0, &
-!$TR          &                                0.0d0,0.0d0,0.0d0
-!        enddo
-!      enddo
-!    enddo
-!
-!    deallocate(TotalAngMom)
-!    close(1)
+$TR          write(1, fmt='(3f8.3, 18es25.12E3)') meshx(i), meshx(j), meshz(k),   &
+$TR          &                                0.0d0,0.0d0,0.0d0, &
+$TR          &                                0.0d0,0.0d0,0.0d0, &
+$TR          &                                0.0d0,0.0d0,0.0d0, &
+$TR          &                                0.0d0,0.0d0,0.0d0, &
+$TR          &                                0.0d0,0.0d0,0.0d0, &
+$TR          &                                0.0d0,0.0d0,0.0d0
+       enddo
+     enddo
+   enddo
+#else
+   call stp('write_timeodd_densities is not compatible with LO EDFs.')
+#endif
+   deallocate(TotalAngMom)
+   close(1)
 
   end subroutine write_timeodd_densities
 
@@ -1955,7 +2084,7 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
     if (present(O20) .and. present(O02)) then
       do nu = 1, nwt
         do mu = 1, nwt
-          if(abs(O20(mu,nu)) > 1e-10 .or. abs(O02(mu,nu)) > 1e-10) then
+          if(abs(O20(mu,nu)) > 1d-10 .or. abs(O02(mu,nu)) > 1d-10) then
             write(1, fmt=2) mu, nu, O20(mu,nu)%re, O20(mu,nu)%im, O02(mu,nu)%re, O02(mu,nu)%im
           end if
         enddo
@@ -1966,7 +2095,7 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
 
       do nu = 1, nwt
         do mu = 1, nwt
-          if(abs(X(mu,nu)) > 1e-10 .or. abs(Y(mu,nu)) > 1e-10) then
+          if(abs(X(mu,nu)) > 1d-10 .or. abs(Y(mu,nu)) > 1d-10) then
             write(1, fmt=2) mu, nu, X(mu,nu)%re, X(mu,nu)%im, Y(mu,nu)%re, Y(mu,nu)%im
           end if
         enddo
@@ -2291,9 +2420,9 @@ $NTR      &              mstate2,p2,spenergies(jj),rho_HF(jj),maxval(abs(tempgap
     !                        IZ          IA    BETA     B4
     write(unit=6, fmt=3)  int(protons),int(A),  b2, b4,  &
     !                      HGN    HFGP  HFDN             HFDP
-    &                      b3,    0.0,  average_gap(2,1),average_gap(2,2), &
+    &                      b3,    0.0d0,  average_gap(2,1),average_gap(2,2), &
     !                      HFDDN,HFDDP,HFEN,HFEP,HFUN,HFUP
-    &                      0.0,   0.0,  0.0, 0.0, 0.0, 0.0, & 
+    &                      0.0d0,   0.0d0,  0.0d0, 0.0d0, 0.0d0, 0.0d0, &
     !                      HFLN, HFLP, 
     &                      FermiEnergy(1), FermiEnergy(2),  &
     !                      HFINX /     ,    HFIPX
@@ -2303,7 +2432,7 @@ $NTR      &              mstate2,p2,spenergies(jj),rho_HF(jj),maxval(abs(tempgap
     !                      HFINZ /     ,    HFIPZ,      
     &                      Bely_coll(3,1), Bely_coll(3,2),       &
     !                      HFJ2               HFE1  , HE2
-    &                      J2_coll(3,3),  totalE, 0.0
+    &                      J2_coll(3,3),  totalE, 0.0d0
 
     close(unit=6)
   end subroutine combi_output

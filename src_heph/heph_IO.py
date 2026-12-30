@@ -7,6 +7,7 @@
 #-------------------------------------------------------------------------------
 from string          import Template
 from src_heph.heph_symmetries import symmetryencoding
+from src_heph.heph_transform import PythLogicalToFortranString
 from src_heph.heph_functional import Densities_needed
 
 def ProcessIO(fname, src, target, so, oldso, fam_active, dry_run=False):
@@ -59,16 +60,45 @@ def ProcessIO(fname, src, target, so, oldso, fam_active, dry_run=False):
       dic['NTR']= ''
 
     if('D_Nm_Nm' not in Densities_needed):
-      dic['TAUSCALAR'] = '!'
-      dic['TAUTENSOR'] = ' '
+      if('D_N_N' not in Densities_needed):
+        dic['TAUSCALAR']  = '!'
+        dic['TAUTENSOR']  = '!'
+        dic['TAUPRESENT'] = 0
+      else:
+        dic['TAUSCALAR']  = '!'
+        dic['TAUTENSOR']  = ' '
+        dic['TAUPRESENT'] = 1
     else:
-      dic['TAUSCALAR'] = ' '
-      dic['TAUTENSOR'] = '!'
+      dic['TAUSCALAR']    = ' '
+      dic['TAUTENSOR']    = '!'
+      dic['TAUPRESENT']   = 1
       
     if(fam_active):
       dic['FAM'] = '1'
     else:
       dic['FAM'] = '0'
+
+    # Symmetry-breaking semantics for the resolution of the input spwf
+    # counts; the same definitions as in the transform.f90 processing.
+    tobreak = []
+    for og in oldso.generators:
+      found = False
+      for ng in so.generators:
+        if(og == ng):
+          found = True
+          break
+      if(not found):
+        tobreak.append(og)
+    nonspatial_break = False
+    for g in tobreak:
+      if((not g.linear) and (not g.hermitian)):
+        nonspatial_break = True
+    spatial_break = (so.ReduceAxes != oldso.ReduceAxes)
+    dic['NONSPATIAL'] = PythLogicalToFortranString(nonspatial_break)
+    dic['SPATIAL']    = PythLogicalToFortranString(spatial_break)
+    dic['EXPANDX'] = PythLogicalToFortranString(so.ReduceAxes[0] != oldso.ReduceAxes[0])
+    dic['EXPANDY'] = PythLogicalToFortranString(so.ReduceAxes[1] != oldso.ReduceAxes[1])
+    dic['EXPANDZ'] = PythLogicalToFortranString(so.ReduceAxes[2] != oldso.ReduceAxes[2])
 
     if(not dry_run):
       substitute(src+fname, target+fname, dic)
@@ -91,6 +121,12 @@ def ProcessIO_wf(fname, src, target, so, oldso, fam_active, dry_run=False):
     dic['FAM'] = 1
   else:
     dic['FAM'] = 0
+
+  # Which axes are expanded when breaking a spatial symmetry, needed for
+  # the consistency checks of the wavefunction files.
+  dic['EXPANDX'] = PythLogicalToFortranString(so.ReduceAxes[0] != oldso.ReduceAxes[0])
+  dic['EXPANDY'] = PythLogicalToFortranString(so.ReduceAxes[1] != oldso.ReduceAxes[1])
+  dic['EXPANDZ'] = PythLogicalToFortranString(so.ReduceAxes[2] != oldso.ReduceAxes[2])
 
   if(not dry_run):
     substitute(src+fname, target+fname, dic)

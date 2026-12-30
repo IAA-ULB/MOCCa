@@ -452,7 +452,7 @@ contains
     real(KIND=dp)             :: R
   
     ! Reference radius of a liquid drop: R_0 A^{1/3} with R_0 = 1.2 fm
-    R      = 1.2 * A**(1.0_dp/3.0_dp)
+    R      = 1.2d0 * A**(1.0_dp/3.0_dp)
     
     if(particles .gt. 0.0d0) then
       factor = 4.0_dp * pi /(3.0_dp * R**ell * particles)
@@ -815,7 +815,7 @@ $NTR    enddo
     nullify(NewMoment%Prev, NewMoment%Next) 
     allocate(NewMoment%SpherHarm(nx*ny*nz))
 
-    if(ImPart.eq.1.) then
+    if(ImPart.eq.1) then
         NewMoment%ImPart=.true.
     else
         NewMoment%ImPart=.false.
@@ -899,7 +899,7 @@ $NTR    enddo
     nullify(NewMoment%Prev, NewMoment%Next) 
     allocate(NewMoment%SpherHarm(nx*ny*nz))
 
-    if(ImPart.eq.1.) then
+    if(ImPart.eq.1) then
         NewMoment%ImPart=.true.
     else
         NewMoment%ImPart=.false.
@@ -978,7 +978,7 @@ $NTR    enddo
     ! (3) all moments with l = odd are zero 
     !
     ! These options need to be refined with hephaestos one day.
-    if((ImPart.eq.1.)) return
+    if((ImPart.eq.1)) return
     if((mod(m,2).ne.0)) return
     if((mod(l,2).eq.0)) return
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -990,7 +990,7 @@ $NTR    enddo
     nullify(NewMoment%Prev, NewMoment%Next)
     allocate(NewMoment%SpherHarm(nx*ny*nz))
 
-    if(ImPart.eq.1.) then
+    if(ImPart.eq.1) then
         NewMoment%ImPart=.true.
     else
         NewMoment%ImPart=.false.
@@ -1267,7 +1267,8 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     type(DensityVector), intent(in), target :: R
     type(Moment),        intent(inout)      :: ToCalculate
 
-    integer                                 :: it, k, maxind(1)
+    integer                                 :: it, k, maxind(1), npeaks, iz
+    integer, allocatable                    :: peaks(:)
     real(KIND=dp)                           :: z0, maxz0, minz0, neck, min_neck,ztry
 #if($FAM == 0)
     real(KIND=dp), pointer                  :: den(:,:,:)
@@ -1305,27 +1306,60 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       maxz0 =  meshz(maxind(1))
       minz0 = -maxz0
     else
-      ! The z-axis is fully represented
-      ! z > 0
-      maxind = maxloc(linear_den(nz/2+1:nz))
-      maxz0  = meshz(nz/2 + maxind(1))
-      ! z < 0
-      maxind = maxloc(linear_den(1:nz/2))
-      minz0  = meshz(maxind(1))
+      allocate(peaks(nz-2))
+      npeaks = 0
+      ! find local maxima
+      do iz = 2, nz-1
+        if (linear_den(iz) > linear_den(iz-1) .and. &
+            linear_den(iz) >= linear_den(iz+1)) then
+            ! To avoid identifying small peaks in the low-density regions
+            ! surrounding the nucleus we define a density threshold (1e-02)
+            if (linear_den(iz) >= 1e-02) then
+              npeaks = npeaks + 1
+              peaks(npeaks) = iz
+            endif
+        endif
+      enddo
+      !If two local maxima are found
+      if (npeaks.ge.2) then
+        minz0 = meshz(peaks(1))
+        maxz0 = meshz(peaks(npeaks))
+      !If not, we simply use the c.o.m.
+      else
+        z0 = dot_product(meshz, linear_den)/sum(linear_den)
+      endif
+      deallocate(peaks)
     endif
+    !if(reduZ .eq. 1) then
+    !  ! The z-axis is represented symmetrically
+    !  maxind = maxloc(linear_den)
+    !  ! The following is maximum of the density along the positive z-axis
+    !  maxz0 =  meshz(maxind(1))
+    !  minz0 = -maxz0
+    !else
+    !  ! The z-axis is fully represented
+    !  ! z > 0
+    !  maxind = maxloc(linear_den(nz/2+1:nz))
+    !  maxz0  = meshz(nz/2 + maxind(1))
+    !  ! z < 0
+    !  maxind = maxloc(linear_den(1:nz/2))
+    !  minz0  = meshz(maxind(1))
+    !endif
 
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - --
     ! 2. Determine z_0 from the matter density by minimization by brute force
-    z0       = maxz0
-    min_neck = calc_neck(linear_den, z0)
-    do k=1,1000
-      ztry = minz0 + (k-1)*(maxz0-minz0)/1000.0d0
-      neck = calc_neck(linear_den, ztry)
-      if(neck .lt. min_neck)then
-        min_neck = neck
-        z0       = ztry
-      endif
-    enddo
+    if (npeaks.ge.2) then
+      z0       = maxz0
+      min_neck = calc_neck(linear_den, z0)
+      do k=1,1000
+        ztry = minz0 + (k-1)*(maxz0-minz0)/1000.0d0
+        neck = calc_neck(linear_den, ztry)
+        if(neck .lt. min_neck) then
+          min_neck = neck
+          z0       = ztry
+        endif
+      enddo
+    endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - --
     ! 3. Use this value of z0 to calculate all values 
     !    Neutron and proton densities
@@ -1742,7 +1776,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
     endif
 
     ! Augmented Lagrangian readjustment
-    if(ToReadjust%Intensity .eq. 0.0) then
+    if(ToReadjust%Intensity .eq. 0.0d0) then
           ! Find suitable intensity, if none was found before
 
           select case(ToReadjust%isoswitch)
@@ -3032,7 +3066,7 @@ $NTR endif
     shiftx = 0
     shifty = 0
     shiftz = 0
-    fac    = sqrt(4.0 * pi/3.0) ! prefactor between z and Q10
+    fac    = sqrt(4.0d0 * pi/3.0d0) ! prefactor between z and Q10
     
     Q1m=>Findmoment(1,0,.false.)
     if(associated(Q1m)) then
