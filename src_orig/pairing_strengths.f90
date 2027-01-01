@@ -73,12 +73,24 @@ module pairing_strengths
 
  abstract interface
     ! Interface for the different ways to calculate the integral in the inversion
-    ! of the pairing strengths. 
-    function integr_abstract(rho,mu,delta,u,cut) result(integral)
+    ! of the pairing strengths.
+    function integr_abstract(rho,mu,delta,u,cut,tol) result(integral)
       import                    :: mv, dp
       real(KIND=dp), intent(in) :: rho(mv), mu(mv), delta(mv), u(mv), cut
+      real(KIND=dp), optional, intent(in) :: tol
       real(KIND=dp)             :: integral(mv)
     end function integr_abstract
+ end interface
+
+ abstract interface
+    ! Interface for the INM single-particle potentials U2 and U4, which are
+    ! housed in the functional module and passed in as callbacks by
+    ! prepare_dvmicro.
+    function inm_pot_abstract(rho) result(pot)
+      import                    :: mv, dp
+      real(KIND=dp), intent(in) :: rho(mv,4)
+      real(KIND=dp)             :: pot(mv,4)
+    end function inm_pot_abstract
  end interface
 
  interface vmicro
@@ -86,6 +98,14 @@ module pairing_strengths
     module procedure vmicro_real
     module procedure vmicro_complex
  end interface vmicro
+
+ interface lr_vmicro
+    ! Linearised density response of the microscopic pairing strengths; see
+    ! lr_vmicro_complex and prepare_dvmicro. The real variant is selected when
+    ! the perturbed densities are wrapped in real() by the generated code.
+    module procedure lr_vmicro_complex
+    module procedure lr_vmicro_real
+ end interface lr_vmicro
 
  !------------------------------------------------------------------------------
  ! Global storage for the microscopically-derived pairing strengths.
@@ -95,6 +115,16 @@ module pairing_strengths
  !------------------------------------------------------------------------------
  logical                    :: vmicro_stored(2) = .false.
  real(KIND=dp), allocatable :: vmicro_storage(:,:)
+ !------------------------------------------------------------------------------
+ ! Global storage for the response of the microscopic pairing strengths with
+ ! respect to the neutron and proton densities, dvmicro_storage(i, iso, q) =
+ ! d vmicro_q iso / d rho_q at the mean-field densities. These derivatives are
+ ! required for the linearised pairing field of the FAM (the induced pairing
+ ! term) and are prepared once per potential evaluation by
+ ! prepare_vmicro_response in the functional module.
+ !------------------------------------------------------------------------------
+ logical                    :: dvmicro_stored(2) = .false.
+ real(KIND=dp), allocatable :: dvmicro_storage(:,:,:)
  !------------------------------------------------------------------------------
 
 contains 
@@ -202,8 +232,11 @@ contains
   real(KIND=dp), intent(in)    :: U2(mv,4), U4(mv,4)
   real(KIND=dp)                :: vp(mv)
 
-  vp = 0.0d0
-  !call stp('VMICRO does not know how to handle complex densities yet.')
+  ! The linear response of the pairing strengths never requires vmicro at
+  ! complex densities: the mean-field strength is evaluated on the real part
+  ! of the densities, and its density response enters through lr_vmicro.
+  call stp('VMICRO does not know how to handle complex densities; use the real &
+ &part of the densities and lr_vmicro for the linearised response.')
  end function vmicro_complex
 
  function vmicro_real(rho, U2, U4, iso, ptype, interpolationtype, integrationtype) &
@@ -253,6 +286,50 @@ contains
     allocate(vmicro_storage(mv,2))
   endif
 
+  if(.not. vmicro_stored(iso)) then
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! Perform the calculation of vmicro for this isospin
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    call start_timer(T_microscopic_pairing)
+    vmicro_storage(:,iso) = vmicro_eval(rho, U2, U4, iso, ptype, &
+    &                                   interpolationtype, integrationtype)
+    ! Signal to future calls that we have the numbers already
+    vmicro_stored(iso) = .true.
+    call stop_timer(T_microscopic_pairing)
+  endif
+  vmicro = vmicro_storage(:,iso)
+
+ end function vmicro_real
+
+ function vmicro_eval(rho, U2, U4, iso, ptype, interpolationtype, integrationtype, &
+ &                   quad_tol) &
+ & result(vp)
+  !-----------------------------------------------------------------------------
+  ! Calculate a microscopically motivated (position-dependent) pairing strength
+  ! without any caching. This is the workhorse behind vmicro_real; it is also
+  ! used by prepare_dvmicro, which evaluates the strength at shifted densities
+  ! and hence cannot go through the cache.
+  !
+  ! Input:
+  !   as for vmicro_real, with in addition
+  !   quad_tol : optional, tolerance of the pairing-strength integral; only
+  !              used by the numerical integration routines. The default is
+  !              the production value 2d-4; prepare_dvmicro passes a much
+  !              tighter tolerance to obtain a smooth integrand for the
+  !              finite differences.
+  !
+  ! Output:
+  !   vp: deduced pairing strength for the requested species
+  !-----------------------------------------------------------------------------
+
+  integer, intent(in)       :: ptype, iso, interpolationtype, integrationtype
+  real(KIND=dp), intent(in) :: rho(mv,4), U2(mv,4), U4(mv,4)
+  real(KIND=dp), optional, intent(in) :: quad_tol
+  real(KIND=dp)             :: vp(mv)
+
+  procedure(inter_abstract), pointer  :: interpolation
+  procedure(integr_abstract), pointer :: integration
+
   ! Select the right type of interpolation
   select case(interpolationtype)
   case(0)
@@ -275,26 +352,152 @@ contains
     call stp('Unrecognised option for integrationtype.')
   end select
 
-  if(.not. vmicro_stored(iso)) then
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    ! Perform the calculation of vmicro for this isospin
-    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    call start_timer(T_microscopic_pairing)
-    select case(ptype)
-    case(0)
-     vmicro_storage(:,iso) = Cao(rho, U2, U4, iso, interpolation,integration,.false.)
-    case DEFAULT
-     call stp('Unrecognized ptype option.')
-    end select
-    ! Signal to future calls that we have the numbers already
-    vmicro_stored(iso) = .true.
-    call stop_timer(T_microscopic_pairing)
+  select case(ptype)
+  case(0)
+   vp = Cao(rho, U2, U4, iso, interpolation,integration,.false., quad_tol)
+  case DEFAULT
+   call stp('Unrecognized ptype option.')
+  end select
+
+ end function vmicro_eval
+
+ subroutine prepare_dvmicro(rho, U2func, U4func, iso, ptype, &
+ &                          interpolationtype, integrationtype)
+  !-----------------------------------------------------------------------------
+  ! Calculate the response of the microscopic pairing strength of one isospin
+  ! with respect to the neutron and proton densities,
+  !
+  !    dvmicro_storage(i,iso,q) = d vmicro / d rho_q   at the given densities,
+  !
+  ! by central finite differences of the full chain
+  !    rho -> k_F, eta -> (U2, U4) -> Delta -> integral -> V.
+  ! The INM potentials U2 and U4 are passed in as callbacks U2func/U4func
+  ! (they live in the functional module); they are evaluated at the shifted
+  ! densities, so their own density response is included in the finite
+  ! difference.
+  !
+  ! The step is relative to the local density, so the difference quotient
+  ! resolves the strong (negative-power) density dependence of the strength
+  ! at low densities. The tanh-sinh quadrature is adaptively terminated,
+  ! which makes the integral a non-smooth function of (mu, Delta, u) at the
+  ! O(tol) level; finite differencing through it would be dominated by that
+  ! noise. The finite differences therefore employ a much tighter quadrature
+  ! tolerance, for which the number of collocation points is effectively
+  ! fixed and the integral is smooth in its arguments.
+  !
+  ! Wherever the pairing strength vanishes or the density is (numerically)
+  ! zero or negative — the safeguard regions, where the pairing density
+  ! kappa vanishes as well — the derivative is set to zero.
+  !
+  ! Input:
+  !   rho        : mean-field density
+  !   U2func,U4func : the INM k^2/k^4 potentials as functions of the density
+  !   iso, ptype, interpolationtype, integrationtype : as for vmicro_real
+  !-----------------------------------------------------------------------------
+  integer, intent(in)       :: ptype, iso, interpolationtype, integrationtype
+  real(KIND=dp), intent(in) :: rho(mv,4)
+  procedure(inm_pot_abstract) :: U2func, U4func
+
+  real(KIND=dp), parameter   :: fd_step = 1.0d-5
+  real(KIND=dp), parameter   :: quad_tol = 1.0d-12
+  real(KIND=dp)              :: h(mv), rho_shift(mv,4), U2(mv,4), U2_shift(mv,4), U4_shift(mv,4)
+  real(KIND=dp)              :: v0(mv), v_plus(mv), v_minus(mv)
+  integer                    :: q
+
+  if(.not.allocated(dvmicro_storage)) then
+    dvmicro_stored = .false.
+    allocate(dvmicro_storage(mv,2,2))
   endif
-  vmicro = vmicro_storage(:,iso)
 
- end function vmicro_real
+  call start_timer(T_microscopic_pairing)
 
- function Cao(rho, U2, U4, iso, interpolation, integration, debug) result (vp)
+  U2 = U2func(rho)
+  v0 = vmicro_eval(rho, U2, U4func(rho), iso, ptype, interpolationtype, &
+  &                integrationtype, quad_tol)
+
+  do q=1,2
+    h = fd_step * (abs(rho(:,q)) + 1.0d-8)
+
+    rho_shift = rho
+    rho_shift(:,q) = rho(:,q) + h
+    rho_shift(:,3) = rho_shift(:,1) + rho_shift(:,2)
+    rho_shift(:,4) = rho_shift(:,1) - rho_shift(:,2)
+    U2_shift = U2func(rho_shift)
+    U4_shift = U4func(rho_shift)
+    v_plus = vmicro_eval(rho_shift, U2_shift, U4_shift, iso, ptype, &
+    &                    interpolationtype, integrationtype, quad_tol)
+
+    rho_shift(:,q) = rho(:,q) - h
+    rho_shift(:,3) = rho_shift(:,1) + rho_shift(:,2)
+    rho_shift(:,4) = rho_shift(:,1) - rho_shift(:,2)
+    U2_shift = U2func(rho_shift)
+    U4_shift = U4func(rho_shift)
+    v_minus = vmicro_eval(rho_shift, U2_shift, U4_shift, iso, ptype, &
+    &                     interpolationtype, integrationtype, quad_tol)
+
+    dvmicro_storage(:,iso,q) = (v_plus - v_minus)/(2.0d0*h)
+  enddo
+
+  ! Safeguard regions: no meaningful derivative, and no pairing density either
+  do q=1,2
+    where(rho(:,q) .lt. 1.0d-12 .or. abs(v0) .lt. 1.0d-30)
+      dvmicro_storage(:,iso,q) = 0.0d0
+    end where
+  enddo
+
+  dvmicro_stored(iso) = .true.
+  call stop_timer(T_microscopic_pairing)
+
+ end subroutine prepare_dvmicro
+
+ function lr_vmicro_complex(df, iso) result(dv)
+  !-----------------------------------------------------------------------------
+  ! Linearised response of the microscopic pairing strength of one isospin to
+  ! a perturbation df of the densities on the mesh:
+  !
+  !    dv(i) = sum_q dvmicro_storage(i,iso,q) * df(i,q)
+  !
+  ! The derivatives are real numbers evaluated at the mean-field densities;
+  ! the perturbation df may be complex (as in the FAM). The response must have
+  ! been prepared beforehand by prepare_vmicro_response (functional module).
+  !
+  ! Input:
+  !   df  : perturbation of the densities, D_I_I convention (1: neutron,
+  !         2: proton)
+  !   iso : isospin of the pairing strength (1 or 2)
+  ! Output:
+  !   dv  : perturbation of the pairing strength of species iso
+  !-----------------------------------------------------------------------------
+  complex(KIND=dp), intent(in) :: df(mv,4)
+  integer, intent(in)          :: iso
+  complex(KIND=dp)             :: dv(mv)
+
+  if(.not. dvmicro_stored(iso)) then
+    call stp('lr_vmicro: density response of the pairing strengths has not been prepared yet.')
+  endif
+
+  dv = dvmicro_storage(:,iso,1) * df(:,1) + dvmicro_storage(:,iso,2) * df(:,2)
+
+ end function lr_vmicro_complex
+
+ function lr_vmicro_real(df, iso) result(dv)
+  !-----------------------------------------------------------------------------
+  ! Real version of lr_vmicro_complex, for perturbations of the real part of
+  ! the densities only; see there for the interface.
+  !-----------------------------------------------------------------------------
+  real(KIND=dp), intent(in)    :: df(mv,4)
+  integer, intent(in)          :: iso
+  complex(KIND=dp)             :: dv(mv)
+
+  if(.not. dvmicro_stored(iso)) then
+    call stp('lr_vmicro: density response of the pairing strengths has not been prepared yet.')
+  endif
+
+  dv = dcmplx(dvmicro_storage(:,iso,1) * df(:,1) + dvmicro_storage(:,iso,2) * df(:,2), 0.0d0)
+
+ end function lr_vmicro_real
+
+ function Cao(rho, U2, U4, iso, interpolation, integration, debug, quad_tol) result (vp)
   !-----------------------------------------------------------------------------
   ! Deduce the microscopic pairing strength (vp) from the density (rho) at all
   ! mesh points, using the routine interpolation to obtain results away from
@@ -338,6 +541,7 @@ contains
  
   logical, optional, intent(in) :: debug
   logical                       :: debugflag
+  real(KIND=dp), optional, intent(in) :: quad_tol
 
   1 format (' ----- Debugging function Cao ---------')
   2 format (' ISO on input =  ', i3)
@@ -404,7 +608,7 @@ contains
   end select   
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
   ! calculation of the complicated integral
-  integral = integration(rho(:,iso), mu, delta, u, pairingcut(iso))
+  integral = integration(rho(:,iso), mu, delta, u, pairingcut(iso), quad_tol)
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   ! Final results for the pairing strengths:
   !  see S. Goriely, N. Chamel and N. Pearson, PRL 102, 152503 (2009).
@@ -546,7 +750,7 @@ contains
     enddo
  end function tanh_sinh
 
- function tanh_sinh_integration(rho, mu, delta, u, cut) result (integral)
+ function tanh_sinh_integration(rho, mu, delta, u, cut, tol) result (integral)
    !----------------------------------------------------------------------------
    ! Use tanh-sinh quadrature to evaluate the complicated integral of the
    ! function integrand defined above with the strategy described for the
@@ -569,8 +773,13 @@ contains
    !   integral : numerical value of the integral
    !----------------------------------------------------------------------------
    real(KIND=dp), intent(in) :: rho(mv), mu(mv), delta(mv), u(mv), cut
+   real(KIND=dp), optional, intent(in) :: tol
    integer                   :: i
    real(KIND=dp)             :: integral(mv)
+   real(KIND=dp)             :: quad_tol
+
+   quad_tol = 2d-4
+   if(present(tol)) quad_tol = tol
 
    do i=1, mv
     if(delta(i) .gt. 0) then
@@ -578,8 +787,8 @@ contains
       if(rho(i) .gt. 1d-15) then
         ! Numerical safeguard for very low or negative density
         integral(i) =&
-        &       tanh_sinh(mu(i), delta(i), u(i), 0.0d0, mu(i)    , 0.2d0, 2d-4)  &
-        &     + tanh_sinh(mu(i), delta(i), u(i), mu(i), mu(i)+cut, 0.2d0, 2d-4)
+        &       tanh_sinh(mu(i), delta(i), u(i), 0.0d0, mu(i)    , 0.2d0, quad_tol)  &
+        &     + tanh_sinh(mu(i), delta(i), u(i), mu(i), mu(i)+cut, 0.2d0, quad_tol)
       else
         ! Analytical limit of rho and delta tending to zero
         integral(i) = 2 * sqrt(cut)
@@ -591,7 +800,7 @@ contains
 
  end function tanh_sinh_integration
 
- function weak_coupling_integration(rho,mu, delta, u, cut) result (integral)
+ function weak_coupling_integration(rho,mu, delta, u, cut, tol) result (integral)
   !----------------------------------------------------------------------------
   ! Employ an analytical formula to approximate the following integral
   !
@@ -624,6 +833,7 @@ contains
   !   integral : valueof the integral
   ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   real(KIND=dp), intent(in) :: rho(mv), mu(mv), delta(mv), cut, u(mv)
+  real(KIND=dp), optional, intent(in) :: tol
   real(KIND=dp)             :: integral(mv),x(mv)
   integer :: i
 

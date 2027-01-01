@@ -16,7 +16,7 @@ jobs:
     container: ghcr.io/iaa-ulb/mocca-ci:latest
     strategy:
       matrix:
-        CONFIG: [ LO, LO-T, LO-P, NLO, NLO-T, NLO-P, BXL ]
+        CONFIG: [ LO, LO-T, LO-P, NLO, NLO-T, NLO-P, BXL, BXL-coupled ]
         COMPILER: [ gfortran ]
         CALCTYPE: [ NUCLEI ]
         MPI: [ false ]
