@@ -21,12 +21,14 @@
 | `mup`                   | real*8    | -10e8       |  The proton chemical potential if `fixfermi` is set.        |
 |                         |           |             |                                                             |
 | **Convergence criteria**|           |             |  [More information](../convergence.md).             |
-| `energy_prec`           | real*8    | 1e-9        |  Energy criterion                                           | 
-| `moment_prec`           | real*8    | 1e-3        |  Multipole moment criterion                                 | 
+| `energy_prec`           | real*8    | 1e-11       |  Energy criterion                                           | 
+| `moment_prec`           | real*8    | 1e-5        |  Multipole moment criterion                                 | 
 | `disp_prec`             | real*8    | 1e-5        |  Spwf dispersion criterion                                  |
 | `gradient_prec`         | real*8    | 1e+0        |  Energy gradient criterion                                  |
 | `fermi_prec`            | real*8    | 1e-3        |  Fermi energy criterion                                     | 
 | `angmom_prec`           | real*8    | 1e-3        |  Angular momentum criterion                                 |
+| `min_iter_conv`         | integer   | -1          |  Minimum number of iterations before convergence            |
+|                         |           |             |  can be declared; negative disables the requirement.        |
 |                         |           |             |                                                             |
 | **Miscellaneous**       |           |             |                                                             |
 | `balancing_strategy`    | integer   |  1          |  Not operational currently.                                 | 

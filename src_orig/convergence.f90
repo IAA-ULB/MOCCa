@@ -27,9 +27,7 @@ module convergence
 
  implicit none
 
- real(KIND=dp), allocatable :: con_rates(:)   
-
-contains
+ contains
 
   subroutine Converged(C, iter)
     !---------------------------------------------------------------------------
@@ -44,9 +42,9 @@ contains
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
     !   Keyword         Default    Quantity
     !  ------------    ---------  -------------
-    !   energy_prec     1d-9     abs((E^(i) - E^(i-1))/E^(i))     < energy_prec 
+    !   energy_prec     1d-11    abs((E^(i) - E^(i-1))/E^(i))     < energy_prec
     !                            
-    !   moment_prec     1d-3     abs((Q2m^(i) - Q2m^(i))/Q2m^(i)) < moment_prec
+    !   moment_prec     1d-5     abs((Q2m^(i) - Q2m^(i-1))/Q2m^(i)) < moment_prec
     !                                         if abs(beta_2m^(i)) > 0.01 
     !                            
     !

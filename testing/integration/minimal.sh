@@ -39,6 +39,7 @@ setup_test_env "minimal" "$1" "SLy4"
 cat << EOF > mocca.data
 &nucleus
 neutrons=8, protons=8
+gradient_prec=1.0, min_iter_conv=-1
 /
 &mesh
 nx=12, ny=12, nz=12, dx=1.0
