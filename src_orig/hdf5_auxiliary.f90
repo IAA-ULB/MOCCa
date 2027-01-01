@@ -84,7 +84,7 @@ contains
 
     dims(1)=1
     alen=len(attribute)
-    if(alen==0) call stp('ERROR: zero length attribute in hdf5_write_attr_char')
+    if(alen==0) call stp('ERROR: zero length attribute in hdf5_write_attr_char', routine='hdf5_write_attr_char')
     !creating datatype
     call h5tcopy_f(h5t_native_character, type_id, error)
     call h5tset_size_f(type_id, alen, error)
@@ -129,7 +129,7 @@ contains
 
     dims(1)=n
     alen_hdf5 = int(alen, kind=hid_t) ! type conversion for hdf5
-    if(alen==0) call stp('ERROR: zero length attribute in hdf5_write_attr_char_1d')
+    if(alen==0) call stp('ERROR: zero length attribute in hdf5_write_attr_char_1d', routine='hdf5_write_attr_char_1d')
     !creating datatype
     call h5tcopy_f(h5t_native_character, type_id, error)
     call h5tset_size_f(type_id, alen_hdf5, error)
@@ -318,23 +318,23 @@ contains
     ! create property list
     call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, error)
     if(error/=0) then
-       call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_1d for name='//trim(name))
+       call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_1d for name='//trim(name), routine='hdf5_write_dataset_1d')
     endif
     ! create chunks with property list for compression, as of now size of chunk
     ! is just equal to the size of array. Modify for MPI reading?
     call h5pset_chunk_f(plist_id, 1, dims, error)
     if(error/=0) then
-       call stp('ERROR: h5pset_chunk_f failed in hdf5_write_dataset_1d for name='//trim(name))
+       call stp('ERROR: h5pset_chunk_f failed in hdf5_write_dataset_1d for name='//trim(name), routine='hdf5_write_dataset_1d')
     endif
     ! shuffling for better compression?
     call h5pset_shuffle_f(plist_id, error)
     if(error/=0) then
-       call stp('ERROR: h5pset_shuffle_f failed in hdf5_write_dataset_1d for name='//trim(name))
+       call stp('ERROR: h5pset_shuffle_f failed in hdf5_write_dataset_1d for name='//trim(name), routine='hdf5_write_dataset_1d')
     endif
     ! zlib compression with deflate
     call h5pset_deflate_f(plist_id, comprlvl, error)
     if(error/=0) then
-       call stp('ERROR: h5pset_deflate_f failed in hdf5_write_dataset_1d for name='//trim(name))
+       call stp('ERROR: h5pset_deflate_f failed in hdf5_write_dataset_1d for name='//trim(name), routine='hdf5_write_dataset_1d')
     endif
     ! Create dataset with default properties "dset_id" is returned
     if(present(groupname)) then
@@ -347,7 +347,7 @@ contains
     ! Write dataset
     call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, data_dims, error)
     if(error/=0) then
-       call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_1d for name='//trim(name))
+       call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_1d for name='//trim(name), routine='hdf5_write_dataset_1d')
     endif
     ! Close access to dataset
     call h5dclose_f(dset_id, error)
@@ -394,7 +394,8 @@ contains
     ! Write dataset
     call h5dwrite_f(dset_id, H5T_NATIVE_INTEGER, dset, data_dims, error)
     if(error/=0) then
-       call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_1d_integer for name='//trim(name))
+       call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_1d_integer &
+            &for name='//trim(name), routine='hdf5_write_dataset_1d_integer')
     endif
     ! Close access to dataset
     call h5dclose_f(dset_id, error)
@@ -431,10 +432,10 @@ contains
     data_dims=[n1, n2]
     ! Create dataspace for data_set
     call h5screate_simple_f(2, dims, space_id, error)
-    if(error/=0) call stp('ERROR: h5screate_simple_f failed in hdf5_write_dataset_2d')
+    if(error/=0) call stp('ERROR: h5screate_simple_f failed in hdf5_write_dataset_2d', routine='hdf5_write_dataset_2d')
     ! create property list
     call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, error)
-    if(error/=0) call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_2d')
+    if(error/=0) call stp('ERROR: h5pcreate_f failed in hdf5_write_dataset_2d', routine='hdf5_write_dataset_2d')
     ! Create dataset with default properties "dset_id" is returned
     if(present(groupname)) then
       call h5dcreate_f(id, &
@@ -442,10 +443,10 @@ contains
     else
       call h5dcreate_f(id,trim(name),H5T_NATIVE_DOUBLE,space_id,dset_id,error,plist_id)
     endif
-    if(error/=0) call stp('ERROR: h5dcreate_f failed in hdf5_write_dataset_2d')
+    if(error/=0) call stp('ERROR: h5dcreate_f failed in hdf5_write_dataset_2d', routine='hdf5_write_dataset_2d')
     ! Write dataset
     call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dset, data_dims, error)
-    if(error/=0) call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_2d')
+    if(error/=0) call stp('ERROR: h5dwrite_f failed in hdf5_write_dataset_2d', routine='hdf5_write_dataset_2d')
     ! Close access to dataset
     call h5dclose_f(dset_id, error)
     ! Close access to data space
@@ -716,10 +717,10 @@ contains
     allocate(dset(n1,n2)) ; dset = 0.0d0
     ! open dataset, "dset_id" is returned
     call h5dopen_f(id, name, dset_id, error)
-    if(error/=0) call stp('ERROR: h5dopen_f failed in hdf5_read_dataset_2d')
+    if(error/=0) call stp('ERROR: h5dopen_f failed in hdf5_read_dataset_2d', routine='hdf5_read_dataset_2d')
     ! read dataset
     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, dset, data_dims, error)
-    if(error/=0) call stp('ERROR: h5dread_f failed in hdf5_read_dataset_2d')
+    if(error/=0) call stp('ERROR: h5dread_f failed in hdf5_read_dataset_2d', routine='hdf5_read_dataset_2d')
     ! Close access to dataset
     call h5dclose_f(dset_id, error)
 
@@ -750,6 +751,6 @@ contains
     CHARACTER(len=70)             :: msg
 
     write(msg,fmt=1) trim(operation), trim(name), id
-    call stp(msg)
+    call stp(msg, routine='report_hdf5_error')
   end subroutine report_hdf5_error
 end module hdf5_auxiliary

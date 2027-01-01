@@ -238,7 +238,7 @@ contains
               print *, ' - {PARAM}.param (all uppercase)'
               print *, ' - {param}.param (all lowercase)'
               print *, ' - forces.param'
-              call stp('')
+              call stp('', routine='readparameterization')
             endif
           endif
         endif
@@ -247,7 +247,7 @@ contains
       open(unit=12, file=toopen,iostat=io)
 
       if (io.ne.0) then
-        call stp("Problem opening the parameterization file!")
+        call stp("Problem opening the parameterization file!", routine='readparameterization')
       endif
 
       do 
@@ -264,7 +264,7 @@ contains
           call resetparameterization()
           cycle
         elseif(io.eq.iostat_end) then
-          call stp('Parameterization not found on .param file.')
+          call stp('Parameterization not found on .param file.', routine='readparameterization')
         endif
           
         name = to_upper(name)  ; func_file = to_upper(func_file)
@@ -285,7 +285,7 @@ contains
         print *, ' .func file used for compilation      = ', adjustl(func_name)
         print *, ' .func file for this parameterization = ', adjustl(func_file)
         print *, '============================================================='
-        call stp('')
+        call stp('', routine='readparameterization')
       endif 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! b) does the name of the parameterization match the file?
@@ -294,7 +294,7 @@ contains
         print *, ' .param asked for = ', adjustl(name_param)
         print *, ' .param read      = ', adjustl(name)
         print *, '============================================================='
-        call stp('')
+        call stp('', routine='readparameterization')
       endif 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
       ! c) Have all requested parameters been read?
@@ -317,7 +317,7 @@ $CHECKPARAMS
         print *, ' Without a neutralizing background of electrons, the Coulomb'
         print *, ' potential is not periodic. '
         print *, '============================================================='
-        call stp('')
+        call stp('', routine='readparameterization')
       endif
 #endif
 #endif
@@ -329,7 +329,7 @@ $CHECKPARAMS
         print *, ' is incorrect when the finite size of the nucleonic charge   '
         print *, ' densities are included.'
         print *, '============================================================='
-        call stp('')
+        call stp('', routine='readparameterization')
       endif
 #if(PASTA > 0)
       if(coultreatment.eq.1) then
@@ -337,7 +337,7 @@ $CHECKPARAMS
         print *, ' The current implementation of the Slater Coulomb exchange   '
         print *, ' is incorrect when the electron background is included.      '
         print *, '============================================================='
-        call stp('')
+        call stp('', routine='readparameterization')
       endif
 #endif
     endif
@@ -611,8 +611,8 @@ $PRINTPARAMS
       print 1051, printiter
     case(2)
       print 96
-      call stp('Self-consistent inclusion of the two-body center of mass',  &
-      &        ' correction is not available.')
+      call stp('Self-consistent inclusion of the two-body center of mass' // &
+      &        ' correction is not available.', routine='printparameterization')
     end select
 #if(PASTA > 0)
     print 97
@@ -640,7 +640,7 @@ $PRINTPARAMS
           print 109
       endif      
     case DEFAULT
-      call stp( 'Illegal value of RotCorr')
+      call stp( 'Illegal value of RotCorr', routine='printparameterization')
     end select
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -    
     ! Constants

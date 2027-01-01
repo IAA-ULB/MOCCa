@@ -104,7 +104,7 @@ program run_FAM
   ! chain only: the HFB off-diagonal pairing densities and the N2/N3LO delta
   ! matrix elements still read stored derivatives.
   if(.not. store_derivatives .and. pairingtype /= 0) then
-    call stp('store_derivatives = .false. is not implemented for (Q)FAM with pairing', 'run_FAM')
+    call stp('store_derivatives = .false. is not implemented for (Q)FAM with pairing', routine='run_FAM')
   endif
 
   !-----------------------------------------------------------------------------

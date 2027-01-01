@@ -365,13 +365,13 @@ contains
     elseif(adjustl(ini_strategy) .eq. 'RANDOM') then
        initialise_wavefunctions => randomspwfs
     else
-      call stp('INI_STRATEGY has an invalid value.')
+      call stp('INI_STRATEGY has an invalid value.', routine='ReadWFdata')
     endif
 
     random_numbers = to_upper(random_numbers)
     if(adjustl(random_numbers) .ne. 'FAST') then
       if(adjustl(ini_strategy) .eq. 'REPRODUCIBLE') then
-        call stp('Invalid setting for random_numbers.')
+        call stp('Invalid setting for random_numbers.', routine='ReadWFdata')
       endif
     endif
 
@@ -523,7 +523,7 @@ $N3   allocate(candddPsi)
       ! bring it back.
       !-------------------------------------------------------------------------
       if(mod(activeblocks, NPROCS) .ne. 0) then
-        call stp('Incompatible number of MPI ranks.')
+        call stp('Incompatible number of MPI ranks.', routine='loadbalance')
       endif
       blocks_per_rank = activeblocks/NPROCS
 
@@ -556,7 +556,7 @@ $N3   allocate(candddPsi)
       !-----------------------------------------------------------------------------
 #else
       if( activeblocks > NPROCS ) then
-        call stp('Insufficient MPI ranks to perform the calculation.')
+        call stp('Insufficient MPI ranks to perform the calculation.', routine='loadbalance')
       endif
       !-----------------------------------------------------------------------------
       ! Assign workload quadratically
@@ -577,7 +577,7 @@ $N3   allocate(candddPsi)
         Bmax = maxloc(ranks_per_block)
         ranks_per_block(Bmax(1)) = ranks_per_block(Bmax(1)) + NPROCS - sum(ranks_per_block)
         if(ranks_per_block(Bmax(1)) .le. 0) then 
-          call stp('Invalid load balancing detected!')
+          call stp('Invalid load balancing detected!', routine='loadbalance')
         endif
       endif
       
@@ -689,7 +689,7 @@ $N3   allocate(candddPsi)
       CALL DESCINIT(desc_psi_1D,4*mv,MPI_BLOCK_SIZE,4*mv,                      &
       &             BLOCK_FACTOR_1D,0,0, blacs_cntxt_1d,4*mv,info)
       if(info.ne.0) then 
-        call stp('Problem with DESCINIT call for psi_1D.')
+        call stp('Problem with DESCINIT call for psi_1D.', routine='loadbalance')
       endif
       ! Scalapack knows exactly what amount of spwfs that are stored!
       loc_psi = NUMROC(MPI_BLOCK_SIZE,BLOCK_FACTOR_1D, MYCOL_1D,0, NCOL_1D)
@@ -706,7 +706,7 @@ $N3   allocate(candddPsi)
         &             block_factor_row, block_factor_col, &
         &             0,0,blacs_cntxt_2d, xsize ,info)
         if(info.ne.0) then
-          call stp('Problem with DESCINIT call for psi_2D.')
+          call stp('Problem with DESCINIT call for psi_2D.', routine='loadbalance')
         endif
       else
         ! Indicate that this particular process is not part of this context
@@ -724,7 +724,7 @@ $N3   allocate(candddPsi)
         &             block_factor_row, block_factor_col, &
         &             0,0,blacs_cntxt_2d, xsize ,info)
         if(info.ne.0) then
-          call stp('Problem with DESCINIT call for mat_2D.')
+          call stp('Problem with DESCINIT call for mat_2D.', routine='loadbalance')
         endif
       else
         ! Indicate that this particular process is not part of this context
@@ -1179,7 +1179,7 @@ $N2        &                                sz((2*k-1):2*k,wave),              &
 $N2        &                          HFdPsi(:,:,(2*k-1):2*k,wave),            &
 $N2        &                            HFddPsi(:,:,(2*k-1):2*k,wave))
 
-$N3        call stp('N3LO functionals not yet supported for periodic BCs.')
+$N3        call stp('N3LO functionals not yet supported for periodic BCs.', routine='deriveHF')
         enddo
     enddo
 #endif
@@ -1516,7 +1516,7 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
     real(KIND=dp) ::  norm
 
 #if(USE_MPI>0)
-    call stp('GramSchmidt is not suited to MPI calculations.')
+    call stp('GramSchmidt is not suited to MPI calculations.', routine='GramSchmidt')
 #endif
 
     call start_timer(T_ortho)
@@ -1748,7 +1748,7 @@ $N3        &                                           CANdddPsi(:,:,k,wave))
         external              :: DGEMM, DSYRK, DTRSM
 
 #if(USE_MPI>0)
-    call stp('CholeskyGS_orthonormalisation is not suited to MPI calculations.')
+    call stp('CholeskyGS_orthonormalisation is not suited to MPI calculations.', routine='CholeskyGS_orthonormalisation')
 #endif
 
     call start_timer(T_ortho)

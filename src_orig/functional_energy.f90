@@ -665,7 +665,7 @@ $NTR integer       :: B, ibar, jbar, ii, jj, N, N2, N3, N4, si
 
     ! The calculations is not yet implemented for Hartree-Fock calculations
 $NTR    if(COM2body .ne. 0 .and. pairingtype .eq. 0) then
-$NTR      call stp('Two-body COM not implemented yet for Hartree-Fock calculations with time-reversal breaking.')
+$NTR      call stp('Two-body COM not implemented yet for Hartree-Fock calculations with time-reversal breaking.', routine='CompCOMCorrection')
 $NTR    endif
     
     if((COM2body .eq. 1) .and. (.not. override_2body)) then
@@ -817,7 +817,7 @@ $TR   COM2_pp_debug = 2*COM2_pp_debug
       f_rot         = rotcorrb * tanh(rotcorrc * B)
       Erot          = - f_rot * J2/(2*MOI)
     case DEFAULT
-      call stp('Unknown value for rot_opion in calc_rotational_correction')
+      call stp('Unknown value for rot_opion in calc_rotational_correction', routine='calc_rotational_correction')
     end select
 
   end function calc_rotational_correction

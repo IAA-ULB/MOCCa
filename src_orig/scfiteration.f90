@@ -83,11 +83,11 @@ contains
 
       ! Sanity checks
       if((scfscheme .lt. 0) .or. (scfscheme.gt.2)) then
-        call stp('Invalid scfscheme value.')
+        call stp('Invalid scfscheme value.', routine='readscfiteration')
       endif
 
       if(locking_treshold > 0 .and. scfscheme .ne. 2) then
-         call stp('Locking is not compatible with evolving potentials.')
+         call stp('Locking is not compatible with evolving potentials.', routine='readscfiteration')
       endif
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 

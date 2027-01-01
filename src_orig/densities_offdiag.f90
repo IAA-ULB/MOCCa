@@ -131,7 +131,7 @@ $ZEROING
       ! HF calculation, no need to sum pairing densities
       !----------------------------------------
     case(1)
-      call stp('Linear response calculations for HF+BCS not implemented yet.')
+      call stp('Linear response calculations for HF+BCS not implemented yet.', routine='densit_offdiag_pp')
     case(2)
       !-------------------------------------------------------------------------
       ! HFB calculations: full summations.

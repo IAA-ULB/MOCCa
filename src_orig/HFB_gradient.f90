@@ -1259,7 +1259,7 @@ $TR  part = 2.0d0 * part
         deallocate(work)
 
         if(ifail.ne.0) then
-          call stp('Issue with DSYEV call in diagonalise_H_free.')
+          call stp('Issue with DSYEV call in diagonalise_H_free.', routine='diagonalise_H_free')
         endif
         ! Populate the transformation in this subblock        
         transfo(s  +1:s  +NB,s  +1:s  +NB) =  A11(s+1:s+NB,s+1:s+NB)
@@ -1513,7 +1513,7 @@ $TR  part = 2.0d0 * part
           sizes(3,1)             = sizes(3,1) + 1
           indices(sizes(3,1), 3) = i 
       else
-          call stp('Gradient solver only knows how to handle f=0, 0.5 or 1.')
+          call stp('Gradient solver only knows how to handle f=0, 0.5 or 1.', routine='occupation_blocks')
       endif
     enddo
     !---------------------------------------------------------------------------  
@@ -1533,7 +1533,7 @@ $TR  part = 2.0d0 * part
             sizes(3,1)                        = sizes(3,2) + 1
             indices(sizes(3,1)+sizes(3,2), 3) = i 
         else
-          call stp('Gradient solver only knows how to handle f=0, 0.5 or 1.')
+          call stp('Gradient solver only knows how to handle f=0, 0.5 or 1.', routine='occupation_blocks')
         endif
       enddo    
     endif

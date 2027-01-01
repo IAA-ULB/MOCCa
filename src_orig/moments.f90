@@ -1668,7 +1668,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
    16 format ( ' Final value:', 1es12.5)
 
     if(ToReadjust%ConstraintType.eq.0) then
-      call stp('Moment is not constrained, but still gets readjusted!')
+      call stp('Moment is not constrained, but still gets readjusted!', routine='Readjust')
     endif
 
     ! Augmented Lagrangian readjustment
@@ -1775,16 +1775,16 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       endif
 
       if(QuantisationAxis.le.0 .or. QuantisationAxis .gt. 3) then
-        call stp('Illegal value of quantisation axis!')
+        call stp('Illegal value of quantisation axis!', routine='ReadMomentData')
       endif
 
       if(SecondaryAxis .le. 0 .or. SecondaryAxis .gt. 2) then
-        call stp('Illegal value of secondary axis!')
+        call stp('Illegal value of secondary axis!', routine='ReadMomentData')
       endif
     endif
     
     if(cutofftype.lt.0 .or. cutofftype.gt.2) then
-      call stp('Illegal value of cutofftype.')
+      call stp('Illegal value of cutofftype.', routine='ReadMomentData')
     endif
     
 #if(USE_MPI > 0)
@@ -1822,7 +1822,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
         !Spherical cutoff
         CompCutoff => NoCutoff
       case default
-        call stp('Invalid choice of cutofftype. It can either be 0 or 1.')
+        call stp('Invalid choice of cutofftype. It can either be 0 or 1.', routine='ReadMomentData')
     end select
     
     ! Constraining the non-physical degrees of freedom, if present
@@ -1850,21 +1850,21 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
         endif
 
         if(iostat .ne. 0) then
-          call stp("Input error for moment constraints.")
+          call stp("Input error for moment constraints.", routine='ReadMomentData')
         endif
         
         ! ... and performs some consistency checks          
         if(isoswitch.lt.0 .or. isoswitch.gt.2) then
-          call stp('ISOSWITCH must be either 0,1 or 2.')
+          call stp('ISOSWITCH must be either 0,1 or 2.', routine='ReadMomentData')
         endif
         
         if(constrainttype .ne. 2) then
           if(l .eq. -2) then
-           call stp('A constraint on the RMS radius is not (yet) implemented.')
+           call stp('A constraint on the RMS radius is not (yet) implemented.', routine='ReadMomentData')
           elseif(l .eq. -4) then
-           call stp('A constraint on fourth radial moment is not implemented.')
+           call stp('A constraint on fourth radial moment is not implemented.', routine='ReadMomentData')
           elseif(l .eq. 0) then
-           call stp('You cannot constrain the number of particles this way!')
+           call stp('You cannot constrain the number of particles this way!', routine='ReadMomentData')
           endif
         endif          
       endif
@@ -1901,7 +1901,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
       Current => FindMoment(l,m,Impart)
 
       if(.not.associated(Current)) then
-        call stp("MOCCa can't find this multipole moment!")
+        call stp("MOCCa can't find this multipole moment!", routine='ReadMomentData')
       endif
 
       !-----------------------------------------------------------------------
@@ -1911,12 +1911,12 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
         ! a) Make sure iq1 and iq2 are specified for *QUADRUPOLE* constraints      
         if((l.ne.2) .or. (m.ne.2 .and. m .ne. 0)) then
           call stp('You specified legacy iq1,iq2 input for multipoles that &
-                 & are not Q20 or Q22.')
+                 & are not Q20 or Q22.', routine='ReadMomentData')
         endif
         ! b) Make sure iq1 *AND* iq2 are both specified
         if((iq1.eq.-1000000_dp) .or. (iq2.eq.-1000000_dp) ) then
           call stp('You specified only one of (iq1, iq2). &
-                 &  A correct run requires setting both.')
+                 &  A correct run requires setting both.', routine='ReadMomentData')
         endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         ! Convert (iq1, iq2) input into Q20, Q22
@@ -1954,7 +1954,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
             ! deformation, converted with the same factor as the output
             if(Beta_lm.ne.unset) then
               if(Constraint.ne.unset) then
-                call stp('Specify either Constraint or Beta_lm, not both.')
+                call stp('Specify either Constraint or Beta_lm, not both.', routine='ReadMomentData')
               endif
               select case(isoswitch)
               case(0)
@@ -1965,7 +1965,7 @@ $NTR    ToCalculate%physvectorValue   = ToCalculate%physvectorValue*dv
                 fac = Multipolefactor(protons, neutrons+protons, l)
               end select
               if(fac.eq.0.0_dp) then
-                call stp('Beta_lm constraint with zero particle number.')
+                call stp('Beta_lm constraint with zero particle number.', routine='ReadMomentData')
               endif
               Current%Constraint = Beta_lm/fac
             elseif(Constraint.ne.unset) then
@@ -2877,7 +2877,7 @@ $NTR endif
     ! Finding moment.
     Mom => FindMoment(l,m,Impart)
     if(.not.associated(Mom)) then
-      call stp('Wavefunction file holds a moment missing from the moment list.')
+      call stp('Wavefunction file holds a moment missing from the moment list.', routine='ReadMoment')
     endif
     !---------------------------------------------------------------------------
     ! Assigning correct values
@@ -2907,7 +2907,7 @@ $NTR endif
     &                           Mom%multiplier, Mom%Intensity       
     
     if(io.ne.0) then
-      call stp('Error while writing multipole moment to file!')
+      call stp('Error while writing multipole moment to file!', routine='WriteMoment')
     endif
   end subroutine WriteMoment
 

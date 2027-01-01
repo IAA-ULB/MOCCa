@@ -746,7 +746,7 @@ $TR    endif
     
     if(blocktype.ne.2 .and. blocktype.ne.0) then
       call stp('The blocking identification for the gradient solver is not &
-             &  yet capable of dealing with blocktype != 0,2.')
+             &  yet capable of dealing with blocktype != 0,2.', routine='figure_out_blocking_structure')
     endif
     if(.not.allocated(blocklowest)) return
     
@@ -829,7 +829,7 @@ $TR    endif
         ! If parity is conserved, the code does not know how to deal with 
         ! the possibility of the blocking option being in either of both 
         ! parity blocks. 
-$PCONSERVED call stp('The blocking identification for the gradient solver is yet capable of dealing with "n0", "p0" blocking options.')
+$PCONSERVED call stp('The blocking identification for the gradient solver is yet capable of dealing with "n0", "p0" blocking options.', routine='figure_out_blocking_structure')
 
         ! If parity is broken, then there is only one possible block for 
         ! the neutron qp excitation to be in 
@@ -839,7 +839,7 @@ $PBROKEN blockblock(i) = 1
         ! If parity is conserved, the code does not know how to deal with 
         ! the possibility of the blocking option being in either of both 
         ! parity blocks. 
-$PCONSERVED call stp('The blocking identification for the gradient solver is yet capable of dealing with "n0", "p0" blocking options.')
+$PCONSERVED call stp('The blocking identification for the gradient solver is yet capable of dealing with "n0", "p0" blocking options.', routine='figure_out_blocking_structure')
       
         ! If parity is broken, then there is only one possible block for 
         ! the proton qp excitation to be in 
@@ -992,7 +992,7 @@ $PBROKEN blockblock(i) = 5
 
     if(blocktype.ne.4) then
       call stp(' The routine figure_out_blocking_structure_EFA should only be &
-             &   called for blocktype = 4.')
+             &   called for blocktype = 4.', routine='figure_out_blocking_structure_EFA')
     endif
 
     allocate(bl_qps(NB))    ; bl_qps     = 0

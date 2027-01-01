@@ -352,7 +352,7 @@ contains
     if(MAXVAL(abs(M1_inv)).gt.1d-15) then
       call dsytri('U', N_inertia, M1_inv, N_inertia,ipiv,work, info)
       if(info.ne.0) then
-        call stp('Problem for DSYTRI during the calculation of collective inertia.')
+        call stp('Problem for DSYTRI during the calculation of collective inertia.', routine='calc_collective_inertia')
       endif
     endif
     deallocate(work, ipiv)
@@ -919,7 +919,7 @@ $PBROKEN if( Bi .ne. Bj ) cycle
 
     ! Sanity check
     if(N_inertia .lt. 4) then
-      call stp('N_inertia has to be larger than 4, in order to include at least Q20, Q22, Q30 and Q32.')
+      call stp('N_inertia has to be larger than 4, in order to include at least Q20, Q22, Q30 and Q32.', routine='read_inertia')
     endif
 
     allocate(inertia_l(N_inertia)) ; inertia_l = -1
@@ -936,29 +936,29 @@ $PBROKEN if( Bi .ne. Bj ) cycle
       ! Some sanity checks
       do k=1, N_inertia
         if(inertia_l(k) .eq. -1) then
-          call stp('Number of elements in inertia_l does not match N_inertia.')
+          call stp('Number of elements in inertia_l does not match N_inertia.', routine='read_inertia')
         endif
 
         if(inertia_l(k) .gt. maxmoment) then
-          call stp('Cannot compute inertia for Qlm with l > Maxmoment.')
+          call stp('Cannot compute inertia for Qlm with l > Maxmoment.', routine='read_inertia')
         endif
 
         if(inertia_m(k) .eq. -1) then
-          call stp('Number of elements in inertia_m does not match N_inertia.')
+          call stp('Number of elements in inertia_m does not match N_inertia.', routine='read_inertia')
         endif
 
         if(inertia_m(k) .gt. inertia_l(k)) then
-          call stp('Cannot compute inertia for Qlm with m > l.')
+          call stp('Cannot compute inertia for Qlm with m > l.', routine='read_inertia')
         endif
 
         if( k .le. 4 ) then
           if(inertia_l(k) .ne. inertia_l_hardcoded(k)) then
             print *, k, inertia_l_hardcoded(k), inertia_l(k)
-            call stp('The first four entries in inertia_l have to be l = 2,2,3,3 .')
+            call stp('The first four entries in inertia_l have to be l = 2,2,3,3 .', routine='read_inertia')
           endif
           if(inertia_m_hardcoded(k) .ne. inertia_m_hardcoded(k)) then
             print *, k, inertia_m_hardcoded(k), inertia_m(k)
-            call stp('The first four entries in inertia_l have to be l = 0,2,0,2 .')
+            call stp('The first four entries in inertia_l have to be l = 0,2,0,2 .', routine='read_inertia')
           endif
         endif
       enddo

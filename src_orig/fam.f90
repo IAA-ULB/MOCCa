@@ -1484,7 +1484,7 @@ contains
 
 
       case DEFAULT
-        call stp('Unrecognized operator_type!')
+        call stp('Unrecognized operator_type!', routine='get_qpme_op')
     end select
 
 

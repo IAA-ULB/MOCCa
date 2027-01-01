@@ -150,7 +150,7 @@ contains
         allocate(CoulCoefs(9)) ; CoulCoefs = CoulCoefs_9
         CoulCoefs = CoulCoefs * (8064.0_dp)/(5040.0_dp) !Legacy from CR8
       case DEFAULT
-        call stp('This order for the Coulomb discretisation is not supported.')
+        call stp('This order for the Coulomb discretisation is not supported.', routine='initialize_fd_laplacian')
     end select
 
     fd_order = order
@@ -604,7 +604,7 @@ contains
     if(asym > 1.0e-12_dp*maxval(abs(A))) then
       write(*,'(a,a,a,es9.2)') 'ERROR: the finite-difference ', axis,      &
  &                 '-axis operator is not symmetric, asymmetry ', asym
-      call stp('coulomb_inv_laplacian: asymmetric axis operator.')
+      call stp('coulomb_inv_laplacian: asymmetric axis operator.', routine='diag_fd_axis')
     endif
 
   end subroutine diag_fd_axis

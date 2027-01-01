@@ -141,7 +141,7 @@ contains
       inquire(file=input_file, exist=exists)
       if(.not. exists) then
         print *, 'Specified input file does not exist!'
-        call stp('')
+        call stp('', routine='ReadInput')
       endif
       open(unit=file_number, file=input_file) 
     endif
@@ -303,11 +303,11 @@ contains
 
     if(nwn .lt. 0 .or. nwp .lt. 0) then
       call stp('nwn and nwp are mandatory input unless restarting from a &
-      &wavefunction file.')
+      &wavefunction file.', routine='resolve_restart_input')
     endif
     if(nx .lt. 0 .or. ny .lt. 0 .or. nz .lt. 0 .or. dx .lt. 0) then
       call stp('The &mesh parameters are mandatory input unless restarting &
-      &from a wavefunction file.')
+      &from a wavefunction file.', routine='resolve_restart_input')
     endif
 
     nwt = nwn + nwp
@@ -391,11 +391,11 @@ contains
   
 #if(USE_MPI == 0) 
   if(N_inertia .lt. 4) then
-    call stp('N_inertia must be at least 4.')
+    call stp('N_inertia must be at least 4.', routine='ReadIOInput')
   endif
 #else 
   if(N_inertia .ne. 0) then
-    call stp('N_inertia has to be 0 for MPI calculations.')
+    call stp('N_inertia has to be 0 for MPI calculations.', routine='ReadIOInput')
   endif
 #endif
 
@@ -678,7 +678,7 @@ contains
         densities_from_file = .true.
         densinput           = inputfilename
 #else
-        call stp('Density files require HDF5 support at compilation.')
+        call stp('Density files require HDF5 support at compilation.', routine='Readwavefunction')
 #endif
       endif
 
@@ -691,7 +691,7 @@ contains
           print *, "| Calculations cannot be initialized from scratch |"
           print *, "| for this particular symmetry option.            |"
           print *, "---------------------------------------------------"
-          call stp('')
+          call stp('', routine='Readwavefunction')
         endif
       endif
 
@@ -712,7 +712,7 @@ contains
       ! Option 2a) start from a previous calculation with hdf5 input file
       call read_mocca_hdf5(inputfilename, sym_transfo_needed)
 #else
-      call stp('HDF5 support was not enabled at compilation.')
+      call stp('HDF5 support was not enabled at compilation.', routine='Readwavefunction')
 #endif
     else
       ! Option 2b) start from a previous calculation with .wf input file
@@ -740,7 +740,7 @@ contains
     else  
       ! Sanity check the input
       if(sym_transfo_needed) then
-        call stp('Symmetry transformation needed, but not allowed by user.')
+        call stp('Symmetry transformation needed, but not allowed by user.', routine='Readwavefunction')
       endif
       ! We still need to set the information regarding spwf mapping
       HFblocks     = fileblocks
@@ -898,7 +898,7 @@ subroutine write_header(iochannel)
         call write_mocca_hdf5(ofn) !new hdf5 format
         return
 #else
-        call stp('HDF5 support was not enabled at compilation.')
+        call stp('HDF5 support was not enabled at compilation.', routine='WriteWaveFunction')
 #endif
       endif
     endif
@@ -939,7 +939,7 @@ subroutine write_header(iochannel)
       call write_densities(Density, DENFILE)
     endif
     if(TOFILE .ne. '') then
-$TR   call stp('Time-odd densities do not figure in a calculation that assumes time-reversal.')
+$TR   call stp('Time-odd densities do not figure in a calculation that assumes time-reversal.', routine='write_advanced_output')
 $NTR  call write_timeodd_densities(Density, TOFILE)
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -961,7 +961,7 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
       endif
       if(MPI_RANK == 0) call write_densfile_hdf5(densfilename, Density)
 #else
-      call stp('writedensfile requires HDF5 support at compilation.')
+      call stp('writedensfile requires HDF5 support at compilation.', routine='write_advanced_output')
 #endif
     endif
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -1140,7 +1140,7 @@ $NTR  call write_timeodd_densities(Density, TOFILE)
     if(io.ne.0) then    
       print *, 'Something went wrong with writing a density to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_densities')
     endif
     
     call write_header(1)
@@ -1248,7 +1248,7 @@ $TAUTENSOR &         R%D_N_N(mi,1,1,2) + R%D_N_N(mi,2,2,2) + R%D_N_N(mi,3,3,2)
     if(io.ne.0) then    
       print *, 'Something went wrong with writing a potential to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_potentialfile')
     endif
 
     call write_header(1)
@@ -1483,7 +1483,7 @@ $TR trash = R%D_I_I(1,1) ! to stop compiler complaints when TR is conserved
    if(io.ne.0) then
      print *, 'Something went wrong with writing a density to file.'
      print *, 'filename = ', fname
-     call stp('')
+     call stp('', routine='write_timeodd_densities')
    endif!
 
 $NTR    Sxn(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,1) ; Sxp(1:nx,1:ny,1:nz)  => R%D_I_S(:,1,2)
@@ -1552,7 +1552,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
      enddo
    enddo
 #else
-   call stp('write_timeodd_densities is not compatible with LO EDFs.')
+   call stp('write_timeodd_densities is not compatible with LO EDFs.', routine='write_timeodd_densities')
 #endif
    deallocate(TotalAngMom)
    close(1)
@@ -1614,7 +1614,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     if(io.ne.0) then    
       print *, 'Something went wrong with the sp. info to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_sp_info')
     endif
     call write_header(1)
     write(1, fmt=4)
@@ -1712,7 +1712,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     if(io.ne.0) then    
       print *, 'Something went wrong with the sp. info to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_sp_info_can')
     endif
     
     call write_header(1)
@@ -1791,7 +1791,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     if(io.ne.0) then    
       print *, 'Something went wrong with writing blocked states to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_blocked_sps')
     endif
     
     call write_header(1)
@@ -1876,7 +1876,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     if(io.ne.0) then    
       print *, 'Something went wrong with writing collective inertias to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='write_inertias')
     endif
     
     call write_header(1)
@@ -1999,7 +1999,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     open(1,file=fname, iostat=io)
     if(io.ne.0) then    
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='init_fam_file')
     endif
     
     call write_header(1) ! write general header info
@@ -2028,7 +2028,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     open(1, file=fname, status='old', position='append', iostat=io)
     if(io.ne.0) then    
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='append_fam_file')
     endif
     
     write(1, 1) omega_fam, smear, iter, strength_complex%re, strength_complex%im, &
@@ -2070,7 +2070,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     open(1,file=fname, iostat=io)
     if(io.ne.0) then    
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='init_xy_file')
     endif
 
     call write_header(1) ! write general header info
@@ -2099,7 +2099,7 @@ $TR          &                                0.0d0,0.0d0,0.0d0
     open(1, file=fname, status='old', position='append', iostat=io)
     if(io.ne.0) then    
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='append_xy_file')
     endif
     
 
@@ -2170,7 +2170,7 @@ subroutine init_perturbed_denfile(fname)
     open(1,file=fname, iostat=io)
     if(io.ne.0) then    
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='init_perturbed_denfile')
     endif
     
     call write_header(1) ! write general header info
@@ -2204,7 +2204,7 @@ subroutine append_perturbed_denfile(Rs, Ra, fname)
     if(io.ne.0) then 
       print *, 'Something went wrong with writing a density to file.'
       print *, 'filename = ', fname
-      call stp('')
+      call stp('', routine='append_perturbed_denfile')
     endif
 
     do k=1,nz
