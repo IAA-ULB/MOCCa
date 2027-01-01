@@ -919,17 +919,21 @@ $PBROKEN  enddo
             ! HF, nothing to do
           case(1)
             ! BCS, need to move the gaps into the correct position
-            temp = BCSgaps ; deallocate(BCSgaps)
-            allocate(BCSgaps(nwt)) ; BCSgaps = 0.0
+            ! When starting from scratch (or a .pot file), the gaps are not
+            ! yet allocated: they are initialized at the first pairing solve.
+            if(allocated(BCSgaps)) then
+              temp = BCSgaps ; deallocate(BCSgaps)
+              allocate(BCSgaps(nwt)) ; BCSgaps = 0.0
 
-            sb = 0 ; sf = 0
-            do b = 1,8,2
-              do i=1, fileblocks(b)
-                 BCSgaps(sb+i) = temp(sf+i)
+              sb = 0 ; sf = 0
+              do b = 1,8,2
+                do i=1, fileblocks(b)
+                   BCSgaps(sb+i) = temp(sf+i)
+                enddo
+                sb  = sb + hfblocks(b)
+                sf  = sf + fileblocks(b)
               enddo
-              sb  = sb + hfblocks(b)
-              sf  = sf + fileblocks(b)
-            enddo
+            endif
           case(2)
             ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
             ! HFB pairing
