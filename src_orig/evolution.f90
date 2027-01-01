@@ -721,7 +721,8 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               enddo
               call stop_timer(T_Hortho)
               ! The norm of the gradient can always be calculated as a 
-              ! convergence measure.              gradientnorm = gradientnorm + sum(hpsi**2)*dv
+              ! convergence measure.
+              gradientnorm = gradientnorm + sum(hpsi**2)*dv
             endif
 
             !-------------------------------------------------------------------
