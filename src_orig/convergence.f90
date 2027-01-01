@@ -50,7 +50,15 @@ contains
     !                                         if abs(beta_2m^(i)) > 0.01 
     !                            
     !
-    !   disp_prec       1d-5     abs(sum_i v^2_i <psi|h^2|psi> - epsilon^2)
+    !   disp_prec       1d-5     Hartree-Fock: the subspace self-consistency
+    !                            measure
+    !                              Delta_sub = 1/2 ||[h,rho]||_F^2
+    !                            = 1/2 sum_ij (f_i - f_j)^2 |h_ij|^2 ,
+    !                            i.e. the occupation-virtual leakage of the
+    !                            s.p. hamiltonian, weighted by the
+    !                            occupations f_i (MeV^2, extensive).
+    !                            Pairing: the occupation-weighted dispersion
+    !                            abs(sum_i v^2_i <psi|h^2|psi> - epsilon^2)
     !                                     < disp_prec
     !
     !   gradient_prec   1d+0     |s.p. gradient|  <    gradient_prec  
@@ -119,8 +127,18 @@ contains
         endif
     enddo   
     
-    ! Checking the weighted dispersion
-    if(d2H .gt. disp_prec) C = .false.
+    ! Checking the weighted dispersion. For Hartree-Fock calculations the
+    ! criterion is the subspace commutator measure Delta_sub = 1/2 ||[h,rho]||^2
+    ! (see evolution), which — unlike d2h — gives zero weight to matrix
+    ! elements between two occupied states and is therefore insensitive to
+    ! unitary rotations inside the occupied subspace. A negative hr_commutator
+    ! signals that the quantity was not computed (pairing, locking, PASTA);
+    ! the criterion then falls back on the occupation-weighted dispersion d2h.
+    if(hr_commutator .ge. 0.0_dp) then
+      if(hr_commutator .gt. disp_prec) C = .false.
+    else
+      if(d2H .gt. disp_prec) C = .false.
+    endif
 
     ! Checking the norm of the s.p. gradient
     if(gradientnorm .gt. gradient_prec) C = .false.

@@ -23,7 +23,7 @@
 | **Convergence criteria**|           |             |  [More information](../convergence.md).             |
 | `energy_prec`           | real*8    | 1e-9        |  Energy criterion                                           | 
 | `moment_prec`           | real*8    | 1e-3        |  Multipole moment criterion                                 | 
-| `disp_prec`             | real*8    | 1e-5        |  Spwf dispersion criterion                                  |
+| `disp_prec`             | real*8    | 1e-5        |  HF: subspace commutator criterion 1/2\|\|[h,\rho]\|\|_F^2; pairing: spwf dispersion criterion |
 | `gradient_prec`         | real*8    | 1e+0        |  Energy gradient criterion                                  |
 | `fermi_prec`            | real*8    | 1e-3        |  Fermi energy criterion                                     | 
 | `angmom_prec`           | real*8    | 1e-3        |  Angular momentum criterion                                 |
