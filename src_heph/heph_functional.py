@@ -1510,11 +1510,16 @@ def rewrite_extra(extra, fam_active):
     """
     if (extra is None) or (extra == ''):
         return extra
-    if 'Density%D_I_I' not in extra:
-        return extra
-    if fam_active:
-        return extra.replace('Density%D_I_I', 'real(R%D_I_I)')
-    return extra.replace('Density%D_I_I', 'R%D_I_I')
+    if not fam_active:
+        return extra.replace('Density%D_I_I', 'R%D_I_I')
+    # FAM builds: the density-vector components are complex-typed, so the
+    # density argument of the strength must be wrapped in real(). Two
+    # spellings reach this point: the .func files of the main branch write
+    # Density%D_I_I, those of the submodule refactoring write R%D_I_I
+    # directly. Normalise both to real(R%D_I_I).
+    import re
+    extra = extra.replace('Density%D_I_I', 'R%D_I_I')
+    return re.sub(r'(?<!real\()R%D_I_I', 'real(R%D_I_I)', extra)
 
 
 def vmicro_linearized_call(extra):

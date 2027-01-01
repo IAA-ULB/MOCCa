@@ -34,7 +34,7 @@ contains
     !---------------------------------------------------------------------------
     use Coulombmod, only : solve_coulomb
     use Coulombmod, only : Coulomb_read_from_file
-    use pairing_strengths, only : vmicro, vmicro_stored
+    use pairing_strengths, only : vmicro, vmicro_stored, dvmicro_stored
     use moments
 
     type(DensityVector), intent(in)             :: R
@@ -50,6 +50,11 @@ contains
 
     ! Signal that microscopic pairing strengths have to be recalculated
     vmicro_stored = .false.
+    dvmicro_stored = .false.
+
+    ! Prepare the density response of the microscopic pairing strengths at the
+    ! new densities (the linearised pairing field needs it in FAM runs)
+$FAMVMICRO call prepare_vmicro_response(R)
 
     !---------------------------------------------------------------------------
     ! Calculate all contributions to the potentials due to the Skyrme EDF
@@ -93,6 +98,40 @@ $CALCPOTENTIALS
   end function calcPotentials
 
 #if($FAM == 1)
+#if($VMICRORESP == 1)
+  module subroutine prepare_vmicro_response(R)
+    !---------------------------------------------------------------------------
+    ! Prepare the density response of the microscopic pairing strengths at the
+    ! densities R: dvmicro_storage(i,iso,q) = d vmicro / d rho_q, for both
+    ! isospins. The linearised pairing field of the FAM needs these to include
+    ! the response of the density-dependent pairing strength (the induced
+    ! pairing term); see pairing_strengths.f90.
+    !
+    ! The INM potentials U2 and U4 are handed to the response preparation as
+    ! callbacks, so that their own density dependence is included in the
+    ! finite differences.
+    !
+    ! Input:
+    !   R : density-vector at which the response is to be evaluated; only the
+    !       real part is used, as the microscopic pairing strengths are real
+    !       functions of the (real) mean-field densities.
+    !---------------------------------------------------------------------------
+    use pairing_strengths, only : prepare_dvmicro
+
+    type(DensityVector), intent(in) :: R
+
+    real(KIND=dp) :: rho(mv,4)
+    integer       :: iso
+
+    rho = DBLE(R%D_I_I)
+
+    do iso=1,2
+      call prepare_dvmicro(rho, INM_k2_pot_real, INM_k4_pot_real, iso, ptype, &
+      &                    interpolationtype, integrationtype)
+    enddo
+
+  end subroutine prepare_vmicro_response
+#endif
 
   module subroutine calc_perturbed_potentials(  R, dRs, dRa, dR_pp_plus, dR_pp_minus, &
   &                                         dFs, dFa, dF_pp_plus, dF_pp_minus)
@@ -184,7 +223,7 @@ $CALCPOTENTIALS
     !      potentials/
     !---------------------------------------------------------------------------
     use Coulombmod       , only : solve_coulomb
-    use pairing_strengths, only : vmicro, vmicro_stored
+    use pairing_strengths, only : vmicro, vmicro_stored, lr_vmicro
 
     type (DensityVector), intent(in) :: R, R_pert
     type (PotentialVector)           :: F
