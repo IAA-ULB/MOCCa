@@ -966,6 +966,12 @@ def ProcessFunctional(fname, src, target, so, oldso, ph_pp_decoupl,
     dic['CALCPOTENTIALS']           = fieldcalc
     dic['CALCPOTENTIALS_PERTURBED'] = fieldcalc_perturbed
     dic['POTENTIALPRECON']          = precond
+    if(fam_active and vmicro_found):
+      dic['FAMVMICRO'] = ' '
+      dic['VMICRORESP'] = 1
+    else:
+      dic['FAMVMICRO'] = '!'
+      dic['VMICRORESP'] = 0
     if('update' not in precond):
         dic['PRECON_ACTIVE'] = '!'
     else:
@@ -1334,8 +1340,8 @@ def GenTermExpression(term,index,un_index,tnumber, ccoef, isoc, ddep, extra,so, 
 #          calculation = calculation + ts.calc_a.substitute(dic)
             
     if(extra != ''):
-      dic['EXTRA'] = extra
-      calculation = calculation + ts.calc_extra.substitute(dic) 
+      dic['EXTRA'] = rewrite_extra(extra, fam_active)
+      calculation = calculation + ts.calc_extra.substitute(dic)
     calculation = calculation + ts.calc_b.substitute(dic)
     calculation = calculation + '\n'
 
@@ -1400,6 +1406,85 @@ def GenTermExpression(term,index,un_index,tnumber, ccoef, isoc, ddep, extra,so, 
         
     return (declaration, calculation, printing, calccoef, printcoef_ph, 
                             printcoef_pair, sumtotal, pairtotal, erear, timerev)    
+
+def rewrite_extra(extra, fam_active):
+    """
+     Rewrite the density argument of an extra call (e.g. vmicro) from the
+     global mean-field density vector Density to the R argument of the
+     routine the expression is emitted into.
+
+     All generated expressions carrying extra calls live in routines that
+     take a density-vector argument named R (CompSkyrme, calcPotentials,
+     calc_perturbed_potentials_oneoff), and the strength should follow that
+     argument: this is what makes the density response of the pairing
+     strength visible to the finite-difference checks of the FAM and
+     required for the induced pairing term.
+
+     In FAM builds the density-vector components are complex-typed; the
+     microscopic pairing strengths are real functions of the real part of
+     the mean-field densities, so the density argument is wrapped in
+     real(). (The INM potentials accept complex densities and take the
+     real part internally, but vmicro itself must stay real.)
+    """
+    if (extra is None) or (extra == ''):
+        return extra
+    if 'Density%D_I_I' not in extra:
+        return extra
+    if fam_active:
+        return extra.replace('Density%D_I_I', 'real(R%D_I_I)')
+    return extra.replace('Density%D_I_I', 'R%D_I_I')
+
+
+def vmicro_linearized_call(extra):
+    """
+     Build the lr_vmicro(...) call that linearises an extra call of the form
+
+         vmicro(<density expr>, <U2 expr>, <U4 expr>, <iso>, ...)
+
+     with respect to a perturbation of the densities: the induced term of
+     the linearised pairing field multiplies the perturbed densities
+     R_pert%D_I_I with the stored derivative array of the pairing strength,
+     for the isospin <iso> taken from the extra call itself (4th argument).
+     A parenthesis-aware comma split deals with the nested INM potential
+     calls.
+    """
+    import re
+    header = extra.strip()
+    match = re.match(r'^([A-Za-z_]\w*)\s*\((.*)\)\s*$', header, re.S)
+    if (match is None) or (match.group(1) != 'vmicro'):
+        print ('Cannot generate the linearised response of this extra call:')
+        print ('   ', extra)
+        print ('Only vmicro(<density>, <U2>, <U4>, <iso>, ptype, interpolationtype,')
+        print ('integrationtype) extras are supported.')
+        sys.exit(1)
+
+    args = []
+    depth = 0
+    current = ''
+    for char in match.group(2):
+        if char == '(':
+            depth = depth + 1
+        if char == ')':
+            depth = depth - 1
+        if (char == ',') and (depth == 0):
+            args.append(current)
+            current = ''
+        else:
+            current = current + char
+    args.append(current)
+
+    if len(args) < 4:
+        print ('Too few arguments in the vmicro extra call:')
+        print ('   ', extra)
+        sys.exit(1)
+    iso = args[3].strip()
+    if not iso.isdigit():
+        print ('The isospin argument of the vmicro extra call is not a literal:')
+        print ('   ', extra)
+        sys.exit(1)
+
+    return 'lr_vmicro(R_pert%D_I_I, ' + iso + ')'
+
 
 def identify_param(paramstring):
   """
