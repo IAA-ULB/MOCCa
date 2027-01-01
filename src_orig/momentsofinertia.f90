@@ -1328,7 +1328,7 @@ $TR   J2_coll(:,1:2) = 2 * J2_coll(:,1:2)   ! Time-reversal factor two
            ! &                                 exp(inversetemp * Qpenergies(ii))
            ! Belyaev(:,it) = Belyaev(:,it) +   J11(ii,jj,:)**2 * degen   	
            call stp('The calculation of moments of the inertia at finite T is &
-           &         not supported yet.')
+           &         not supported yet.', routine='calcJ2andBelyaev_HFB')
           endif 
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Collective Belyaev calculation  
@@ -1624,7 +1624,7 @@ $NTR  s = +1
       ! Sanity check: no collective sense of rotational correction implemented
       !               yet for HF/BCStype calculations
       if(blocktype.ne.0) then
-        call stp('Rotational correction for odd nuclei not incorporated into HF/BCS.')
+        call stp('Rotational correction for odd nuclei not incorporated into HF/BCS.', routine='select_J2_and_MOI')
       endif
     case (2)
       ! HFB

@@ -262,7 +262,7 @@ contains
       end if
 
       if (fixfermi .and. (mun == -10d8 .or. mup == -10d8)) then
-        call stp('You should fix an appropriate Lambda_N and Lambda_P.')
+        call stp('You should fix an appropriate Lambda_N and Lambda_P.', routine='ReadGenInfo')
         stop
       end if
 
@@ -513,7 +513,7 @@ contains
     print *, '--------------------------------------------------------------'
 
     ! Stop the program
-    call stp('')
+    call stp('', routine='find_nml_error')
   end subroutine find_nml_error
 
   subroutine stp(msg, routine)

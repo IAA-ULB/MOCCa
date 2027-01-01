@@ -553,7 +553,7 @@ function couple_iso(density, iso) result(coupled)
       ! Isovector = neutron - proton
       coupled = density(:,1) - density(:,2)
     case DEFAULT
-      call stp('Invalid iso argument to couple_iso.')
+      call stp('Invalid iso argument to couple_iso.', routine='couple_iso')
     end select
 
 end function couple_iso
@@ -821,7 +821,7 @@ function CompNablaMelements(spwf_basis) result(NablaMelements)
       if(      (spwf_basis.ne.'DEN') &
       &  .and. (spwf_basis.ne.'HF' ) &
       &  .and. (spwf_basis.ne.'CAN')) then ! always sanity check
-        call stp('NablaMElements needs a single-particle basis to work with.')
+        call stp('NablaMElements needs a single-particle basis to work with.', routine='CompNablaMelements')
       endif
       basis = spwf_basis
    else 
@@ -840,11 +840,11 @@ function CompNablaMelements(spwf_basis) result(NablaMelements)
       if((MPI_RANK.eq.designated_rank(1)) &
       &          .and.                    &
       &        (sum(HFBlocks(5:8)).gt. 0)) then
-        call stp('This load balancing cannot be used in CompNablaMelements.')
+        call stp('This load balancing cannot be used in CompNablaMelements.', routine='CompNablaMelements')
       else if((MPI_RANK.eq.designated_rank(2)) &
       &          .and.                         &
       &            (sum(HFBlocks(1:4)).gt. 0)) then
-        call stp('This load balancing cannot be used in CompNablaMelements.') 
+        call stp('This load balancing cannot be used in CompNablaMelements.', routine='CompNablaMelements') 
       endif
     endif
 

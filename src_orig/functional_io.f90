@@ -181,7 +181,7 @@ $READPOTENTIALS
       call h5gopen_f(file_id,groupname,group_id,h5ferr)
       if(h5ferr.ne.0) then
         write(*,*) 'Error opening group ',trim(groupname)
-        call stp('ERROR: reading potentials in hdf5 format')
+        call stp('ERROR: reading potentials in hdf5 format', routine='read_potentials_hdf5')
       endif
     endif
 
@@ -230,7 +230,7 @@ $READPOTENTIALS_HDF5
     call h5dclose_f(dset_id, error)
 
     if (error.ne.0) then
-      call stp('ERROR: reading potentials in hdf5 format')
+      call stp('ERROR: reading potentials in hdf5 format', routine='hdf5_readpot')
     endif
 
   end subroutine hdf5_readpot

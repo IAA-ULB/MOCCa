@@ -224,7 +224,7 @@ contains
                   phi      =atan2(X,Y)
                 end select
           case DEFAULT
-            call stp('Quantisationaxis is not valid in GenSphericalHarmonics.')
+            call stp('Quantisationaxis is not valid in GenSphericalHarmonics.', routine='generate_spherical_harmonics')
           end select
 
           !Calculating the values of the spherical harmonics

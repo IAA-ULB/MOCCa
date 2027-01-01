@@ -379,7 +379,7 @@ $SYMDELTA   &              sx(:,wave), sy(:,wave), sz(:,wave),          &
         return
       case(1,2,5)
         ! Time-reversal breaking blocking asked for, impossible to do in BCS
-        call stp('The code cannot perform true blocking in BCS.')
+        call stp('The code cannot perform true blocking in BCS.', routine='BCSConstructConfiguration')
       case(3,4,6)
         ! Equal filling blocking
         occ = 0.5d0
@@ -483,7 +483,7 @@ $SYMDELTA   &              sx(:,wave), sy(:,wave), sz(:,wave),          &
     ! Finite-temperature
     else
       if(blocktype.ne. 0) then
-        call stp('Cannot do finite-temperature BCS with blocking.')
+        call stp('Cannot do finite-temperature BCS with blocking.', routine='BCSConstructConfiguration')
       endif
       
       ! Select occupations based on the type of treatment of the gas
@@ -493,7 +493,7 @@ $SYMDELTA   &              sx(:,wave), sy(:,wave), sz(:,wave),          &
         f = 1.d0/(1.d0 + exp(inversetemp * BCSqps))
       case(1)
         ! Not implemented!
-        call stp('gastype = 1 is not implemented in the BCS module.')
+        call stp('gastype = 1 is not implemented in the BCS module.', routine='BCSConstructConfiguration')
       case(2)
         ! Only take into account the bound states
         do wave=1,nwt
@@ -504,7 +504,7 @@ $SYMDELTA   &              sx(:,wave), sy(:,wave), sz(:,wave),          &
           endif
         enddo
       case DEFAULT
-        call stp('Unknown value for "gas" in the BCS module.')
+        call stp('Unknown value for "gas" in the BCS module.', routine='BCSConstructConfiguration')
       end select
     endif
     return

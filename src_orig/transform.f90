@@ -162,7 +162,7 @@ contains
         print 3, 2*sum(blocks(1:4)), 2*sum(blocks(5:8))
         print 4, nwn, nwp
         print 1
-        call stp('')
+        call stp('', routine='Transformspwfs')
       endif
 
       ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
@@ -439,9 +439,9 @@ contains
       prev_spwf_inverse = old_spwf_inverse
 
       if($EXPANDX) then
-          call stp('Extending to the full X-axis not implemented yet')
+          call stp('Extending to the full X-axis not implemented yet', routine='Transformspwfs')
       elseif($EXPANDY) then
-          call stp('Extending to the full Y-axis not implemented yet')
+          call stp('Extending to the full Y-axis not implemented yet', routine='Transformspwfs')
       elseif($EXPANDZ) then
           if(pairingtype.eq.2) then
             if(allocated(HFBgaps)) then
@@ -782,7 +782,7 @@ contains
         ChangeBoxSize = .true.
       endif
     else
-      call stp(' Interpolation (changing of mesh spacing) not yet allowed.')
+      call stp(' Interpolation (changing of mesh spacing) not yet allowed.', routine='TransformInput')
     endif
 
     if ( ChangeBoxSize ) then
@@ -799,7 +799,7 @@ contains
     ! Add in extra wavefunctions
     if(filenwn .ne. nwn .or. filenwp .ne. nwp) then
 #if(USE_MPI>0)
-    call stp('Changing spwf number is not allowed for MPI calculations.')
+    call stp('Changing spwf number is not allowed for MPI calculations.', routine='TransformInput')
 #endif
           !---------------------------------------------------------------------
           !  Sanity checks on the number of spwfs
@@ -807,25 +807,25 @@ contains
             print *, ' nwn in this calculation = ', nwn
             print *, ' nwn on file             = ', sum(fileblocks(1:4))
             print *, ' extra neutron spwfs     = ', sum(extraspwfs(1:4))
-            call stp('Inconsistent number of neutron wavefunction.')
+            call stp('Inconsistent number of neutron wavefunction.', routine='TransformInput')
           endif
           if(nwp .ne. sum(fileblocks(5:8)) + sum(extraspwfs(5:8)) ) then
             print *, ' nwp in this calculation = ', nwp
             print *, ' nwp on file             = ', sum(fileblocks(5:8))
             print *, ' extra proton spwfs      = ', sum(extraspwfs(5:8))
-            call stp('Inconsistent number of proton wavefunctions.')
+            call stp('Inconsistent number of proton wavefunctions.', routine='TransformInput')
           endif
 
 $TR       if((extraspwfs(2).ne.0) .or. &
 $TR         &  (extraspwfs(4).ne.0) .or. &
 $TR         &  (extraspwfs(6).ne.0) .or. &
 $TR         &  (extraspwfs(8).ne.0) ) then
-$TR         call stp('Blocks 2,4,6,8 not allowed with time-reversal conserved.')
+$TR         call stp('Blocks 2,4,6,8 not allowed with time-reversal conserved.', routine='TransformInput')
 $TR       endif
 
 $NTR      do b=1,8,2
 $NTR        if(extraspwfs(b) .ne. extraspwfs(b+1)) then
-$NTR         call stp('Spwf number with Rz = +i needs to match the number with Rz = -i.')
+$NTR         call stp('Spwf number with Rz = +i needs to match the number with Rz = -i.', routine='TransformInput')
 $NTR        endif
 $NTR      enddo
 
@@ -835,7 +835,7 @@ $PBROKEN      print *, 'Parity is broken, so spwfs can only be added in the firs
 $PBROKEN      print *, 'Valid input is thus of the form'
 $PBROKEN      print *, ' extraspwfs = a, b, 0, 0 , c, d, 0 ,0'
 $PBROKEN      print *, extraspwfs
-$PBROKEN      call stp('')
+$PBROKEN      call stp('', routine='TransformInput')
 $PBROKEN    endif
 $PBROKEN  enddo
 

@@ -1658,7 +1658,7 @@ $TR   print '(a50, 2es15.4)', '    H02_ab = +H02_ba   : satisfied up to',  ME_ch
     print * , '     via HFblocks    [R,P]  =', commut0B
     print * 
 
-    call stp('end of test')
+    call stp('end of test', routine='test_RP_commutator')
 
   end subroutine test_RP_commutator
 

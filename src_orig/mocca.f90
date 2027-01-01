@@ -581,7 +581,7 @@ contains
 #if(USE_HDF5>0)
                   call write_MOCCa_hdf5(outputfilename) !new hdf5 format
 #else
-                  call stp('HDF5 support was not enabled at compilation.')
+                  call stp('HDF5 support was not enabled at compilation.', routine='iterate_mean_field')
 #endif
                else
                   call write_MOCCa_wf(12, outputfilename) ! old style in .wf file

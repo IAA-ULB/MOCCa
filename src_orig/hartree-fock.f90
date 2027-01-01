@@ -176,7 +176,7 @@ contains
             Nmax = FToccupations(Fmax, energies(1:nw,it), particles_in_gas) - N
 
             if(Nmin .gt. 0 .or. Nmax .lt. 0) then
-              call stp('The Fermi energy was not correctly bracketed')
+              call stp('The Fermi energy was not correctly bracketed', routine='FiniteTemperatureHF')
             endif
 
             select case (particles_in_gas)

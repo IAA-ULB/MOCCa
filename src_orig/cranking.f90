@@ -293,7 +293,7 @@ $NTR        TotalAngMom_cut(3)  = TotalAngMom_cut(3) + cutoff(i,it) * &
 $NTR        & (- meshgrid(i,2) * R%C_I_N(i,1,it) + meshgrid(i,1) * R%C_I_N(i,2,it))
 $NTR      enddo
 #else
-$NTR      if(crank_smooth) call stp('Cranking based on density values is not currently supported for LO EDFs')
+$NTR      if(crank_smooth) call stp('Cranking based on density values is not currently supported for LO EDFs', routine='updateAM')
 #endif 
 $NTR    enddo
 $NTR    TotalAngMom_dens = TotalAngMom_dens * dv

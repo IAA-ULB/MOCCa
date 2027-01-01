@@ -239,7 +239,7 @@ contains
         elseif(adjustl(Strategy) .eq. 'HBSANE') then
             Evolve_subspace => Evolve_momentum_sane
         else
-            call stp('STRATEGY NOT RECOGNIZED.')
+            call stp('STRATEGY NOT RECOGNIZED.', routine='ReadEvolution')
         endif
 #endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -248,7 +248,7 @@ contains
         if(adjustl(ortho_strategy) .eq. 'GRAMSCHMIDT' ) then
             Orthonormalize => GramSchmidt
         elseif(adjustl(ortho_strategy) .eq. 'LOEWDIN') then
-            call stp('Implementation error')
+            call stp('Implementation error', routine='ReadEvolution')
 !            Orthonormalize => Loewdin
         elseif(adjustl(ortho_strategy) .eq. 'CHOLESKY') then
 #if(USE_MPI>0)
@@ -259,7 +259,7 @@ contains
             Orthonormalize => CholeskyGS_orthonormalisation
 #endif
         else
-            call stp('Orthonormalisation strategy not recognized.')
+            call stp('Orthonormalisation strategy not recognized.', routine='ReadEvolution')
         endif
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     end subroutine ReadEvolution
@@ -365,7 +365,7 @@ contains
                               ! be declared for the procedure pointers to work.
 
 #if(USE_MPI > 0)
-        call stp('Subroutine evolve_graddesc is not ready for use in MPI calculations.')
+        call stp('Subroutine evolve_graddesc is not ready for use in MPI calculations.', routine='Evolve_graddesc')
 #endif
         ! All spwfs see the same potentials: combine once, then apply.
         Fcombined = F
@@ -622,7 +622,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             ! We construct the matrix elements of the single-particle 
             ! hamiltonian in the basis of s.p. wavefunctions in memory.
 #if(USE_MPI>0)
-            call stp('Evolve_momentum is not yet ready for MPI calculations.')
+            call stp('Evolve_momentum is not yet ready for MPI calculations.', routine='Evolve_momentum')
 #else
             do wave2=wave,si+N           ! local index
                 wg2 = spwf_map(wave2)    ! global index
@@ -1139,7 +1139,7 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
       call orthonormalize
 
 #if(USE_MPI > 0)
-      call stp('Evolve_momentum_blas is not yet ready for MPI calculations.')
+      call stp('Evolve_momentum_blas is not yet ready for MPI calculations.', routine='Evolve_momentum_blas')
 #endif
 
       ! HF transformation
@@ -1469,7 +1469,7 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
 
         if(.not. onthefly) then
           if(.not. store_derivatives) then
-            call stp('Onthefly needs to be activated if store_derivatives is false.')
+            call stp('Onthefly needs to be activated if store_derivatives is false.', routine='calc_sphamil')
           endif
         endif
     
@@ -1681,7 +1681,7 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
               print '(100(f10.6,1x))', sph(si+i, si+1:si+N)
             enddo
             print *, 'INFO = ', info
-            call stp('Issue with diagonalising in apply_subspace_rotation.')
+            call stp('Issue with diagonalising in apply_subspace_rotation.', routine='apply_subspace_rotation')
           endif
          deallocate(work)
          call stop_timer(T_subrot_diag) 
@@ -2086,7 +2086,7 @@ $N3       &                                         dddmax,                    &
           print 5
           print 3, -1, estimated_max_spe(1), con(1)
           print 3, +1, estimated_max_spe(2), con(2)
-          call stp('')
+          call stp('', routine='IterativeEstimation')
       endif
       !-------------------------------------------------------------------------
       ! Take the maximum value of both isospins

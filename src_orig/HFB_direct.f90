@@ -167,7 +167,7 @@ contains
         ! No blocking asked for. 
     case(1,3,5)
 $NTR    if(blocktype.eq.3) then
-$NTR     call stp('Can not do EFA blocking when T is broken.')
+$NTR     call stp('Can not do EFA blocking when T is broken.', routine='ConstructConfiguration')
 $NTR    endif
         !-----------------------------------------------------------------------
         ! The user asked for a specific configuration that needs to be 

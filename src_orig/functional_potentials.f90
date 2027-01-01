@@ -66,15 +66,15 @@ $CALCPOTENTIALS
     if(simulate_spherical_bc) then 
       if(reduZ .eq. 1) then
         if(nx.ne.nz) then
-          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.', routine='calcPotentials')
         endif
       else
         if(2*nx.ne.nz) then
-          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.', routine='calcPotentials')
         endif
       endif
       if(nx.ne.ny) then
-          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.', routine='calcPotentials')
       endif
 
       do i=1,mv 

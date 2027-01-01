@@ -742,7 +742,8 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
       !  charge form factor is taken into account.
       !-----------------------------------------------------------------------
       if(.not. allocated(F%foldedcoul)) then
-        call stp('Nucleonsize_selfconsistent cannot be .false. if the protons are not point particles.')
+        call stp('Nucleonsize_selfconsistent cannot be .false. if the protons &
+             &are not point particles.', routine='transfer_coulomb_mesh')
       endif
       do it=1, 2
         do k=1,nz
@@ -806,7 +807,7 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
       !  charge form factor is taken into account.
       !-----------------------------------------------------------------------
       if(.not. allocated(F%foldedcoul)) then
-        call stp('Nucleonsize_selfconsistent cannot be .false. if the protons are not point particles.')
+        call stp('Nucleonsize_selfconsistent cannot be .false. if the protons are not point particles.', routine='set_coul')
       endif
       do it=1,2
         do k=1,nz
@@ -1222,7 +1223,7 @@ $LAPTEMPDELTA   real(KIND=dp)    :: laptemp(mv,4)
     it = (iso + 3)/2
 
     if(onthefly) then
-      call stp('On the fly calculation of derivatives in delta_action not implemented.')
+      call stp('On the fly calculation of derivatives in delta_action not implemented.', routine='delta_action')
     endif
     !---------------------------------------------------------------------------
     ! Start by zeroing the array

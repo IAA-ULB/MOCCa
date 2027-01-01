@@ -142,7 +142,7 @@ contains
   case(0)
     print 2, 'Cao et al., PRC 74 064301 (2006)'
   case DEFAULT
-    call stp('PTYPE not recognized in pring_micro_pairing_info.')
+    call stp('PTYPE not recognized in pring_micro_pairing_info.', routine='print_micro_pairing_info')
   end select 
 
   select case(interpolationtype)
@@ -157,7 +157,7 @@ contains
     print *, '      Delta_n = Delta_NM(k_Fn)*[Delta_SM(k_F)/Delta_NM(k_F)]^{1-eta}'
     print *, '      Delta_p = Delta_NM(k_Fp)*[Delta_SM(k_F)/Delta_NM(k_F)]^{1+eta}'
   case DEFAULT
-    call stp('interpolationtype not recognized in print_micro_pairing_info.')
+    call stp('interpolationtype not recognized in print_micro_pairing_info.', routine='print_micro_pairing_info')
   end select 
 
   select case(integrationtype)
@@ -166,7 +166,7 @@ contains
   case (1)
     print 4, ' Numerical integration by means of tanh-sinh quadrature.'
   case DEFAULT
-    call stp('integrationtype not recognized in print_micro_pairing_info.')
+    call stp('integrationtype not recognized in print_micro_pairing_info.', routine='print_micro_pairing_info')
   end select
 
  end subroutine print_micro_pairing_info
@@ -262,7 +262,7 @@ contains
   case(2)
     interpolation => weak_coupling_interpolation
   case DEFAULT
-    call stp('Unrecognised option for interpolationtype.')
+    call stp('Unrecognised option for interpolationtype.', routine='vmicro_real')
   end select
 
   ! Select the right type of integration
@@ -272,7 +272,7 @@ contains
   case(1)
     integration => tanh_sinh_integration
   case DEFAULT
-    call stp('Unrecognised option for integrationtype.')
+    call stp('Unrecognised option for integrationtype.', routine='vmicro_real')
   end select
 
   if(.not. vmicro_stored(iso)) then
@@ -284,7 +284,7 @@ contains
     case(0)
      vmicro_storage(:,iso) = Cao(rho, U2, U4, iso, interpolation,integration,.false.)
     case DEFAULT
-     call stp('Unrecognized ptype option.')
+     call stp('Unrecognized ptype option.', routine='vmicro_real')
     end select
     ! Signal to future calls that we have the numbers already
     vmicro_stored(iso) = .true.
@@ -628,7 +628,7 @@ contains
   integer :: i
 
   if(any(abs(u) .gt. 1.0d-16)) then
-    call stp('One should not combine integrationtype=0 with an N2LO EDF.')
+    call stp('One should not combine integrationtype=0 with an N2LO EDF.', routine='weak_coupling_integration')
   endif
 
   x = cut/mu
@@ -709,7 +709,7 @@ contains
     ! protons
     Delta = Delta + eta * (eta - 1.0d0)/2.0d0 * deltanp
   case DEFAULT
-    call stp('Unrecognised input value for iso in standard_interpolation.')
+    call stp('Unrecognised input value for iso in standard_interpolation.', routine='standard_interpolation')
   end select
 
   ! Safeguard: if this results in negative pairing gaps, just make pairing vanish
@@ -760,7 +760,7 @@ contains
     ! protons
     Delta = Delta + abs(eta) * deltanp
   case DEFAULT
-    call stp('Unrecognised input value for iso in linear_interpolation.')
+    call stp('Unrecognised input value for iso in linear_interpolation.', routine='linear_interpolation')
   end select
 
  end function linear_interpolation
@@ -816,7 +816,7 @@ contains
     deltaq = delta_function(kfp, 2)
     Delta = deltaq * fac **(1+eta)
   case DEFAULT
-    call stp('Unrecognised input value for iso in weak_coupling_interpolation.')
+    call stp('Unrecognised input value for iso in weak_coupling_interpolation.', routine='weak_coupling_interpolation')
   end select
 
  end function weak_coupling_interpolation

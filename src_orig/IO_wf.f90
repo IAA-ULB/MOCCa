@@ -198,7 +198,7 @@ module IO_wf
       ! First check if the file exists.
       inquire(file=ifn, exist=exists)
       if(.not.exists) then
-        call stp('Input file specified does not exist!')
+        call stp('Input file specified does not exist!', routine='read_mocca_wf')
       endif
  
       open (chan,form='unformatted',file=ifn)
@@ -297,7 +297,7 @@ module IO_wf
     else
       ! Originally, the .wf files contained the HFPsi array as one unformatted
       ! record. This is kind of unpractical for MPI applications.
-      if(NPROCS .gt. 1) call stp('Old .wf files cannot be read with MPI runs.')
+      if(NPROCS .gt. 1) call stp('Old .wf files cannot be read with MPI runs.', routine='read_mocca_wf')
 
       ! We can safely read this in one go; a single rank is present
       read(chan,iostat=io) HFPsi
@@ -441,11 +441,11 @@ module IO_wf
           if(MPI_RANK .eq. 0) then
             read(chan, iostat=io) Bogoliubov
             if (io.ne.0) then
-              call stp('ERROR: reading Bogoliubov transformation from file.')
+              call stp('ERROR: reading Bogoliubov transformation from file.', routine='read_mocca_wf')
             endif
             read(chan, iostat=io) configmatrix
             if (io.ne.0) then
-              call stp('ERROR: reading the configuration matrix from file.')
+              call stp('ERROR: reading the configuration matrix from file.', routine='read_mocca_wf')
             endif
           endif
 #if(USE_MPI > 0)
@@ -475,7 +475,7 @@ module IO_wf
           HFBGaps = filegaps(1:filenwt, 1:filenwt)  
         end select
     case DEFAULT
-      call stp('Something is seriously wrong with the .wf file.')
+      call stp('Something is seriously wrong with the .wf file.', routine='read_mocca_wf')
     end select 
 
     !---------------------------------------------------------------------------
@@ -489,7 +489,7 @@ module IO_wf
         omega_file = 0.0d0
       endif
       if(io.ne.0) then
-        call stp('ERROR in reading cranking line of the wf file.')
+        call stp('ERROR in reading cranking line of the wf file.', routine='read_mocca_wf')
       endif
     endif
 #if(USE_MPI > 0)
@@ -517,11 +517,11 @@ module IO_wf
     if(.not.  AllowTransform) then
       if((filenx.ne.nx).or. (fileny.ne.ny) .or. (filenz.ne.nz)) then
           print 1, filenx, fileny, filenz, nx,ny,nz
-          call stp('')
+          call stp('', routine='read_mocca_wf')
       endif
       if(filenwn.ne.nwn .or. filenwp.ne.nwp) then
           print 2, filenwn, filenwp, nwn, nwp
-          call stp('')
+          call stp('', routine='read_mocca_wf')
       endif
     else
       ! We do not allow modification of the mesh, s.p. wavefunctions and 
@@ -535,20 +535,20 @@ module IO_wf
 
       if(sym_transfo_needed) then
        if(check_x .or. check_y .or. check_z) then 
-        call stp("Please don't combine symmetry transformations and mesh modifications.")
+        call stp("Please don't combine symmetry transformations and mesh modifications.", routine='read_mocca_wf')
        endif  
        if(check_nwn .or. check_nwp ) then 
-        call stp("Please don't combine symmetry transformations and adding wavefunctions.")
+        call stp("Please don't combine symmetry transformations and adding wavefunctions.", routine='read_mocca_wf')
        endif  
       endif
       if($EXPANDX .and. sym_transfo_needed .and. nx .ne. 2*filenx) then
-        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.', routine='read_mocca_wf')
       endif
       if($EXPANDY .and. sym_transfo_needed .and. ny .ne. 2*fileny) then
-        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.', routine='read_mocca_wf')
       endif
       if($EXPANDZ .and. sym_transfo_needed .and. nz .ne. 2*filenz) then
-        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.', routine='read_mocca_wf')
       endif
     endif
   end subroutine read_mocca_wf
@@ -568,7 +568,7 @@ module IO_wf
 
     read(chan, iostat=io) file_version
     if(file_version .gt. version_number) then
-      call stp('Unsupported version number of the .wf file.')
+      call stp('Unsupported version number of the .wf file.', routine='read_wf_header')
     endif
 
     read(chan,iostat=io)
@@ -597,7 +597,7 @@ module IO_wf
         print 4, SYM_CODE
         print 5, TRANS_CODE
         print 6, SYM_CODE_CHECK
-        call stp('')
+        call stp('', routine='read_wf_header')
       endif
     endif
 
@@ -635,7 +635,7 @@ module IO_wf
 
     inquire(file=ifn, exist=exists)
     if(.not.exists) then
-      call stp('Input file specified does not exist!')
+      call stp('Input file specified does not exist!', routine='peek_wf_header')
     endif
 
     standardized = to_upper(ifn)
@@ -644,7 +644,7 @@ module IO_wf
 #if(USE_HDF5 > 0)
       call h5open_f(h5ferr)
       call h5fopen_f(trim(ifn), H5F_ACC_RDONLY_F, file_id, h5ferr)
-      if(h5ferr .ne. 0) call stp('Error opening HDF5 file.')
+      if(h5ferr .ne. 0) call stp('Error opening HDF5 file.', routine='peek_wf_header')
 
       call hdf5_read_attr_integer(file_id, 'nx', filenx)
       call hdf5_read_attr_integer(file_id, 'ny', fileny)
@@ -661,7 +661,7 @@ module IO_wf
       elseif(SYM_CODE_CHECK .eq. TRANS_CODE) then
         sym_transfo_needed = .true.
       else
-        call stp('The symmetry choices on file cannot be handled.')
+        call stp('The symmetry choices on file cannot be handled.', routine='peek_wf_header')
       endif
 
       filemv = filenx*fileny*filenz
@@ -670,7 +670,7 @@ module IO_wf
       call h5fclose_f(file_id, h5ferr)
       call h5close_f(h5ferr)
 #else
-      call stp('HDF5 support was not enabled at compilation.')
+      call stp('HDF5 support was not enabled at compilation.', routine='peek_wf_header')
 #endif
     else
       open(12, form='unformatted', file=ifn)
@@ -946,7 +946,7 @@ module IO_wf
     call h5open_f(h5ferr)
     ! Create new HDF5 file
     call h5fcreate_f(ofn, H5F_ACC_TRUNC_F, file_id, h5ferr)
-    if(h5ferr.ne.0) call stp('Error creating HDF5 file.')
+    if(h5ferr.ne.0) call stp('Error creating HDF5 file.', routine='write_mocca_hdf5')
 
     call h5gcreate_f(file_id, 'fields'                 , group_id, h5ferr)    
     call h5gcreate_f(file_id, 'fields/densities'       , subgroup_id, h5ferr) ; call h5gclose_f(subgroup_id, h5ferr)
@@ -1105,24 +1105,24 @@ module IO_wf
     !------------------------------------------------------------------------------------
     ! Writing the actual wavefunctions
 #if(USE_MPI > 0)
-    call stp('Parallel IO for wavefunctions not implemented yet.')
+    call stp('Parallel IO for wavefunctions not implemented yet.', routine='write_hdf5_wavefunctions')
 #else
     dims=(/nx*ny*nz,4,nwt/)
     ! Create dataspace for data_set 
     call h5screate_simple_f(3, dims, space_id, h5ferr) 
-    if(h5ferr .ne. 0) call stp('Error creating dataspace for wavefunctions.')
+    if(h5ferr .ne. 0) call stp('Error creating dataspace for wavefunctions.', routine='write_hdf5_wavefunctions')
     call h5pcreate_f(H5P_DATASET_CREATE_F, plist_id, h5ferr)
-    if(h5ferr .ne. 0) call stp('Error creating property list for wavefunctions.')
+    if(h5ferr .ne. 0) call stp('Error creating property list for wavefunctions.', routine='write_hdf5_wavefunctions')
     ! Create dataset with default properties "dset_id" is returned
     call h5dcreate_f(file_id,'/wavefunctions/states',H5T_NATIVE_DOUBLE,space_id,dset_id,h5ferr,plist_id)
-    if(h5ferr .ne. 0) call stp('Error creating dataset for wavefunctions.')
+    if(h5ferr .ne. 0) call stp('Error creating dataset for wavefunctions.', routine='write_hdf5_wavefunctions')
     ! close access to plist
     call h5pclose_f(plist_id, h5ferr)
     ! close access to dataspace
     call h5sclose_f(space_id, h5ferr)
     ! Write dataset sequentally 
     call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, HFpsi, dims, h5ferr)
-    if(h5ferr .ne. 0) call stp('Error writing wavefunctions to HDF5 file.')
+    if(h5ferr .ne. 0) call stp('Error writing wavefunctions to HDF5 file.', routine='write_hdf5_wavefunctions')
     call h5dclose_f(dset_id, h5ferr)
 #endif
 
@@ -1221,12 +1221,12 @@ module IO_wf
     integer                           :: h5ferr
 
 #if(USE_MPI > 0)
-    call stp('write_densfile_hdf5: density files are not implemented for MPI runs.')
+    call stp('write_densfile_hdf5: density files are not implemented for MPI runs.', routine='write_densfile_hdf5')
 #endif
 
     call h5open_f(h5ferr)
     call h5fcreate_f(ofn, H5F_ACC_TRUNC_F, file_id, h5ferr)
-    if(h5ferr .ne. 0) call stp('Error creating density file '//trim(ofn)//'.')
+    if(h5ferr .ne. 0) call stp('Error creating density file '//trim(ofn)//'.', routine='write_densfile_hdf5')
 
     call h5gcreate_f(file_id, 'fields', group_id, h5ferr)
     call h5gcreate_f(file_id, 'fields/densities' , subgroup_id, h5ferr)
@@ -1294,28 +1294,28 @@ module IO_wf
     logical                           :: exists
 
 #if(USE_MPI > 0)
-    call stp('read_densfile_hdf5: density files are not implemented for MPI runs.')
+    call stp('read_densfile_hdf5: density files are not implemented for MPI runs.', routine='read_densfile_hdf5')
 #endif
 
     inquire(file=ifn, exist=exists)
     if(.not. exists) then
-      call stp('The density file you asked for does not exist! \n' // 'Input: ' // trim(ifn))
+      call stp('The density file you asked for does not exist! \n' // 'Input: ' // trim(ifn), routine='read_densfile_hdf5')
     endif
 
     call h5open_f(h5ferr)
     call h5fopen_f(ifn, H5F_ACC_RDONLY_F, file_id, h5ferr)
-    if(h5ferr .ne. 0) call stp('Error opening density file '//trim(ifn)//'.')
+    if(h5ferr .ne. 0) call stp('Error opening density file '//trim(ifn)//'.', routine='read_densfile_hdf5')
 
     call hdf5_read_attr_integer(file_id, 'densfile_version', file_version)
     if(file_version .ne. 1) then
-      call stp('Unknown density file version; regenerate the file with this version of MOCCa.')
+      call stp('Unknown density file version; regenerate the file with this version of MOCCa.', routine='read_densfile_hdf5')
     endif
 
     call hdf5_read_attr_integer(file_id, 'nx', file_nx)
     call hdf5_read_attr_integer(file_id, 'ny', file_ny)
     call hdf5_read_attr_integer(file_id, 'nz', file_nz)
     if(file_nx .ne. nx .or. file_ny .ne. ny .or. file_nz .ne. nz) then
-      call stp('Density file mesh does not correspond to the requested mesh.')
+      call stp('Density file mesh does not correspond to the requested mesh.', routine='read_densfile_hdf5')
     endif
 
     call hdf5_read_attr_double(file_id, 'dx', file_dx)
@@ -1323,19 +1323,19 @@ module IO_wf
     call hdf5_read_attr_double(file_id, 'dz', file_dz)
     if(abs(file_dx-dx).gt.1.d-12 .or. abs(file_dy-dy).gt.1.d-12 &
     &  .or. abs(file_dz-dz).gt.1.d-12) then
-      call stp('Density file mesh spacing does not correspond to the requested mesh.')
+      call stp('Density file mesh spacing does not correspond to the requested mesh.', routine='read_densfile_hdf5')
     endif
 
     call hdf5_read_attr_double(file_id, 'neutrons', file_neutrons)
     call hdf5_read_attr_double(file_id, 'protons' , file_protons)
     if(abs(file_neutrons-neutrons).gt.1.d-8 .or. abs(file_protons-protons).gt.1.d-8) then
-      call stp('Density file describes a different system (N,Z mismatch).')
+      call stp('Density file describes a different system (N,Z mismatch).', routine='read_densfile_hdf5')
     endif
 
     call hdf5_read_attr_char(file_id, 'func_name' , file_func_name , len(file_func_name ,kind=8))
     call hdf5_read_attr_char(file_id, 'name_param', file_name_param, len(file_name_param,kind=8))
     if(trim(file_func_name) .ne. trim(func_name) .or. trim(file_name_param) .ne. trim(name_param)) then
-      call stp('Density file was written for a different functional/parameterization.')
+      call stp('Density file was written for a different functional/parameterization.', routine='read_densfile_hdf5')
     endif
 
     ! Densities are stored on the symmetry wedge: no transformation of
@@ -1343,7 +1343,7 @@ module IO_wf
     call hdf5_read_attr_char(file_id, 'SYM_CODE', file_sym_code, len(file_sym_code,kind=8))
     if(file_sym_code .ne. SYM_CODE) then
       call stp('Density file symmetry does not correspond to this calculation; &
-      &density files cannot be symmetry-transformed.')
+      &density files cannot be symmetry-transformed.', routine='read_densfile_hdf5')
     endif
 
     call read_ph_densities_hdf5(file_id, R)
@@ -1472,11 +1472,11 @@ module IO_wf
     ! First check if the file exists.
     inquire(file=ifn, exist=exists)
     if(.not.exists) then
-      call stp('The input file you asked for does not exist! \n' // 'Input: ' // trim(ifn))
+      call stp('The input file you asked for does not exist! \n' // 'Input: ' // trim(ifn), routine='read_mocca_hdf5')
     endif
     !open the file
     call h5fopen_f(ifn,H5F_ACC_RDONLY_F,file_id,h5ferr)
-    if(h5ferr.ne.0) call stp('Error opening HDF5 file.')
+    if(h5ferr.ne.0) call stp('Error opening HDF5 file.', routine='read_mocca_hdf5')
 
     ! Start actual reading
     call read_hdf5_attributes(file_id, sym_transfo_needed)
@@ -1491,32 +1491,32 @@ module IO_wf
     if(.not. AllowTransform) then
       if((filenx.ne.nx).or. (fileny.ne.ny) .or. (filenz.ne.nz)) then
           print 1, filenx, fileny, filenz, nx,ny,nz
-          call stp('')
+          call stp('', routine='read_mocca_hdf5')
       endif
       if(filenwn.ne.nwn .or. filenwp.ne.nwp) then
           print 2, filenwn, filenwp, nwn, nwp
-          call stp('')
+          call stp('', routine='read_mocca_hdf5')
       endif
     else
       if(sym_transfo_needed) then
         if(((nx .ne. filenx) .and. (nx .ne. 2*filenx)) .or.             &
         &  ((ny .ne. fileny) .and. (ny .ne. 2*fileny)) .or.             &
         &  ((nz .ne. filenz) .and. (nz .ne. 2*filenz))) then
-          call stp("Please don't combine symmetry transformations and mesh modifications.")
+          call stp("Please don't combine symmetry transformations and mesh modifications.", routine='read_mocca_hdf5')
         endif
         if(((nwn .ne. filenwn) .and. (nwn .ne. 2*filenwn)) .or.         &
         &  ((nwp .ne. filenwp) .and. (nwp .ne. 2*filenwp))) then
-          call stp("Please don't combine symmetry transformations and adding wavefunctions.")
+          call stp("Please don't combine symmetry transformations and adding wavefunctions.", routine='read_mocca_hdf5')
         endif
       endif
       if($EXPANDX .and. sym_transfo_needed .and. nx .ne. 2*filenx) then
-        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the x-axis of the mesh.', routine='read_mocca_hdf5')
       endif
       if($EXPANDY .and. sym_transfo_needed .and. ny .ne. 2*fileny) then
-        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the y-axis of the mesh.', routine='read_mocca_hdf5')
       endif
       if($EXPANDZ .and. sym_transfo_needed .and. nz .ne. 2*filenz) then
-        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.')
+        call stp('Breaking this spatial symmetry doubles the z-axis of the mesh.', routine='read_mocca_hdf5')
       endif
     endif
     call h5close_f(h5ferr)
@@ -1601,7 +1601,7 @@ module IO_wf
       print 4, SYM_CODE 
       print 5, TRANS_CODE
       print 6, SYM_CODE_CHECK
-      call stp('')
+      call stp('', routine='read_hdf5_attributes')
     endif
 
     ! Pairing information
@@ -1700,11 +1700,11 @@ module IO_wf
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     call h5dopen_f(file_id, '/wavefunctions/states', dset_id, h5ferr)
     if (h5ferr.ne.0) then
-      call stp('ERROR: opening /wavefunctions/states dataset in hdf5 format')
+      call stp('ERROR: opening /wavefunctions/states dataset in hdf5 format', routine='read_hdf5_wavefunctions')
     endif
 
 #if(USE_MPI > 0)
-    call stp('Parallel IO for wavefunctions not implemented yet.')
+    call stp('Parallel IO for wavefunctions not implemented yet.', routine='read_hdf5_wavefunctions')
 #else
     allocate(HFPsi(filenx*fileny*filenz,4, sum(fileblocks)))
     dims(1)=filenx*fileny*filenz
@@ -1715,7 +1715,7 @@ module IO_wf
 #endif
     call h5dclose_f(dset_id, h5ferr)
     if (h5ferr.ne.0) then
-      call stp('ERROR: reading wafefunctions in hdf5 format')
+      call stp('ERROR: reading wafefunctions in hdf5 format', routine='read_hdf5_wavefunctions')
     endif
   end subroutine read_hdf5_wavefunctions
 
@@ -1799,23 +1799,23 @@ module IO_wf
     ! # 1 : no blocktypes that are not 0/2/4.
     if(blocktype.ne.0 .and. blocktype.ne.2 .and. blocktype.ne. 4) then
       call stp('Subroutine check_blocking_structure cannot deal (yet) with &
-             &  blocktypes that are not 0/2/4.')
+             &  blocktypes that are not 0/2/4.', routine='check_blocking_structure')
     endif    
     !---------------------------------------------------------------------------
     ! # 2 :  blocklowest on file == blocklowest input by the user 
     !        modulo permutations 
     if(allocated(fileblocklowest) .and. (.not. allocated(blocklowest))) then
-      call stp('Blocklowest not allocated, while fileblocklowest is.')
+      call stp('Blocklowest not allocated, while fileblocklowest is.', routine='check_blocking_structure')
     endif
 
     if(allocated(blocklowest) .and. (.not. allocated(fileblocklowest))) then
-      call stp('Blocklowest allocated, while fileblocklowest is not.')
+      call stp('Blocklowest allocated, while fileblocklowest is not.', routine='check_blocking_structure')
     endif
     
     if(size(fileblocklowest).ne.size(blocklowest)) then
       print *, ' Size of blocklowest on file:  ', size(fileblocklowest)
       print *, ' Size of blocklowest in input: ', size(blocklowest)
-      call stp('')
+      call stp('', routine='check_blocking_structure')
     endif 
     
     NB = size(fileblocklowest)
@@ -1839,7 +1839,7 @@ module IO_wf
       print *, 'Blocklowest on file : ', fileblocklowest
       print *, 'Blocklowest on input: ', blocklowest
       print *, 'These are not identical.'
-      call stp('')
+      call stp('', routine='check_blocking_structure')
     endif
     !---------------------------------------------------------------------------
     ! # 3: Check if the blocking structure on file actually matches the 
@@ -1907,7 +1907,7 @@ module IO_wf
           print *, 'does not match that reported by the file.'
           print *, ' Block structure of Bogoliubov matrix: ', file_HFB_blocks      
           print *, ' Block structure asked for           : ', check_blocks      
-          call stp('')
+          call stp('', routine='check_blocking_structure')
         endif
       enddo
     endif

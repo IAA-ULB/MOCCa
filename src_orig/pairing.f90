@@ -245,7 +245,7 @@ contains
       elseif('' .eq. adjustl(type)) then
         pairingtype = 0
       else
-        call stp('Unknown pairing type.')
+        call stp('Unknown pairing type.', routine='initpairing')
       endif
 
       ! Transfer to uppercase and sanity check
@@ -253,35 +253,35 @@ contains
       if((adjustl(FermiSolver) .ne. 'SECANT') &
       &                        .AND.          & 
       &  (adjustl(FermiSolver).ne. 'BRENT')) then
-          call stp('Unknown FermiSolver routine selected.')
+          call stp('Unknown FermiSolver routine selected.', routine='initpairing')
       endif 
 $FORBIDBCS if( pairingtype .eq. 1) then
-$FORBIDBCS    call stp('BCS not allowed when breaking T.')
+$FORBIDBCS    call stp('BCS not allowed when breaking T.', routine='initpairing')
 $FORBIDBCS endif
 
       if(Blocktype.lt.0 .or. BlockType.gt.7 .or. BlockType.eq.6) then
-        call stp('Invalid value for BlockType')
+        call stp('Invalid value for BlockType', routine='initpairing')
       endif
 
       if(blocktype.eq.5 .and. pairingscheme.eq.1) then
-        call stp('Cannot combine forced-spherical symmetry blocking and the gradient solver.')
+        call stp('Cannot combine forced-spherical symmetry blocking and the gradient solver.', routine='initpairing')
       endif 
 
       if(particles_in_gas .lt. 0 .or. particles_in_gas .gt. 2) then
-        call stp('Invalid value for particles_in_gas.')
+        call stp('Invalid value for particles_in_gas.', routine='initpairing')
       endif
 
       if(particles_in_gas .ne. 0 .and. inversetemp .eq. -1) then
-        call stp('Particles_in_gas=1 requires finite-T calculation.')
+        call stp('Particles_in_gas=1 requires finite-T calculation.', routine='initpairing')
       endif
 
       if((pairingscheme .ne. 0) .and. (pairingscheme.ne.1)) then
-        call stp('Invalid value for pairingscheme.')
+        call stp('Invalid value for pairingscheme.', routine='initpairing')
       endif
 
 #if(USE_periodic > 0)
       if(pairingtype.eq.2) then
-        call stp('HFB calculations are not compatible yet with periodic boundary conditions.')
+        call stp('HFB calculations are not compatible yet with periodic boundary conditions.', routine='initpairing')
       endif
 #endif      
 
@@ -293,7 +293,7 @@ $FORBIDBCS endif
       if(BlockNumber.ne.0 .and. blocktype.ne.7) then
           ! Sanity check: only allow for blocking in HFB mode
           if(pairingtype.ne.2) then 
-            call stp('Blocking only allowed when doing HFB calculations.')
+            call stp('Blocking only allowed when doing HFB calculations.', routine='initpairing')
           endif
 
           allocate(BlockIndices(BlockNumber)) ; BlockIndices = 0
@@ -308,14 +308,14 @@ $FORBIDBCS endif
             do i=1, blocknumber
               select case(blocklowest(i))
               case('n+', 'n-')
-$PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
+$PBROKEN         call stp('Cannot block a neutron qp with definite parity.', routine='initpairing')
               case('p+', 'p-')
-$PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
+$PBROKEN         call stp('Cannot block a neutron qp with definite parity.', routine='initpairing')
               case('n0', 'p0')
                  ! allowed
               case DEFAULT
                  ! something else went wrong
-                 call stp('Did not read all elements in blocklowest correctly.')
+                 call stp('Did not read all elements in blocklowest correctly.', routine='initpairing')
               end select
             enddo
           endif
@@ -324,7 +324,7 @@ $PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
           if(blocktype.eq.1 .or. blocktype.eq.3) then
             do i=1,blocknumber
               if(blockindices(i) .eq.0) then
-                call stp('Did not read all elements in blockindices correctly.')
+                call stp('Did not read all elements in blockindices correctly.', routine='initpairing')
               endif
             enddo
           endif
@@ -332,12 +332,12 @@ $PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
           ! Sanity check on the useage of time-reversal conservation and EFA
   $NTR    if( blocktype.eq.3 .or. blocktype.eq.4) then        
   $NTR      if(pairingscheme.eq.1) then
-  $NTR        call stp('Cannot do EFA blocking with gradient solver when time-reversal is broken.')
+  $NTR        call stp('Cannot do EFA blocking with gradient solver when time-reversal is broken.', routine='initpairing')
   $NTR      endif
   $NTR    endif
           ! Sanity check: cannot do full blocking if time-reversal is not broken
   $TR     if(blocktype.eq.1 .or. Blocktype.eq.2 .or. blocktype.eq. 7) then
-  $TR       call stp('Cannot do true blocking when time-reversal is conserved.')
+  $TR       call stp('Cannot do true blocking when time-reversal is conserved.', routine='initpairing')
   $TR     endif
 
       endif
@@ -392,7 +392,7 @@ $PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
     case(4)
        PairingCutoff => SymmetricFermizero
     case DEFAULT
-       call stp('Unknown cutoff type CutType. Valid options are 1-4.')
+       call stp('Unknown cutoff type CutType. Valid options are 1-4.', routine='initpairing')
     end select
     pairingcut(1) = cutneutron
     pairingcut(2) = cutproton
@@ -496,7 +496,7 @@ $PBROKEN         call stp('Cannot block a neutron qp with definite parity.')
     case(4)
        print 6, 'Sym. Fermi + Heaviside'
     case DEFAULT
-       call stp('Unrecognized type of pairing cutoff. Accepted values are 1-4.')
+       call stp('Unrecognized type of pairing cutoff. Accepted values are 1-4.', routine='printpairing_init')
     end select
 
     print 7, pairingcut
@@ -728,7 +728,7 @@ $NTR        HFBgaps(wave2, wave) = -HFBgaps(wave, wave2)
       !-------------------------------------------------------------------------
       ! HFB-type pairing
 #if(PASTA > 0)
-      call stp('HFB calculations for pasta-configurations currently impossible')
+      call stp('HFB calculations for pasta-configurations currently impossible', routine='SolvePairing')
 #endif
 
       if(.not.allocated(CanTransfo)) then

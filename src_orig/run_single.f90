@@ -60,22 +60,22 @@ program mocca_single
     ! Read filename
     call get_command_argument(1,filename,status=status)
     if(status>0) then
-      call stp('Unknown error when reading the first command line argument.')
+      call stp('Unknown error when reading the first command line argument.', routine='mocca_single')
     elseif(status==-1) then
-      call stp('Filename is too long.')
+      call stp('Filename is too long.', routine='mocca_single')
     endif
 
     if(Narguments>1) then
       ! Override the filenumber if provided
       call get_command_argument(2,numberstring,status=status)
       if(status/=0) then
-        call stp('Unknown error when reading the second command line argument.')
+        call stp('Unknown error when reading the second command line argument.', routine='mocca_single')
       endif
       READ(numberstring, "(i10)") file_number
       if(file_number == 12) then
         print *, 'FILENUMBER 12 is reserved for parameterization reading.'
         print *, 'Please choose a different file_number.'
-        call stp('')
+        call stp('', routine='mocca_single')
       endif
     endif
     ! Run the code from input on file "filename"
