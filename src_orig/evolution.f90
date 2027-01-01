@@ -843,12 +843,16 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             wg = spwf_map(si+m)
             hpsi(:,:,m)=hpsi(:,:,m) - sum(hpsi(:,:,m)*HFpsi(:,:,si+m))*dv*HFPsi(:,:,si+m)
             dispersions(wg) = sum(hpsi(:,:,m)**2)*dv
-            select case(pairingtype)
-            case(0,1)
-                d2h          = d2h + rho_can(wg)*dispersions(wg)
-            case(2)
-                d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
-            end select
+            ! Same gate as in Evolve_momentum: accumulate d2h only on the
+            ! diagsphamil path, where the basis diagonalises rho_pairing.
+            if(diagsphamil) then
+              select case(pairingtype)
+              case(0,1)
+                  d2h          = d2h + rho_can(wg)*dispersions(wg)
+              case(2)
+                  d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
+              end select
+            endif
           enddo
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Add some history and 'momentum' to the update.
@@ -857,11 +861,11 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
           deallocate(hpsi)
           si = si + N
         enddo
-        d2h          = d2h/(neutrons+protons)
         !-------------------------------------------------------------------------
         ! Step 2: perform the update
         HFPSI = HFPSI + momentum_updates
       enddo
+      d2h          = d2h/(neutrons+protons)
       !-------------------------------------------------------------------------
       ! Step 3: orthonormalize
     ! ... but first transfer to 2D layout when MPI is active
@@ -1062,12 +1066,19 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
 #endif
             dispersions(wg) = sum(hpsi_block(:,:,ai)**2)*dv - spenergies(wg)**2
 
-            select case(pairingtype)
-            case(0,1)
-              d2h = d2h + rho_can(wg)*dispersions(wg)
-            case(2)
-              d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
-            end select
+            ! The occupation-weighted dispersion sum d2h is a one-dimensional
+            ! contraction: it only reduces the dispersion matrix to its trace
+            ! when the basis in memory diagonalises rho_pairing. Accumulate
+            ! d2h only on the diagsphamil path, where that holds; same gate
+            ! as in Evolve_momentum.
+            if(diagsphamil) then
+              select case(pairingtype)
+              case(0,1)
+                d2h = d2h + rho_can(wg)*dispersions(wg)
+              case(2)
+                d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+              end select
+            endif
           enddo
 
 #if(PASTA == 0)
@@ -1119,12 +1130,14 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
         do wave=si+1,si+N
           if(.not.locked(wave)) cycle
           wg = spwf_map(wave)
-          select case(pairingtype)
-          case(0,1)
-            d2h = d2h + rho_can(wg)*dispersions(wg)
-          case(2)
-            d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
-          end select
+          if(diagsphamil) then
+            select case(pairingtype)
+            case(0,1)
+              d2h = d2h + rho_can(wg)*dispersions(wg)
+            case(2)
+              d2h = d2h + rho_pairing(wg,wg)*dispersions(wg)
+            end select
+          endif
         enddo
 
         deallocate(active_list)
