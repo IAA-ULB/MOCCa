@@ -1041,6 +1041,58 @@ jobs:
             testing/integration/logs/fam_pairing_zero_mode.${{ env.SUFFIX_T }}.fam.out
           retention-days: 2
 
+  # Same zero-mode check as fam_pairing_zero_mode, but with the ph and pp
+  # sectors coupled: the linearised pairing field includes the density
+  # response of the microscopic pairing strength (induced pairing term,
+  # PH_PP_DECOUPL = False in configs/BXL-coupled.py). The decoupled jobs
+  # above run with the feedback intentionally disabled.
+  fam_pairing_zero_mode_coupled:
+    needs: [compile-mf-nuclei, compile-fam-nuclei]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_pairing_zero_mode'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: BXL-coupled.${{ matrix.COMPILER }}.NUCLEI.SERIAL
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download MF executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Download FAM executable
+        uses: actions/download-artifact@v7
+        with:
+          name: fam.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executables
+        run: |
+          chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+          chmod +x exec/fam.${{ env.SUFFIX }}.exe
+
+      - name: Run fam_pairing_zero_mode test with coupled pp/ph sectors
+        run: |
+          cd testing/integration/
+          bash fam_pairing_zero_mode.sh ${{ env.SUFFIX }} --pairing HFB --parameterisation BSkG3 --verbose
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fam_pairing_zero_mode.${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/fam_pairing_zero_mode.${{ env.SUFFIX }}.out
+            testing/integration/logs/fam_pairing_zero_mode.${{ env.SUFFIX }}.fam.out
+          retention-days: 2
+
   fam_rotational_invariance:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_rotational_invariance'
