@@ -714,7 +714,7 @@ contains
 #if(PASTA == 1)
       use functional,    only: calculate_epasta
 #endif
-      use evolution,     only: dt, momentum, gradientnorm, d2h
+      use evolution,     only: dt, momentum, gradientnorm, d2h, hr_commutator
       use moments,       only: moment, findmoment, Root
       use pairing,       only: gradient_stepsize, gradient_mu, fixfermi
       use pairing,       only: HFBgradnorm, rho_can, pairingscheme
@@ -739,6 +739,7 @@ contains
 21    format(' Potentials frozen.')
 3     format(' dt    = ', f10.4, 4x, '  mu   = ', f10.4, ' gradn = ', es12.3, ' D2H  = ', es12.3)
 31    format(' dtg   = ', f10.4, 4x, '  mug  = ', f10.4, ' gradn = ', es12.3)
+33    format(' HRcomm= ', es12.3, 5x, '(1/2 ||[h,rho]||^2)')
 4     format(' E     = ', f20.10, 2x, '  DE   = ', e12.5)
 41    format(' R     = ', f20.10, 2x, '  DR   = ', e12.5)
 42    format(' R-E   = ', f20.10, 2x, 'D(R-E) = ', e12.5)
@@ -759,6 +760,7 @@ contains
       print 2, iter
       if (potentials_frozen) print 21
       print 3, dt, momentum, gradientnorm, d2h
+      if (hr_commutator >= 0.d0) print 33, hr_commutator
       if (pairingscheme == 1) then
          print 31, gradient_stepsize, gradient_mu, sqrt(sum(HFBGradnorm**2))
       end if
@@ -857,7 +859,7 @@ contains
      !
      !------------------------------------------------------------------
 
-     use evolution,     only : dt, momentum, gradientnorm, d2h
+     use evolution,     only : dt, momentum, gradientnorm, d2h, hr_commutator
      use wavefunctions, only : dispersions
 
      integer, intent(in) :: iter
@@ -867,11 +869,13 @@ contains
 21   format(' Potentials frozen.')
 3    format(' dt    = ', f10.4, 4x, '  mu   = ', f10.4, ' gradn = ', es12.3, ' D2H  = ', es12.3)
 4    format(' Maximum dispersion =', es12.3)
+33   format(' HRcomm= ', es12.3, 5x, '(1/2 ||[h,rho]||^2)')
 
      print 1
      print 2, iter
      print 21
      print 3, dt, momentum, gradientnorm, d2h
+     if (hr_commutator >= 0.d0) print 33, hr_commutator
      print 4,  maxval(dispersions)
 
    end subroutine print_summary_spectrum

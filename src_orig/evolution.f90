@@ -82,6 +82,13 @@ module evolution
     ! Norm of the gradient and weighted sum of the dispersions
     real(KIND=dp) :: gradientnorm, d2h
     !---------------------------------------------------------------------------
+    ! Subspace self-consistency measure hr_commutator = 1/2 ||[h,rho]||_F^2 ,
+    ! i.e. the occupation-virtual leakage of the s.p. hamiltonian (MeV^2).
+    ! It is only computed for Hartree-Fock calculations; a negative value
+    ! signals "not computed" (pairing, locking, PASTA), in which case the
+    ! dispersion criterion falls back on d2h.
+    real(KIND=dp) :: hr_commutator = -1.0_dp
+    !---------------------------------------------------------------------------
     ! Strategy determination for the evolution of the spwfs
     ! Strategy = the "global" selection of algorithm 
     !   IMTIME        => Gradient Descent/Imaginary Time
@@ -354,11 +361,15 @@ contains
         type(PotentialVector), intent(in) :: F
         type(PotentialVector)             :: Fcombined
         integer, intent(in)               :: iteration
-        integer             :: wave, iso, iter
-        real(KIND = dp)     :: hpsi(nx*ny*nz,4)
+        integer             :: wave, wave2, iso, iter, si, B, N, wg
+        real(KIND = dp)     :: fdiff, comm_fdiff, comm_leak
+        real(KIND = dp), allocatable :: hpsi(:,:,:), hblock(:,:)
 
         gradientnorm = 0.0_dp
         d2h          = 0.0_dp
+        hr_commutator = -1.0_dp
+        comm_fdiff   = 0.0_dp
+        comm_leak    = 0.0_dp
 
         iter = iteration      ! To get around the unused variable warnings
                               ! from compilers. Note that the variable needs to
@@ -370,40 +381,92 @@ contains
         ! All spwfs see the same potentials: combine once, then apply.
         Fcombined = F
         call combine_potentials(Fcombined)
-        do wave=1,nwt
-            if(wave .le. nwn) then
-                iso = -1
-            else
-                iso = +1
-            endif
 
-            hpsi = apply_sphamil_prec( hfpsi(:,:,wave),                      &
-            &              hfdpsi(:,:,:,wave)    ,                           &
-            &              hfddpsi(:,:,:,wave)   ,                           &
-$N3         &              hfdddpsi(:,:,:,wave)  ,                           &
-            &              sx(:,wave), sy(:,wave), sz(:,wave),iso,.false.,   &
+        ! The gradient steps are deferred until the matrix elements of h
+        ! within each symmetry block have been obtained, so that all
+        ! quantities below refer to one and the same set of spwfs.
+        si = 0
+        do B=1,8                       !<---- this loops over symmetry blocks
+          N = HFBlocks(B) ; if(N.eq.0) cycle
+          iso = -1
+          if(B.gt.4) iso = +1
+          allocate(hpsi(mv,4,N))
+
+          ! a) For every wave-function of the block: the action of the
+          !    s.p. hamiltonian, < psi | h | psi > and < psi | h^2 | psi >
+          do wave=si+1,si+N
+            wg = spwf_map(wave)
+
+            hpsi(:,:,wave-si) = apply_sphamil_prec( hfpsi(:,:,wave),          &
+            &              hfdpsi(:,:,:,wave)    ,                            &
+            &              hfddpsi(:,:,:,wave)   ,                            &
+$N3         &              hfdddpsi(:,:,:,wave)  ,                            &
+            &              sx(:,wave), sy(:,wave), sz(:,wave),iso,.false.,    &
             &              Fcombined)
 
-            spenergies(wave)  = sum(hfpsi(:,:,wave) * hpsi(:,:)) * dv
-            dispersions(wave) = sum( hpsi(:,:)**2)  * dv   -spenergies(wave)**2          
+            spenergies(wg)  = sum(hfpsi(:,:,wave) * hpsi(:,:,wave-si)) * dv
+            dispersions(wg) = sum( hpsi(:,:,wave-si)**2)  * dv                 &
+            &                 -spenergies(wg)**2          
 
             select case(pairingtype)
             case(0,1)
-              d2h          = d2h + rho_can(wave)*dispersions(wave)
-              gradientnorm = gradientnorm + rho_can(wave) *                    &
-              & sum((spenergies(wave) * hfpsi(:,:,wave) - hpsi(:,:))**2)*dv
+              d2h          = d2h + rho_can(wg)*dispersions(wg)
+              gradientnorm = gradientnorm + rho_can(wg) *                     &
+              & sum((spenergies(wg) * hfpsi(:,:,wave) - hpsi(:,:,wave-si))**2)*dv
             case(2) 
-              d2h          = d2h + rho_pairing(wave,wave)*dispersions(wave)
-              gradientnorm = gradientnorm + rho_pairing(wave,wave) *           &
-              & sum((spenergies(wave) * hfpsi(:,:,wave) - hpsi(:,:))**2)*dv
+              d2h          = d2h + rho_pairing(wg,wg)*dispersions(wg)
+              gradientnorm = gradientnorm + rho_pairing(wg,wg) *              &
+              & sum((spenergies(wg) * hfpsi(:,:,wave) - hpsi(:,:,wave-si))**2)*dv
             end select
-              
-            hpsi =   hpsi - spenergies(wave) * hfpsi(:,:,wave)
-            !hpsi =   Precon(hpsi, sx(:,wave), sy(:,wave), sz(:,wave), iso)    
 
-            hfpsi(:,:,wave) = hfpsi(:,:,wave) -  dt/hbar * hpsi
+          enddo
+
+          ! b) Matrix elements of h within the block, and the accumulation of
+          !    the subspace commutator measure
+          !  1/2 ||[h,rho]||^2 = 1/2 sum_ij (f_i - f_j)^2 |<psi_i|h|psi_j>|^2
+          !                    + sum_i f_i^2 ||(1-P) h psi_i||^2 ,
+          !    with P the projector on the space spanned by the spwfs in
+          !    memory. This needs no additional action of the s.p.
+          !    hamiltonian: the matrix elements follow by projection of the
+          !    h|psi> obtained above on the spwfs in memory.
+          if(pairingtype .eq. 0) then
+            allocate(hblock(N,N))
+            call DGEMM('T', 'N', N, N, 4*mv, dv,                              &
+            &          hfpsi(:,:,si+1:si+N), 4*mv, hpsi(:,:,:), 4*mv,         &
+            &          0.0_dp, hblock, N)
+            do wave=1,N
+              wg = spwf_map(si+wave)
+              if(rho_can(wg) .gt. 0.0_dp) then
+                comm_leak = comm_leak + rho_can(wg)**2                        &
+                &  *(sum(hpsi(:,:,wave)**2)*dv - sum(hblock(wave,:)**2))
+              endif
+              do wave2=1,N
+                fdiff = rho_can(wg) - rho_can(spwf_map(si+wave2))
+                comm_fdiff = comm_fdiff + fdiff**2*hblock(wave,wave2)**2
+              enddo
+            enddo
+            deallocate(hblock)
+          endif
+
+          ! c) For every wave-function of the block do a gradient step
+          !
+          !    psi => ( 1 - dt/hbar h ) psi
+          do wave=si+1,si+N
+            wg = spwf_map(wave)
+            hpsi(:,:,wave-si) = hpsi(:,:,wave-si)                             &
+            &                 - spenergies(wg) * hfpsi(:,:,wave)
+            !hpsi =   Precon(hpsi, sx(:,wave), sy(:,wave), sz(:,wave), iso)   
+
+            hfpsi(:,:,wave) = hfpsi(:,:,wave) -  dt/hbar * hpsi(:,:,wave-si)
+          enddo
+
+          deallocate(hpsi)
+          si = si + N
         enddo
     
+        if(pairingtype .eq. 0)                                            &
+        &  hr_commutator = max(0.5_dp*comm_fdiff + comm_leak, 0.0_dp)
+
         gradientnorm = sqrt(gradientnorm)/(neutrons + protons)  
 
         call orthonormalize
@@ -497,6 +560,7 @@ $N3         &              hfdddpsi(:,:,:,wave)  ,                           &
 #endif
         real(KIND=dp), allocatable :: work(:)
         real(KIND=dp)              :: hpsi(nx*ny*nz,4) 
+        real(KIND=dp)              :: fdiff, comm_fdiff, comm_leak
 
         call start_timer(T_evolution)
 
@@ -544,6 +608,7 @@ $N3         &              hfdddpsi(:,:,:,wave)  ,                           &
         si           = 0
         gradientnorm = 0.0_dp
         d2h          = 0.0_dp
+        hr_commutator = -1.0_dp
 
         ! Zero everything about the evolving spwfs
         do wave=1,nwt
@@ -656,7 +721,8 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
               enddo
               call stop_timer(T_Hortho)
               ! The norm of the gradient can always be calculated as a 
-              ! convergence measure.              gradientnorm = gradientnorm + sum(hpsi**2)*dv
+              ! convergence measure.
+              gradientnorm = gradientnorm + sum(hpsi**2)*dv
             endif
 
             !-------------------------------------------------------------------
@@ -708,6 +774,35 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
         call MPI_ALLREDUCE(MPI_IN_PLACE,sphamil , nwt**2, MPI_REAL8,       &
         &                                       MPI_SUM, MPI_COMM_WORLD,mpi_err)
         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+#endif
+
+        !- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+        ! Subspace self-consistency: the commutator measure
+        !  1/2 ||[h,rho]||^2 = 1/2 sum_ij (f_i - f_j)^2 |h_ij|^2
+        !                    + sum_i f_i^2 ||(1-P) h psi_i||^2 ,
+        ! with h_ij the matrix elements of h in the (orthonormal) spwf basis
+        ! (available in sphamil), f_i the occupations of the spwfs and P the
+        ! projector on the space they span. This requires no additional
+        ! action of the s.p. hamiltonian. Not computable for PASTA, where
+        ! only the diagonal of sphamil is constructed.
+        hr_commutator = -1.0_dp
+#if(PASTA == 0)
+        if(pairingtype .eq. 0 .and. locking_treshold .le. 0) then
+          comm_fdiff = 0.0_dp
+          comm_leak  = 0.0_dp
+          do wave=1,nwt
+            do wave2=1,nwt
+              fdiff = rho_can(wave) - rho_can(wave2)
+              comm_fdiff = comm_fdiff + fdiff**2*sphamil(wave,wave2)**2
+            enddo
+            if(rho_can(wave) .gt. 0.0_dp) then
+              comm_leak = comm_leak + rho_can(wave)**2                       &
+              &  *(dispersions(wave) + spenergies(wave)**2                   &
+              &    - sum(sphamil(wave,:)**2))
+            endif
+          enddo
+          hr_commutator = max(0.5_dp*comm_fdiff + comm_leak, 0.0_dp)
+        endif
 #endif
 
         !-----------------------------------------------------------------------
@@ -792,8 +887,10 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       type(PotentialVector), intent(in) :: F
       integer, intent(in)        :: iteration
-      integer                    :: si, m, B, N, iso, wg, inner_iter
+      integer                    :: si, m, m2, B, N, iso, wg, inner_iter
       real(KIND=dp), allocatable :: hpsi(:,:,:)
+      real(KIND=dp), allocatable :: sph_block(:,:)
+      real(KIND=dp)              :: eps, fdiff, comm_fdiff, comm_leak
       logical                    :: on_the_fly = .false.
 #if(USE_MPI > 0)
       integer                    :: mpi_err
@@ -809,6 +906,9 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
 
       d2h         = 0.0d0
       dispersions = 0.0d0
+      hr_commutator = -1.0_dp
+      comm_fdiff  = 0.0_dp
+      comm_leak   = 0.0_dp
       if(EstimateParams) call IterativeEstimation(F, iteration)
 
       do inner_iter=1, max_inner_iter
@@ -838,10 +938,38 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
             &                          HFdpsi(:,:,:,1), HFddpsi(:,:,:,1), F)
           endif
           ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+          ! Matrix elements of h within the block, accumulated into the
+          ! subspace commutator measure on the final inner iteration:
+          !  1/2 ||[h,rho]||^2 = 1/2 sum_ij (f_i - f_j)^2 |<psi_i|h|psi_j>|^2
+          !                    + sum_i f_i^2 ||(1-P) h psi_i||^2 ,
+          ! with P the projector on the space spanned by the spwfs in memory.
+          ! This needs no additional action of the s.p. hamiltonian: the
+          ! matrix elements follow by projection of the h|psi> obtained
+          ! above on the spwfs in memory.
+          if(pairingtype .eq. 0 .and. inner_iter .eq. max_inner_iter) then
+            allocate(sph_block(N,N))
+            call DGEMM('T', 'N', N, N, 4*mv, dv,                                &
+            &          HFpsi(:,:,si+1:si+N), 4*mv, hpsi(:,:,1:N), 4*mv,         &
+            &          0.0_dp, sph_block, N)
+            do m=1,N
+              wg = spwf_map(si+m)
+              if(rho_can(wg) .gt. 0.0_dp) then
+                comm_leak = comm_leak + rho_can(wg)**2 * (                      &
+                &  sum(hpsi(:,:,m)**2)*dv - sum(sph_block(m,:)**2) )
+              endif
+              do m2=1,N
+                fdiff = rho_can(wg) - rho_can(spwf_map(si+m2))
+                comm_fdiff = comm_fdiff + fdiff**2*sph_block(m,m2)**2
+              enddo
+            enddo
+            deallocate(sph_block)
+          endif
+          ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
           ! Construct the residual
           do m=1,N
             wg = spwf_map(si+m)
-            hpsi(:,:,m)=hpsi(:,:,m) - sum(hpsi(:,:,m)*HFpsi(:,:,si+m))*dv*HFPsi(:,:,si+m)
+            eps = sum(hpsi(:,:,m)*HFpsi(:,:,si+m))*dv
+            hpsi(:,:,m)=hpsi(:,:,m) - eps*HFPsi(:,:,si+m)
             dispersions(wg) = sum(hpsi(:,:,m)**2)*dv
             select case(pairingtype)
             case(0,1)
@@ -890,10 +1018,21 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       ! nwt-vectors
       call MPI_ALLREDUCE(MPI_IN_PLACE,dispersions , nwt, MPI_REAL8,          &
       &                                       MPI_SUM, MPI_COMM_WORLD,mpi_err)
+      ! scalars of the subspace commutator measure
+      call MPI_ALLREDUCE(MPI_IN_PLACE,comm_fdiff, 1, MPI_REAL8, MPI_SUM,     &
+      &                                       MPI_COMM_WORLD,mpi_err)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,comm_leak , 1, MPI_REAL8, MPI_SUM,     &
+      &                                       MPI_COMM_WORLD,mpi_err)
 #endif
 
+      if(pairingtype .eq. 0) then
+        hr_commutator = max(0.5_dp*comm_fdiff + comm_leak, 0.0_dp)
+      else
+        hr_commutator = -1.0_dp
+      endif
+
       call stop_timer(T_evolution)
-    end subroutine Evolve_momentum_sane 
+    end subroutine Evolve_momentum_sane
 
     subroutine Evolve_momentum_blas(F, iteration)
       !-----------------------------------------------------------------------
@@ -930,6 +1069,7 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       real(KIND=dp), allocatable :: sph_block(:,:)
       real(KIND=dp), allocatable :: psi_mat(:,:)
       real(KIND=dp), allocatable :: hpsi_mat(:,:)
+      real(KIND=dp)              :: fdiff, comm_fdiff, comm_leak
 
       call start_timer(T_evolution)
 
@@ -971,6 +1111,9 @@ $N3         &                   hfdddpsi(:,:,:,der_index),                      
       si           = 0
       gradientnorm = 0.0_dp
       d2h          = 0.0_dp
+      hr_commutator    = -1.0_dp
+      comm_fdiff   = 0.0_dp
+      comm_leak    = 0.0_dp
 
       do wave=1,nwt
         if(locked(wave)) cycle
@@ -1079,6 +1222,26 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
               sphamil(wg,wg2) = sph_block(ai,aj)
             enddo
           enddo
+
+          ! Accumulate the terms of the subspace commutator measure
+          !  1/2 ||[h,rho]||^2 = 1/2 sum_ij (f_i - f_j)^2 |h_ij|^2
+          !                    + sum_i f_i^2 ||(1-P) h psi_i||^2 ,
+          ! from the sphamil block computed above; this requires no
+          ! additional action of the s.p. hamiltonian.
+          if(pairingtype .eq. 0 .and. locking_treshold .le. 0) then
+            do ai=1,N_active
+              wg = spwf_map(active_list(ai))
+              if(rho_can(wg) .gt. 0.0_dp) then
+                comm_leak = comm_leak + rho_can(wg)**2 * (                &
+                &  sum(hpsi_block(:,:,ai)**2)*dv - sum(sph_block(ai,:)**2) )
+              endif
+              do aj=1,N_active
+                wg2 = spwf_map(active_list(aj))
+                fdiff = rho_can(wg) - rho_can(wg2)
+                comm_fdiff = comm_fdiff + fdiff**2*sph_block(ai,aj)**2
+              enddo
+            enddo
+          endif
 #endif
 
           ! Construct the gradient
@@ -1134,6 +1297,14 @@ $N3           &              hfdddpsi(:,:,:,der_index),             &
       ! Bookkeeping
       gradientnorm = sqrt(gradientnorm)
       d2h          = d2h/(neutrons+protons)
+
+      ! Subspace self-consistency measure; a negative value signals that it
+      ! was not computed (pairing, locking, PASTA).
+      hr_commutator = -1.0_dp
+#if(PASTA == 0)
+      if(pairingtype .eq. 0 .and. locking_treshold .le. 0)                    &
+      &  hr_commutator = max(0.5_dp*comm_fdiff + comm_leak, 0.0_dp)
+#endif
 
       ! Orthonormalize the new spwf basis
       call orthonormalize

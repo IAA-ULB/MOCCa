@@ -123,7 +123,11 @@ module GenInfo
   !                                         if abs(beta_2m^(i)) > 0.01
   !
   !
-  !   disp_prec       1d-5     abs(sum_i v^2_i <psi|h^2|psi> - epsilon^2)
+  !   disp_prec       1d-5     Hartree-Fock: Delta_sub = 1/2 ||[h,rho]||_F^2 ,
+  !                            the occupation-virtual leakage of the s.p.
+  !                            hamiltonian (MeV^2). Pairing: the
+  !                            occupation-weighted dispersion
+  !                            abs(sum_i v^2_i <psi|h^2|psi> - epsilon^2)
   !                                     < disp_prec
   !
   !   gradient_prec   1d+0     |s.p. gradient|  <    gradient_prec
