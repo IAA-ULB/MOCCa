@@ -461,6 +461,30 @@ contains
  end subroutine readfunctional
 
 
+    nucleonmass = 0.5d0*(nucleonmass(1) + nucleonmass(2))
+
+ end subroutine calcedfcoefs
+
+ subroutine update_E_history()
+    !---------------------------------------------------------------------------
+    ! Update the history of the module with the values of various things
+    ! currently in storage.
+    !---------------------------------------------------------------------------
+    integer :: i
+
+    ! Move old values
+    do i=4,1,-1
+        Ehistory(i+1)    = Ehistory(i)
+        Rhistory(i+1)    = Rhistory(i)
+        Fhistory(i+1)    = Fhistory(i)
+        Spwfhistory(i+1) = Spwfhistory(i)
+    enddo
+    Ehistory(1)    = TotalE
+    Rhistory(1)    = Routhian
+    Fhistory(1)    = FreeEner
+    SpwfHistory(1) = SpwfEnergy
+ end subroutine update_E_history
+ 
  subroutine printfunctional
     !---------------------------------------------------------------------------
     ! Print all information on the functional.
@@ -690,6 +714,805 @@ $TAUTENSOR em_pot = (F_in%F_N_N(:,1,1,:)+F_in%F_N_N(:,2,2,:)+F_in%F_N_N(:,3,3,:)
   end function effmass_pot
 #endif
 
+  subroutine CompCOMCorrection(kin, override_2body, Comcorr)
+    !---------------------------------------------------------------------------
+    ! Calculation of the centre-of-mass correction, both one-body and two-body.
+    ! General reference for the actual calculation of the entire correction
+    !
+    ! M. Bender et al., Eur. Phys. J. A 7, 467-478 (2000)
+    !
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+    !  Input:
+    ! -------- 
+    !  kin           : real     Kinetic energy for the scaling of the 1-body COM
+    !
+    !  override_2body: logical. If true, skip the 2-body COM calculation, even 
+    !                           if the functional requires it.
+    !  Output:
+    ! --------
+    !  ComCorr : 2x2 array, 1/2-body centre-of-mass correction for p/n 
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  
+    ! REMARK FOR FUTURE GENERALISATIONS
+    ! ----------------------------------
+    ! For all current symmetry options available, the calculation as implemented
+    ! is complete and correct to the best of my (W.R.) knowledge.
+    ! HOWEVER, once time-reversal and parity both are broken, the expectation
+    ! value of the total momentum of the nucleus is no longer restricted by
+    ! symmetry, i.e.
+    !
+    !             < P > != 0
+    !
+    ! although individual components might still be restricted by remaining
+    ! symmetries.
+    !
+    ! If that is the case, the correction calculated here should have an extra
+    ! contribution that still needs to be implemented namely,
+    !
+    !        extra term =  - f < P >^2
+    !
+    ! which will, however, be computationally cheap as it is the square of a
+    ! one-body expectation value.
+    !
+    ! TODO:
+    ! -------
+    !  (a) add <P>^2 term to the 2-body COM calculation for parity and
+    !       time-reversal broken calculations.
+    !  (b) allow computation for Hartree-Fock calculations
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    !
+    ! For future reference (all sums over the entire sp. space, unless
+    ! explicitly mentioned)
+    !
+    !  E_cm = - f < P^2 >     ( f^{-1} = 2 m A)
+    !
+    !       = - f (sum_{ijkl} P_ij P_kl < a^dagger_i a_j a^dagger_k a_l >
+    !
+    !  The Wick theorem gives us
+    !
+    !   < a^dagger_i a_j a^dagger_k a_l >
+    !     =    rho_{ji}      rho_{lk}            (a)
+    !       -  kappa^*_{ik}  kappa_{lj}          (b)
+    !       +  rho_{li} ( delta_{jk} - rho_{jk}) (c1) and (c2)
+    !
+    ! In the canonical basis, each of these gives rise to
+    !
+    ! (a) => -f  ( sum_i P_ii rho_ii )^2 = 0  as it is the square of <P>
+    !
+    ! The one-body component is given by (c1)
+    !
+    ! (c1) => -f  sum_ij P_ij P_ji rho_{ii}
+    !       = -f sum_i P^2_ii rho_ii
+    !       = -f (-i hbar)^2 sum_i Delta_ii rho_ii
+    !       = +f hbar^2 sum_i Delta_ii rho_ii
+    !
+    ! The ph-part of the two-body component is given by (c2)
+    !
+    ! (c2) => +f sum_ij rho_ii rho_jj P_ij P_ji
+    !       = +f (-i hbar)^2 sum_ij rho_ii rho_jj Nabla_ij Nabla_ji
+    !       = -f hbar^2 sum_ij rho_ii rho_jj Nabla_ij Nabla_ji
+    !
+    !   (noting that Nabla_ji = - Nabla_ij^*)
+    !       = +f hbar^2 sum_ij rho_ii rho_jj |Nabla_ij|^2
+    !
+    ! The pp-part of the two-body component is given by (b)
+    !
+    ! (b) => +f sum_ij P_ij P_{ibar jbar}  kappa^*_{i ibar} kappa_{jbar j}
+    !      = +f (-i hbar)^2 sum_ij kappa^*_{i ibar} kappa_{jbar j}
+    !                                       Nabla_{i j} \Nabla_{ibar jbar}
+    !      = -f hbar^2 sum_ij kappa^*{i ibar} kappa^*_{i ibar} kappa_{jbar j}
+    !                                       Nabla_{i j} \Nabla_{ibar jbar}
+    !
+    !     where ibar and jbar are the canonical partners of i and j.
+    !
+    ! Note
+    ! (*) that no symmetries have been used yet at this point
+    ! (*) I have not explicitly kept track of the vector nature of P.
+    ! (*) The matrix elements of nabla are calculated in compnablamelements
+    !     in the densities module.
+    !---------------------------------------------------------------------------
+    ! There is also a phenomenological way to include the two-body part as a
+    ! rescaling of the one-body part, as documented in
+    !
+    !  M. Butler, D. Sprung and J. Martorell
+    !  A improved approximate treatment of c.m. motion in DDHF calculations.
+    !  Nucl. Phys. A422 157-166 (1984).
+    !
+    ! The one-body part is obtained as
+    !
+    !   hbar^2/2m => hbar^2/(2*m) * (1 - f(A)/A)
+    !
+    ! with
+    !
+    !   f(A) = 2/(t + 1/(3t)) with t = (1.5 * A)**(1/3).
+    !
+    ! It is activated by putting COM1Body = 3, COM2BODY = 0.
+    !---------------------------------------------------------------------------
+    real(KIND=dp), intent(out)    :: comcorr(2,2)
+    logical, intent(in)           :: override_2body
+    real(KIND=dp), intent(in)     :: kin(2)
+
+    integer       :: it, i,j
+$NTR integer       :: B, ibar, jbar, ii, jj, N, N2, N3, N4, si
+    real(KIND=dp) :: NablaMElements(3,2,nwt,nwt), fac
+    real(KIND=dp) :: Butler_t, Butler_f, prefac(2)
+
+    call start_timer(T_com)
+    call start_timer(T_com1)
+
+    !Only reset the one-body part
+    COMCorr(1,:) = 0.0_dp
+
+    select case(COM1Body)
+    case(0)
+      ! No contribution
+    case(1,2)
+      ! Deduce 1-body COM correction from the Kinetic Energy
+      COMCorr(1,:) = - Kin(:) * nucleonmass/ &
+      &                 (neutrons * nucleonmass(1) + protons * nucleonmass(2))
+    case(3)
+      ! Deduce 1-body COM correction from the Kinetic Energy with Butlers
+      ! formula.
+
+      Butler_t = (1.5d0 * (neutrons + protons))**(1.d0/3.d0)
+      Butler_f = 2.d0/(Butler_t + 1.d0/(3*Butler_t))
+
+      COMCorr(1,:) = - Kin(:) * nucleonmass * Butler_f/ &
+      &                 (neutrons * nucleonmass(1) + protons * nucleonmass(2))
+    end select
+
+    call stop_timer(T_com1)
+
+    ! The calculations is not yet implemented for Hartree-Fock calculations
+$NTR    if(COM2body .ne. 0 .and. pairingtype .eq. 0) then
+$NTR      call stp('Two-body COM not implemented yet for Hartree-Fock calculations with time-reversal breaking.')
+$NTR    endif
+    
+    if((COM2body .eq. 1) .and. (.not. override_2body)) then
+      !-------------------------------------------------------------------------
+      ! The 2-body COM correction, calculated as discussed above
+      !-------------------------------------------------------------------------
+      call start_timer(T_com2)
+
+      NablaMElements = compNablaMelements()
+      call start_timer(T_com2_summation)
+
+      COMCorrection(2,:) = 0.0
+      COM2pp = 0.0 ; COM2ph = 0.0 ; COM2_pp_debug = 0.0 ; COM2_ph_debug=0.0
+      do i=1,nwt
+         ! We sum over all possible (i,j) pairs, the matrix elements are
+         ! correctly calculated either way.
+         it = 1
+         if(i.gt.nwn) it = 2
+         do j=1,nwt
+            ! + sum_ij rho_ii rho_jj |Nabla_ij|^2
+            ! v^2 v^2 part
+            fac = rho_can(i)*rho_can(j)
+$TR         fac = fac / 4.0d0 ! rho_can is twice too large if T is conserved
+            COM2_ph_debug(1,it) = COM2_ph_debug(1,it) + fac*NablaMElements(1,1,i,j)**2
+            COM2_ph_debug(2,it) = COM2_ph_debug(2,it) + fac*NablaMElements(2,2,i,j)**2
+            COM2_ph_debug(3,it) = COM2_ph_debug(3,it) + fac*NablaMElements(3,1,i,j)**2
+$TR         ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+$TR         ! - sum_ij kappa^*{i ibar} kappa^*_{i ibar} kappa_{jbar j}
+$TR         !                                    Nabla_{i j} \Nabla_{ibar jbar}
+$TR         ! uv uv part
+$TR         ! (in the case of conserved time-reversal)
+$TR         fac = kappa_can(i)*kappa_can(j)
+$TR         COM2_pp_debug(1,it) = COM2_pp_debug(1,it) + fac*NablaMElements(1,1,i,j)**2
+$TR         COM2_pp_debug(2,it) = COM2_pp_debug(2,it) + fac*NablaMElements(2,2,i,j)**2
+$TR         COM2_pp_debug(3,it) = COM2_pp_debug(3,it) + fac*NablaMElements(3,1,i,j)**2
+         enddo
+      enddo
+
+$NTR      si = 0
+$NTR      do B=1,8,4 ! This is essentially an isospin loop now
+$NTR        N  = HFblocks_global(B) ; if(N.eq.0) cycle
+$NTR        N2 = HFblocks_global(B+1)
+$NTR        N3 = HFblocks_global(B+2)
+$NTR        N4 = HFblocks_global(B+3)
+$NTR        it = 1  ; if(B .eq.5) it = 2
+$NTR        ! We simply loop over all possible combinations of spwfs
+$NTR        ! as the NablaMElements array is zero in the right places
+$NTR        do i=1, N+N2+N3+N4
+$NTR          ii   = si + i
+$NTR          ibar = conjugp(ii) ; if(ibar .eq.0) cycle
+$NTR          do j=1,  N+N2+N3+N4
+$NTR            ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+$NTR            ! - sum_ij kappa^*{i ibar} kappa^*_{i ibar} kappa_{jbar j}
+$NTR            !                                Nabla_{i j} \Nabla_{ibar jbar}
+$NTR            ! (in the case of broken time-reversal)
+$NTR            jj   = si +  j
+$NTR            jbar = conjugp(jj) ; if(jbar .eq.0) cycle
+$NTR            fac = -  kappa_can(ii)*kappa_can(jbar)
+$NTR            COM2_pp_debug(3,it) = COM2_pp_debug(3,it) &
+$NTR            &                   + fac * NablaMElements(3,1,ii,jj)          &
+$NTR            &                         * NablaMElements(3,1,ibar,jbar)
+$NTR            COM2_pp_debug(1,it) = COM2_pp_debug(1,it) &
+$NTR            &                   + fac * NablaMElements(1,1,ii,jj)          &
+$NTR            &                         * NablaMElements(1,1,ibar,jbar)
+$NTR            COM2_pp_debug(2,it) = COM2_pp_debug(2,it) &
+$NTR            &                   - fac * NablaMElements(2,2,ii,jj)          &
+$NTR            &                         * NablaMElements(2,2,ibar,jbar)
+$NTR            ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+$NTR          enddo
+$NTR        enddo
+$NTR        si = si + N + N2 + N3 + N4
+$NTR      enddo
+      call stop_timer(T_com2_summation)
+
+      ! The prefactor f
+      prefac=hbm*nucleonmass/(neutrons*nucleonmass(1) + protons*nucleonmass(2))
+      do it=1,2
+        COM2_ph_debug(:,it) = prefac(it) * COM2_ph_debug(:,it)
+        COM2_pp_debug(:,it) = prefac(it) * COM2_pp_debug(:,it)
+      enddo
+      ! In the case of Time-reversal conservation, we summed over only half
+      ! the states
+$TR   COM2_ph_debug = 2*COM2_ph_debug
+$TR   COM2_pp_debug = 2*COM2_pp_debug
+
+      ! Summing the three directions
+      do it=1,2
+        COM2ph(it) = sum(COM2_ph_debug(:,it))
+        COM2pp(it) = sum(COM2_pp_debug(:,it))
+      enddo
+
+      ! The final relevant energy is the sum of ph and pp contributions
+      do it=1,2
+        COMCorrection(2,it) = COM2ph(it) + COM2pp(it)
+      enddo
+      call stop_timer(T_com2)
+     endif
+     call stop_timer(T_com)
+
+  end subroutine CompCOMCorrection
+
+  function calc_rotational_correction(rot_option) result(Erot)
+    !---------------------------------------------------------------------
+    !
+    ! Input:
+    !   rot_option
+    ! Output:
+    !   Erot:
+    !---------------------------------------------------------------------
+    use momentsofinertia, only: select_J2_and_MOI
+
+    integer, intent(in)        :: rot_option
+    real(KIND=dp)              :: Erot(3)
+
+    real(KIND=dp)              :: B(3),f_rot(3)
+    real(KIND=dp)              :: J2(3), MOI(3), MOI_c
+
+    Erot = 0.0d0
+    select case(rot_option)
+    case(0)
+      !----------------------------------------------------------------------
+      ! No rotational correction
+      return
+    case(1)
+      !----------------------------------------------------------------------
+      ! Calculate a phenomenological collective correction based on the
+      ! perturbative Belyaev moment of inertia.
+      !
+      !    Erot = - \sum_{\mu} f^rot_mu <J_mu^2>/(2 * I_{\mu})
+      !
+      ! where
+      !      * the sum is over all three Cartesian directions
+      !      *  < J^2_{mu} > is the expectation value of the angular momentum
+      !                      squared in a given direction
+      !      *  I_mu is the Belyaev moment of inertia along a given direction
+      !      * f^rot_mu is a cutoff function for the rotational correction
+      !
+      ! We take
+      !
+      !      f^rot_mu = b tanh( c B_mu )
+      !
+      ! where B_mu = I_mu / I_c is the ratio between the calculated Belyaev
+      ! moment of inertia and (one third of) the classical moment of inertia,
+      ! and the parameters b and c are encoded as rotcorrb and rotcorrc.
+      call select_J2_and_MOI(J2,MOI)
+      MOI_c = classical_MOI(neutrons,protons)
+      B = MOI/MOI_c * 3.0d0
+      f_rot         = rotcorrb * tanh(rotcorrc * B)
+      Erot          = - f_rot * J2/(2*MOI)
+    case DEFAULT
+      call stp('Unknown value for rot_opion in calc_rotational_correction')
+    end select
+
+  end function calc_rotational_correction
+
+  function calc_vibrational_correction(vib_option) result(Evib)
+    !---------------------------------------------------------------------------
+    ! Calculate the energy correction for spurious vibrational motion.
+    !
+    ! Input:
+    !  vib_option: type of vibrational correction to calculate
+    !          (0) : no correction
+    !          (1) : simple formula based on the rotational one
+    !          (2) : correction inspired by the ZPE of a collective Hamiltonian
+    ! Output:
+    !   Evib: the total vibrational correction
+    !---------------------------------------------------------------------------
+    use momentsofinertia, only :  select_J2_and_MOI
+    use fission_MOI, only      :  M2, M3
+
+    integer, intent(in)        :: vib_option
+    real(KIND=dp)              :: Evib
+
+    real(KIND=dp)              :: MOI_c, fvib(3), MOI(3), J2(3), B(3)
+    real(KIND=dp)              :: M3_temp(2,2), M3_inv(2,2), temp(2,2)
+
+    select case(vib_option)
+    case (0)
+      ! No vibrational correction include
+      Evib = 0
+      return
+    case (1)
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Simple vibrational correction based on the rotational moment of inertia
+      !
+      ! Evib = - \sum_{\mu}  f^vib_mu  <J_mu^2>/(2 * I_{\mu}
+      !
+      ! where
+      !      * the sum is over all three Cartesian directions
+      !      *  < J^2_{mu} > is the expectation value of the angular momentum
+      !                      squared in a given direction
+      !      *  I_mu is the Belyaev moment of inertia along a given direction
+      !      *  f^vib_mu = d B_mu exp ( -l  (B - b_vib)**2  )
+      !
+      ! The quantity  B_mu = I_mu / I_c is the ratio between the calculated
+      ! Belyaev moment of inertia and one third of the classical moment of
+      ! inertia, 1.0/3.0 * I_c as calculated in the function classical_MOI.
+      !
+      ! The free parameters are d, l and b_vib; these are specified by a
+      !  parameterization and are called vibcorrd, vibcorrl and vibcorrb in
+      !  parameterization.f90.
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      MOI_c = classical_MOI(neutrons, protons)
+      call select_J2_and_MOI(J2, MOI)
+      B     = MOI/MOI_c * 3.0d0
+
+      fvib  = vibcorrd * B * exp( - vibcorrl * (B - vibcorrb)**2)
+      Evib  = - sum(fvib * J2/(2*MOI))
+    case (2)
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Vibrational correction from the zero-point energy of a collective Hamiltonian
+      !
+      !  Evib = - 1/4 * d * Trace M_3^{-1} M_2
+      !
+      ! where
+      !  - M_{n} are the QRPA-like response matrices for the Q20 and Q22
+      !     collective degrees of freedom; see the fission_moi.f90 file.
+      !  - d is a free parameter that is encoded as vibcorrd in the .param files
+      !
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! Original reference: M. Girod and B. Grammaticos, NPA 330 (1979).
+      ! More practical:     T. Niksic et al. PRC 79, 034303 (2009)
+      ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+      ! ATTENTION: hardcoded assumption that the (1:2,1:2) submatrices of
+      !            M_3 and M2 as calculated in fission_MOI represent Q20 and Q22!
+      M3_temp = M3(1:2,1:2,3)
+      M3_inv  = inv_mat(M3_temp)
+
+      temp = matmul(M3_inv, M2(1:2,1:2,3))
+      Evib = - 0.25d0 * vibcorrd *  (temp(1,1) + temp(2,2))
+    end select
+  end function calc_vibrational_correction
+
+  pure function inv_mat(A) result(Ainv)
+    !
+    ! Analytical inverse of a 2x2 matrix
+    !
+
+    real(KIND=dp), intent(in) :: A(2,2)
+    real(KIND=dp)             :: Ainv(2,2)
+    real(KIND=dp)             :: det
+
+    ! Calculate the inverse (!) of the determinant
+    det = 1/(A(1,1)*A(2,2) - A(1,2)*A(2,1))
+
+    ! Calculate the inverse of the matrix
+    Ainv(1,1) = +det * A(2,2)
+    Ainv(2,1) = -det * A(2,1)
+    Ainv(1,2) = -det * A(1,2)
+    Ainv(2,2) = +det * A(1,1)
+
+  end function inv_mat
+
+  function classical_MOI(N,Z) result(MOI)
+      !------------------------------------------------------------------------
+      ! Calculate the classical rotational moment of inertia.
+      !
+      !  I_c = 2/5 * m_n * A * R**2/(hbar c**2)
+      !   with R = (1.2 * A)**3
+      !------------------------------------------------------------------------
+      real(KIND=dp), intent(in) :: N,Z
+      real(KIND=dp)             :: MOI
+      real(KIND=dp)             :: A, R
+
+      A   = N + Z
+      R   = 1.2d0 * (A)**(1.d0/3.d0)
+      MOI = 2.0d0/5.0d0 * sum(nucleonmass)/2 * (A)*R**2
+      MOI = MOI/(hbarclum**2)
+  end function classical_MOI
+
+  function calcPotentials(R, Fread) result(F)
+    !---------------------------------------------------------------------------
+    ! Calculate all of the Skyrme potentials and the Coulomb potential
+    ! corresponding to the input densityvector R.
+    !
+    ! Input: 
+    !    R        : density-vector for the calculation of the fields
+    !    Fread    : optional Potentialvector.
+    !               If present, this potentialvector is used to initialize 
+    !               the calculated potentialvector; only the fields that 
+    !               are detected to be completely zero are then recalculated
+    ! Output: 
+    !    F        : a fresh potentialvector 
+    !
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    ! 
+    ! Notes
+    ! (1)  this function does not do any preconditioning, mixing or anything 
+    !      else to the calculated fields. They are calculated "as is" from
+    !      the density vector passed in.
+    !
+    ! (2)  The Coulomb potential is part of the field-vector, and hence 
+    !      gets calculated here as well. 
+    !---------------------------------------------------------------------------
+    use Coulombmod, only : solve_coulomb
+    use Coulombmod, only : Coulomb_read_from_file
+    use pairing_strengths, only : vmicro, vmicro_stored, dvmicro_stored
+    use moments
+
+    type(DensityVector), intent(in)             :: R
+    type(PotentialVector), intent(in), optional :: Fread
+    type(PotentialVector)                       :: F
+    real(KIND=dp)                               :: radius
+    integer                                     :: i
+
+    call start_timer(T_potentials)
+
+    ! Copy all the relevant information if this information was presented
+    if(present(Fread)) F = Fread
+
+    ! Signal that microscopic pairing strengths have to be recalculated
+    vmicro_stored = .false.
+    dvmicro_stored = .false.
+
+    ! Prepare the density response of the microscopic pairing strengths at the
+    ! new densities (the linearised pairing field needs it in FAM runs)
+$FAMVMICRO call prepare_vmicro_response(R)
+
+    !---------------------------------------------------------------------------
+    ! Calculate all contributions to the potentials due to the Skyrme EDF
+$CALCPOTENTIALS
+
+    !---------------------------------------------------------------------------
+    ! Calculate the Coulomb potentials
+    !---------------------------------------------------------------------------
+    if((.not. present(Fread)) .or. (.not. Coulomb_read_from_file)) then
+        call solve_coulomb(R,F,sx_rho, sy_rho, sz_rho)
+    endif
+    !---------------------------------------------------------------------------
+    ! Simulation of spherical boundary conditions
+    if(simulate_spherical_bc) then 
+      if(reduZ .eq. 1) then
+        if(nx.ne.nz) then
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+        endif
+      else
+        if(2*nx.ne.nz) then
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+        endif
+      endif
+      if(nx.ne.ny) then
+          call stp('Spherical boundary conditions are only meaningful for cubic meshes.')
+      endif
+
+      do i=1,mv 
+        radius = sqrt(sum(meshgrid(i,:)**2))
+        if(radius .gt. (nx + 0.5d0) * dx) then 
+          F%F_I_I(i,1) = F%F_I_I(i,1) + 1000.0d0
+          F%F_I_I(i,2) = F%F_I_I(i,2) + 1000.0d0
+          F%F_I_I(i,3) = F%F_I_I(i,1) + F%F_I_I(i,2)
+          F%F_I_I(i,4) = F%F_I_I(i,1) - F%F_I_I(i,2)
+        endif
+      enddo
+    endif
+
+    call stop_timer(T_potentials)
+
+  end function calcPotentials
+
+#if($FAM == 1)
+#if($VMICRORESP == 1)
+  subroutine prepare_vmicro_response(R)
+    !---------------------------------------------------------------------------
+    ! Prepare the density response of the microscopic pairing strengths at the
+    ! densities R: dvmicro_storage(i,iso,q) = d vmicro / d rho_q, for both
+    ! isospins. The linearised pairing field of the FAM needs these to include
+    ! the response of the density-dependent pairing strength (the induced
+    ! pairing term); see pairing_strengths.f90 and the org item 148.
+    !
+    ! The INM potentials U2 and U4 are handed to the response preparation as
+    ! callbacks, so that their own density dependence is included in the
+    ! finite differences.
+    !
+    ! Input:
+    !   R : density-vector at which the response is to be evaluated; only the
+    !       real part is used, as the microscopic pairing strengths are real
+    !       functions of the (real) mean-field densities.
+    !---------------------------------------------------------------------------
+    use pairing_strengths, only : prepare_dvmicro
+
+    type(DensityVector), intent(in) :: R
+
+    real(KIND=dp) :: rho(mv,4)
+    integer       :: iso
+
+    rho = DBLE(R%D_I_I)
+
+    do iso=1,2
+      call prepare_dvmicro(rho, INM_k2_pot_real, INM_k4_pot_real, iso, ptype, &
+      &                    interpolationtype, integrationtype)
+    enddo
+
+  end subroutine prepare_vmicro_response
+#endif
+
+  subroutine calc_perturbed_potentials(  R, dRs, dRa, dR_pp_plus, dR_pp_minus, &
+  &                                         dFs, dFa, dF_pp_plus, dF_pp_minus)
+    !---------------------------------------------------------------------------
+    ! Calculate the linearised response of the potentials (dFs, dFa) around
+    ! a set of mean-field densities (R) that are affected by perturbations
+    ! (dRs, dRa).
+    !
+    ! There is a clear separation between so-called symmetric and antisymmetric
+    ! quantities, both for the densities and potentials. The TOTAL perturbation
+    ! is in both cases the sum of the symmetric and antisymmetric parts, but
+    ! these parts have different symmetry properties such that we cannot simply
+    ! sum them everywhere.
+    !
+    ! For the potentials, the expressions for the symmetric and antisymmetric
+    ! part are identical; this routine is thus not much more than a wrapper
+    ! around two function calls to calc_perturbed_potentials.
+    !
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+    ! Input:
+    !   R   : density-vector containing the mean-field densities
+    !   dRs : density-vector containing the symmetric perturbing particle-hole densities
+    !   dRa : density-vector containing the antisymmetric perturbing particle-hole densities
+    !   dR_pp_plus : density-vector containing the perturbing particle-particle densities deduced from kappa
+    !   dR_pp_minus: density-vector containing the perturbing particle-particle densities deduced from kappa^*
+    !
+    ! Output:
+    !   dFs : potential-vector containing the symmetric part of the linearised
+    !         response of the mean-field potentials
+    !   dFa : potential-vector containing the antisymmetric part of the linearised
+    !         response of the mean-field potentials
+    !   dF_pp_plus : potential-vector containing the linearised response of the pp potentials with kappa
+    !   dF_pp_minus: potential-vector containing the linearised response of the pp potentials with kappa^*
+    ! 
+    !---------------------------------------------------------------------------
+    use CoulombMod, only : solve_coulomb_linear_response
+
+    type (DensityVector), intent(in) :: R, dRs, dRa, dR_pp_plus, dR_pp_minus
+    type (PotentialVector)           :: dFs, dFa, dF_pp_plus, dF_pp_minus
+    
+    dFs  = calc_perturbed_potentials_oneoff(R,dRs)  ! perturbation of symmetric ph potentials
+    dFa  = calc_perturbed_potentials_oneoff(R,dRa)  ! perturbation of antisymmetric ph potentials
+
+    call solve_coulomb_linear_response(R, dRs,dFs,sx_rho        ,sy_rho        ,sz_rho)          ! Coulomb response to symmetric ph densities
+    call solve_coulomb_linear_response(R, dRa,dFa,sx_rho_antisym,sy_rho_antisym,sz_rho_antisym)  ! Coulomb response to antisymmetric ph densities
+
+    dF_pp_plus  = calc_perturbed_potentials_oneoff(R,dR_pp_plus) ! perturbation of pp potentials with kappa
+    dF_pp_minus = calc_perturbed_potentials_oneoff(R,dR_pp_minus)! perturbation of pp potentials with kappa^*
+
+    !call print_maxval('F_I_I', dFs%F_I_I, dFa%F_I_I)
+    !call print_maxval('F_Nm_Nm', dFs%F_Nm_Nm, dFa%F_Nm_Nm)
+
+    !call print_maxval('F_I_Sx', dFs%F_I_S(:,1,:), dFa%F_I_S(:,1,:))
+    !call print_maxval('F_I_Sy', dFs%F_I_S(:,2,:), dFa%F_I_S(:,2,:))
+    !call print_maxval('F_I_Sz', dFs%F_I_S(:,3,:), dFa%F_I_S(:,3,:))
+
+    !call print_maxval('G_I_Nx', dFs%G_I_N(:,1,:), dFa%G_I_N(:,1,:))
+    !call print_maxval('G_I_Ny', dFs%G_I_N(:,2,:), dFa%G_I_N(:,2,:))
+    !call print_maxval('G_I_Nz', dFs%G_I_N(:,3,:), dFa%G_I_N(:,3,:))
+
+    !call print_maxval('G_I_NS', dFs%G_I_NS, dFa%G_I_NS)
+    
+    !print *, 'MAXVAL dRs Re', maxval(ABS(DBLE(dRs%chargedensity)))
+    !print *, 'MAXVAL dRs Im', maxval(ABS(AIMAG(dRs%chargedensity)))
+    !print *, 'MAXVAL dRa Re', maxval(ABS(DBLE(dRa%chargedensity)))
+    !print *, 'MAXVAL dRa Im', maxval(ABS(AIMAG(dRa%chargedensity)))
+    
+    !print *, 'MAXVAL Fc Re', maxval(ABS(DBLE(dFs%CoulombPotential(:,:,:))))
+    !print *, 'MAXVAL Fc Im', maxval(ABS(AIMAG(dFs%CoulombPotential(:,:,:))))
+    !print *, 'MAXVAL Fa Re', maxval(ABS(DBLE(dFa%CoulombPotential(:,:,:))))
+    !print *, 'MAXVAL Fa Im', maxval(ABS(AIMAG(dFa%CoulombPotential(:,:,:))))
+
+  end subroutine calc_perturbed_potentials
+
+  function calc_perturbed_potentials_oneoff(R,R_pert) result (F)
+    !---------------------------------------------------------------------------
+    ! Calculate the perturbed potential vector (F) around a set of mean-field
+    ! densities (R) affected by a perturbation (R_pert).
+    ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+    ! Input:
+    !   R    : density-vector containing the mean-field densities
+    !   R_pert: density-vector containig the perturbation to the densities
+    ! Output:
+    !   F: potential-vector containing the linearised response of the mean-field
+    !      potentials/
+    !---------------------------------------------------------------------------
+    use Coulombmod       , only : solve_coulomb
+    
+    type (DensityVector), intent(in) :: R, R_pert
+    type (PotentialVector)           :: F
+    
+$CALCPOTENTIALS_PERTURBED
+    
+  end function calc_perturbed_potentials_oneoff
+#endif 
+  subroutine combine_potentials(F)
+    !----------------------------------------------------------------------------
+    ! This routine makes sure that the potential vector F is ready to be used
+    ! in the single-particle hamiltonian by summing various contributions that
+    ! get calculated separately.
+    !
+    ! 1. add Coulomb potentials to F_I_I
+    ! 2. add contribution from constraints to F_I_I (and possibly others)
+    ! 3. add cranking contribution to F_I_S and G_I_N
+    !
+    ! Input:
+    !   F : potentialvector, fresh from the calculation routines after possibly
+    !       passing through preconditioning and mixing
+    ! Output:
+    !   F : potentialvector, ready to be used in the action of the single-particle
+    !       hamiltonian
+    !----------------------------------------------------------------------------
+    type(PotentialVector), intent(inout) :: F
+
+    ! Add the coulomb potential to F_I_I
+    call add_coulomb_potential(F)
+    ! Add the contribution of the multipole constraints
+    call add_constraint_potential(F)
+    ! cranking constraints add stuff to the spin and current potentials
+    call add_cranking_potentials(F)
+
+  end subroutine combine_potentials
+
+  subroutine add_constraint_potential(F)
+    !----------------------------------------------------------------------------
+    ! Add the contribution of constraints on the mass electric multipole moments
+    ! to a potentialvector.
+    !
+    ! Input:
+    !   F :  potentialvector with F_I_I
+    ! Output:
+    !   F : where the new F_I_I = old F_I_I + constraint contribution
+    !-----------------------------------------------------------------------------
+    use moments
+
+    type(PotentialVector), intent(inout) :: F
+
+    ! Add the contribution from the constraints on the multipole moments
+    ! This line also sets Constraint_I_I globally!
+    Constraint_I_I = constraints_sph_elmult(.false.)
+    F%F_I_I(:,1:2) = F%F_I_I(:,1:2) + Constraint_I_I(:,1:2)
+
+    ! We added stuff to the proton and neutron potentials, we should be
+    ! consistent with the isospin 0 and 1 potentials
+    F%F_I_I(:,3) = F%F_I_I(:,1) + F%F_I_I(:,2)
+    F%F_I_I(:,4) = F%F_I_I(:,1) - F%F_I_I(:,2)
+
+  end subroutine add_constraint_potential
+
+  subroutine add_coulomb_potential(F)
+    !----------------------------------------------------------------------------
+    ! Add the Coulomb contribution to the potential F_I_I.
+    ! The index juggling is ugly, but necessary, because the Coulomb potential is
+    ! defined on a larger mesh than F_I_I.
+    !
+    ! Input:
+    !   F :  potentialvector with F_I_I (= associated with the Skyrme EDF)
+    !        and calculated Coulomb potentials
+    ! Output:
+    !   F : where the new F_I_I = old F_I_I + coulomb potentials
+    !-----------------------------------------------------------------------------
+    type(PotentialVector), intent(inout) :: F
+
+    F%F_I_I = F%F_I_I + transfer_coulomb_mesh(F, .true.) &
+    &                 + transfer_coulomb_mesh(F, .false.)
+  
+  end subroutine add_coulomb_potential
+
+  subroutine add_cranking_potentials(F)
+    !-----------------------------------------------------------------------------
+    ! Add the cranking contributions to the
+    !   F_I_S (spin potential)
+    !   G_I_N (current potential)
+    !
+    ! Input:
+    !    F : potentialvector
+    ! Output:
+    !    F : potentialvector, with modified F_I_S and G_I_N.
+    !-----------------------------------------------------------------------------
+    type(PotentialVector), intent(inout) :: F
+$TR real(KIND=dp)                        :: trash
+$TR trash = F%F_I_I(1,1) ! to stop compiler complaints when time-reversal is conserved
+!
+$TAUSCALAR $NTR F%F_I_S = F%F_I_S + crank_spin_potential()
+$TAUSCALAR $NTR F%G_I_N = F%G_I_N + crank_current_potential()
+
+$TAUTENSOR $NTR F%F_I_S = F%F_I_S + crank_spin_potential()
+$TAUTENSOR $NTR F%G_I_N = F%G_I_N + crank_current_potential()
+
+  end subroutine add_cranking_potentials
+
+#if( $FAM == 0 )
+  function precondition_potentials(F_in, F_out) result(F)
+    !---------------------------------------------------------------------------
+    ! Precondition the change in potentials from one iteration to the next. 
+    ! All code generated by Hephaestos. 
+    !
+    ! Input:
+    !   F_in : input potentials for an SCF iteration
+    !   F_out: output potentials for an SCF iteration
+    !
+    ! Output:
+    !   F    : set of preconditioned potentials. For every 
+    !            F_a = F_in,a + P_a [F_out,a - F_in,a]
+    !          where P_a is the preconditioning operator for µ
+    !          mean-field potential a.
+    !------------------------------------------ ---------------------------------
+    
+    type(PotentialVector), intent(in) :: F_in, F_out
+    type(PotentialVector)             :: F
+    real(KIND=dp), allocatable        :: update(:,:)
+    real(KIND=dp)                     :: coul_in(mv,4), coul_out(mv,4)
+
+    call start_timer(T_potentials)
+    call start_timer(T_pot_precon)
+
+    !---------------------------------------------------------------------------
+    ! Everything which is not specifically preconditioned below just gets 
+    ! explicitly copied from the new values.
+    F = F_out
+    !---------------------------------------------------------------------------
+    ! Preconditioning for the Skyrme potentials: we safeguard against 
+    ! short wavelength modes with a high-pass filter.
+$POTENTIALPRECON
+
+    !---------------------------------------------------------------------------
+    ! Preconditioning for the Coulomb potential
+    ! TODO: also apply the preconditioners to the exchange potential!
+    !---------------------------------------------------------------------------
+    ! 1. get coulomb potentials on a typical mesh
+    coul_out = transfer_coulomb_mesh(F_out,.false.) 
+    coul_in  = transfer_coulomb_mesh(F_in,.false.)
+    ! 2. calculate the difference
+    update = coul_out - coul_in
+
+    if(kerker_k0 .gt. 0.0d0) then    
+      ! 3a. precondition with Kerker preconditioner 
+      update = KerkerPreconditionPotential(update,mixstepsize,kerker_k0,sx_rho,sy_rho,sz_rho)
+    endif
+
+    ! 3b. precondition with the same preconditioner as F_I_I 
+    ! OPTIONAL CHANGE FOR later
+    ! update = PreconditionPotential(update,-preconfactor,1.0_dp, sx_rho,sy_rho,sz_rho)
+
+    ! 4. save the result
+    update = coul_in + update
+    call set_coul(update(:,1:2), F)
+    !---------------------------------------------------------------------------
+
+    call stop_timer(T_pot_precon)
+    call stop_timer(T_potentials)
+ 
+  end function precondition_potentials
+#endif
 
   function transfer_coulomb_mesh(F, exchange) result(pot)
     !---------------------------------------------------------------------------
@@ -1233,6 +2056,83 @@ $PAIRINGACTION
 
   end function delta_action
 
+  function calcspwfenergy() result(spwfenergy)
+    !---------------------------------------------------------------------------
+    ! Calculates the total energy from the single-particle energies.
+    ! TODO: define inputs!
+    !---------------------------------------------------------------------------
+
+    use wavefunctions
+    use moments
+
+    integer       :: wave, wave2
+    real(KIND=dp) :: spwfenergy, e_rear
+
+    ! Start by summing the single-particle energies
+    spwfenergy = 0
+    if(pairingtype.lt.2) then
+      do wave=1,nwt
+        spwfenergy = spwfenergy + rho_can(wave) * spenergies(wave)
+      enddo
+    elseif(allocated(canenergies)) then
+      do wave=1,nwt
+        spwfenergy = spwfenergy + rho_can(wave) * canenergies(wave)
+      enddo
+    else 
+      ! Safeguard case
+      do wave=1,nwt 
+        do wave2=1,nwt 
+          spwfenergy = spwfenergy + rho_pairing(wave,wave2) * sphamil(wave2,wave)
+        enddo
+      enddo
+$TR   spwfenergy = 2 * spwfenergy      
+    endif
+    !
+    spwfenergy = 0.5d0 * spwfenergy
+
+    ! Calculation of rearrangement energy (without Coulomb Exchange)
+    e_rear = 0
+    e_rear = e_rear - 0.5d0*  trilinear
+    e_rear = e_rear -         quadrilinear
+$EREAR
+
+
+    spwfenergy = spwfenergy + e_rear
+    ! Add kinetic and CoulombExchange contributions
+    spwfenergy = spwfenergy + 0.5d0 * sum(kinetic) + CoulombExchange/3.d0
+
+    ! Add the 1-body COMcorrection. 
+    if(COM1body.eq.1) then
+        ! Perturbative use: add it completely
+        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(1,:))
+    else if(COM1body.eq.2) then
+        ! self-consistent use; add only half
+        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(1,:))/2.0_dp
+    endif
+
+    if(COM2body.gt.0) then
+        SpwfEnergy = SpwfEnergy  + sum(COMCorrection(2,:))
+    endif
+
+    ! Subtract contribution by multipole constraints
+    Constraint_I_I = constraints_sph_elmult(.false.)
+    SpwfEnergy = SpwfEnergy - &
+    &          sum(Constraint_I_I(:,1:2) * DBLE(Density%D_I_I(:,1:2)))*dv/2.0_dp
+
+    ! Subtract contribution by cranking constraints
+    SpwfEnergy = SpwfEnergy - sum(crankenergy_cut)/2.0_dp
+
+    ! Add the pairing energy (with the stabilisation)
+    if(abs(Estabp).gt.1d-10 .or. abs(Estabn).gt.1d-10) then
+      SpwfEnergy = SpwfEnergy + sum(PairdenE_stab)
+    else
+      SpwfEnergy = SpwfEnergy + sum(PairdenEnergy)
+    endif
+    ! Add the rotational correction
+    Spwfenergy = Spwfenergy + sum(Rotcorrection)
+    ! And the vibrational correction
+    Spwfenergy = Spwfenergy + vibcorrection
+  end function calcspwfenergy
 
   subroutine output_Edensity(Edensity, N)
     !---------------------------------------------------------------------------

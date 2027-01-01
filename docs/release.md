@@ -17,12 +17,29 @@ where
 This page will list release notes for all releases that increment at least the minor version, but 
 not the patch version.
 
+## v1.0.1 - Bug fixes and quality-of-life
+  
+  **Interface change:** on restarts from a wavefunction file the `&mesh` parameters (nx, ny, nz, dx) 
+  and the `&wfs` counts (nwn, nwp) are now *optional*: they are read from the wavefunction-file header 
+  when not given on input, and explicit input values take precedence. 
+
+  Other, smaller changes:
+  - Fix of the centre-of-mass correction entering the energy-weighted sum rules. 
+  - Fix of the magic-formula consistency check (E_functional == E_spwf), together with a 
+    tightened precision of the potential preconditioning.
+  - All real constants in the source are now double precision (`1.0d0`/`1.0_dp`); no residual 
+    single-precision literals remain. 
+  - The Python tooling no longer requires scipy; only numpy is needed.
+  - Corrected neck coordinate handling in the fission pathway calculations. 
+  - Fix of the density output (missing/incorrect panels on some input combinations). 
+  - Wavefunction output: files with names shorter than four characters no longer crash the 
+    HDF5/.wf format selection, and assorted quality-of-life cleanups. 
+    
 ## v1.0.0 MOCCa's debut
   With a minor cleaning, some documentation improvements and an opensource licence (AGPLv3), MOCCa is now ready to face the world!
 
-  - v0.4.2: Improved FAMQRPA, new functionality and several bugfixed (also on the mean-field level!)
+  - v0.4.2: Improved FAMQRPA, new functionality and several bugfixes (also on the mean-field level!)
   - v0.4.1: Restored efficiency for constrained calculations that took a hit in v0.3.0 (W. Ryssens)
-
 
 ## v0.4.0 - FAMQRPA 
   Major new feature: full implementation of linear response functionality with pairing (P. Demol) 

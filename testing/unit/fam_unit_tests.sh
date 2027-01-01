@@ -11,7 +11,7 @@
 # EXESUFFIX           : executable to use
 # -- pairing          : specifies the pairing type (HF or HFB, default: HFB)
 # -- parameterisation : specifies the parameterization (default: t0t3)
-# -- nw               : specifies the number of wavefunctions (default: 16)
+# -- nw               : specifies the number of wavefunctions (default: 30)
 #
 # Dependencies: none
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -21,9 +21,10 @@
 # Initialize verbose mode as false by default
 pairing="HFB"  # Default value
 parameterisation="t0t3"  # Default value
-nw=16  # Default value for number of wavefunctions
-#      (must be even: T-broken calculations demand nwn = 2 * blocksum of the
-#       T-conserving input, see Transformspwfs in transform.f90)
+nw=30  # Default value for number of wavefunctions
+#      (nwn = nwp = nw; must be even: T-broken calculations demand
+#       nwn = 2 * blocksum of the T-conserving input, see Transformspwfs
+#       in transform.f90)
 
 # Temporary array to hold arguments
 args=()
