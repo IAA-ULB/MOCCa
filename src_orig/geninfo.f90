@@ -117,9 +117,9 @@ module GenInfo
   !
   !   Keyword         Default    Quantity
   !  ------------    ---------  -------------
-  !   energy_prec     1d-9     abs((E^(i) - E^(i-1))/E^(i))     < energy_prec
+  !   energy_prec     1d-11    abs((E^(i) - E^(i-1))/E^(i))     < energy_prec
   !
-  !   moment_prec     1d-3     abs((Q2m^(i) - Q2m^(i))/Q2m^(i)) < moment_prec
+  !   moment_prec     1d-5     abs((Q2m^(i) - Q2m^(i-1))/Q2m^(i)) < moment_prec
   !                                         if abs(beta_2m^(i)) > 0.01
   !
   !
@@ -147,8 +147,8 @@ module GenInfo
   real(KIND=dp) :: pairing_prec = 1d-15
   !-----------------------------------------------------------------------------
   ! Minimum number of iterations to perform before the code can stop itself
-  ! for convergence detection. Default value = -1, in which case the multipole
-  ! moments module modifies this number.
+  ! for convergence detection. Default value = -1, which disables the
+  ! minimum-iteration requirement.
   integer :: min_iter_conv = -1
   !=============================================================================
   ! OpenMP parallelization variables
@@ -237,7 +237,8 @@ contains
     Namelist /nucleus/ neutrons, protons, inversetemp, mun, mup, fixfermi,     &
     &                  energy_prec, moment_prec, disp_prec, pairing_prec,      &
     &                  store_derivatives, fermi_prec, block_factor_row,        &
-    &                  block_factor_col, simulate_spherical_bc, angmom_prec
+    &                  block_factor_col, simulate_spherical_bc, angmom_prec,   &
+    &                  gradient_prec, min_iter_conv
     Namelist /mesh/ nx, ny, nz, dx, dy, dz
 
     if (MPI_rank == 0) then
@@ -310,6 +311,8 @@ contains
     call MPI_BCAST(pairing_prec, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(fermi_prec, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
     call MPI_BCAST(angmom_prec, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(gradient_prec, 1, MPI_REAL8, 0, MPI_COMM_WORLD, mpi_err)
+    call MPI_BCAST(min_iter_conv, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
 
     ! d) Other calculational details...
     call MPI_BCAST(store_derivatives, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, mpi_err)
