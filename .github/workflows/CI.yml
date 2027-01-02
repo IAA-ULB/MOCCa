@@ -1485,7 +1485,7 @@ jobs:
       - name: Run fam_static_response test
         run: |
           cd testing/integration/
-          export OMP_NUM_THREADS=2
+          export OMP_NUM_THREADS=4
           bash fam_static_response.sh ${{ env.SUFFIX }} ${{ env.SUFFIX_OMP }} --pairing HF --parameterisation BSkG3 --neutrons 20 --protons 20 --dq 1.0 --ecut 60 --omega-max 0.04 --omega-step 0.01 --tolerance 0.05 --verbose
 
       - name: Upload test results

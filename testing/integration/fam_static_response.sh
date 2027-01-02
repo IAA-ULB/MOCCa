@@ -277,7 +277,7 @@ for sign in + -; do
   cat << EOF > mf_c.data
 &nucleus
 neutrons=$neutrons, protons=$protons
-energy_prec=1e-10
+energy_prec=1e-8
 /
 &mesh
 nx=$nx, ny=$nx, nz=$nx, dx=$dx
