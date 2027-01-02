@@ -84,7 +84,8 @@
 # Dependencies: python3 with numpy
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # Owner                : W. Ryssens [wouter.ryssens@ulb.be]
-# Reference commit hash:
+# Reference commit hash: n/a - self-consistent comparison of two response
+#                         routes of the same build (no external reference)
 #-------------------------------------------------------------------------------
 
 # - - - - - - - - - - - - - - -

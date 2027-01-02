@@ -1443,6 +1443,62 @@ jobs:
             testing/integration/logs/fam_pairing_zero_mode.${{ env.SUFFIX }}.fam.out
           retention-days: 2
 
+  # Cross-check the QFAM static susceptibility against the constrained-HFB
+  # response (multiplier route). Validated on Ca40 HF / BSkG3 / 8^3, dx=1:
+  # chi_static = 51.5, chi_QFAM(ecut=60) = 50.5, chi_QFAM(ecut=100) = 51.1.
+  # The ecut must stay large: the stored-basis-only response is truncated by
+  # an order of magnitude. HFB variants wait on the small-omega behaviour of
+  # the enlarged pair space (org item 149).
+  fam_static_response:
+    needs: [compile-mf-nuclei, compile-fam-nuclei]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_static_response'
+    runs-on: ubuntu-latest
+    container: ghcr.io/iaa-ulb/mocca-ci:latest
+    strategy:
+      matrix:
+        COMPILER: [gfortran]
+    env:
+      SUFFIX: BXL.${{ matrix.COMPILER }}.NUCLEI.serial
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download MF executable
+        uses: actions/download-artifact@v7
+        with:
+          name: MOCCa.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Download FAM executable
+        uses: actions/download-artifact@v7
+        with:
+          name: fam.${{ env.SUFFIX }}
+          path: exec/
+
+      - name: Make executables
+        run: |
+          chmod +x exec/MOCCa.${{ env.SUFFIX }}.exe
+          chmod +x exec/fam.${{ env.SUFFIX }}.exe
+
+      - name: Run fam_static_response test
+        run: |
+          cd testing/integration/
+          bash fam_static_response.sh ${{ env.SUFFIX }} ${{ env.SUFFIX }} --pairing HF --parameterisation BSkG3 --neutrons 20 --protons 20 --dq 1.0 --ecut 60 --omega-max 0.04 --omega-step 0.01 --tolerance 0.05 --verbose
+
+      - name: Upload test results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fam_static_response.${{ env.SUFFIX }}.logs
+          path: |
+            testing/integration/logs/fam_static_response.${{ env.SUFFIX }}.out
+            testing/integration/logs/fam_static_response.${{ env.SUFFIX }}.out.plus
+            testing/integration/logs/fam_static_response.${{ env.SUFFIX }}.out.minus
+            testing/integration/logs/fam_static_response.${{ env.SUFFIX }}.out.spectrum
+            testing/integration/logs/fam_static_response.${{ env.SUFFIX }}.fam.out
+          retention-days: 2
+
   fam_rotational_invariance:
     needs: [compile-mf-nuclei, compile-fam-nuclei]
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target_test == '' || github.event.inputs.target_test == 'fam_rotational_invariance'
