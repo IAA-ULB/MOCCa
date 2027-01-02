@@ -78,6 +78,12 @@ specified explicitly take precedence and are checked against the file.
 When not restarting from a wavefunction file, all mesh parameters are
 mandatory.
 
+**Note:** when restarting from a wavefunction file, the mesh parameters may
+be omitted; they are then taken from the file. Mesh parameters that are
+specified explicitly take precedence and are checked against the file.
+When not restarting from a wavefunction file, all mesh parameters are
+mandatory.
+
 ---
 
 ### &func

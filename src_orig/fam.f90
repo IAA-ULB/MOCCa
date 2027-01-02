@@ -724,6 +724,27 @@ contains
     ! explicit linearisation of the fields
     call calc_perturbed_potentials(RUnper, dRs, dRa, dR_pp_plus, dR_pp_minus, &
     &                                      dFs, dFa, dF_pp_plus, dF_pp_minus)
+    ! The pairing field is a functional of BOTH the pairing densities and the
+    ! normal densities: its linearisation contains a V*d(kappa) piece (from
+    ! the dR_pp one-off calls, above) and an induced piece
+    ! kappa_bar * (dV/drho) * d(rho) from the density dependence of the
+    ! pairing strength. The latter is generated in the one-off calls with the
+    ! particle-hole perturbations dRs and dRa (their normal densities are
+    ! nonzero, their pairing densities zero), and has to be added to the
+    ! pairing potentials here. This feedback of the ph densities on the pp
+    ! fields is only included when the sectors are coupled (no
+    ! PH_PP_DECOUPL in the configuration); for time-reversal-conserved mean
+    ! fields kappa_minus = kappa_plus, so the same induced piece enters both.
+$PPINDUCED if (pairingtype /= 0) then
+$PPINDUCED   if (allocated(dF_pp_plus%FP_I_I) .and. allocated(dFs%FP_I_I)) then
+$PPINDUCED     dF_pp_plus%FP_I_I  = dF_pp_plus%FP_I_I  + dFs%FP_I_I  + dFa%FP_I_I
+$PPINDUCED     dF_pp_minus%FP_I_I = dF_pp_minus%FP_I_I + CONJG(dFs%FP_I_I + dFa%FP_I_I)
+$PPINDUCED   endif
+$PPINDUCED   if (allocated(dF_pp_plus%GP_I_I) .and. allocated(dFs%GP_I_I)) then
+$PPINDUCED     dF_pp_plus%GP_I_I  = dF_pp_plus%GP_I_I  + dFs%GP_I_I  + dFa%GP_I_I
+$PPINDUCED     dF_pp_minus%GP_I_I = dF_pp_minus%GP_I_I + CONJG(dFs%GP_I_I + dFa%GP_I_I)
+$PPINDUCED   endif
+$PPINDUCED endif
     ! We add in all additional contributions to F_I_I that do not 
     !  result from the Skyrme functional.  
     call combine_potentials(dFs)

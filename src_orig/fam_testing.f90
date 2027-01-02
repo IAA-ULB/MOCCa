@@ -168,6 +168,15 @@ $TR   dkappa_minus = - dkappa_minus
     call calc_perturbed_potentials(R, dRs, dRa, dR_pp_plus, dR_pp_minus, &    ! perturbed values
     &                                 dFs, dFa, dF_pp_plus, dF_pp_minus)
 
+    ! The linearised pairing potentials used by the FAM iteration contain the
+    ! induced term (the response of the density-dependent pairing strength to
+    ! the perturbed normal densities); mirror the construction of FAM_XY_to_dh
+    ! here so that the reference below matches what the solver uses.
+$PPINDUCED if (allocated(dF_pp_plus%FP_I_I) .and. allocated(dFs%FP_I_I)) then
+$PPINDUCED   dF_pp_plus%FP_I_I  = dF_pp_plus%FP_I_I  + dFs%FP_I_I  + dFa%FP_I_I
+$PPINDUCED   dF_pp_minus%FP_I_I = dF_pp_minus%FP_I_I + CONJG(dFs%FP_I_I + dFa%FP_I_I)
+$PPINDUCED end if
+
     ! small perturbation factor
     eta = 1d-8
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -176,9 +185,8 @@ $TR   dkappa_minus = - dkappa_minus
     Fnew    = calcpotentials(R + eta*dRs) + (-1.0d0) * F
 
     ! The perturbation of F_I_I is typically the hardest because of the density dependent term
-    ifail = max(ifail, &
-        & check_findiff_deviations('F_I_I  - symmetric', dFs%F_I_I       , Fnew%F_I_I/eta,        &
-        & tol=1d-3))
+$PPINDUCED ifail = max(ifail, check_findiff_deviations('F_I_I  - symmetric', dFs%F_I_I, Fnew%F_I_I/eta, tol=1d-3, real_only=.true.))
+$PPDECPL   ifail = max(ifail, check_findiff_deviations('F_I_I  - symmetric', dFs%F_I_I, Fnew%F_I_I/eta, tol=1d-3))
 
     ifail = max(ifail, &
         & check_findiff_deviations('F_I_SX - symmetric', dFs%F_I_S(:,1,:), Fnew%F_I_S(:,1,:)/eta, &
@@ -207,22 +215,34 @@ $TR   dkappa_minus = - dkappa_minus
         & check_findiff_deviations('F_I_SZ - antisymmetric', dFa%F_I_S(:,3,:), Fnew%F_I_S(:,3,:)/eta, &
         & tol=1d-9))
     ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -* 
-    ! 3. Test the perturbed pairing potentials
-    Fnew  = calcpotentials(R + eta*DR_pp_plus) + (-1.0d0) * F
-    ifail = max(ifail, &
-        & check_findiff_deviations('FP_I_I  - plus' , DF_pp_plus%FP_I_I,  Fnew%FP_I_I/eta, &
-        & tol=5d-7))
+    ! 3. Test the perturbed pairing potentials. The pairing field is a functional
+    !    of the pairing densities AND the normal densities (through the density
+    !    dependence of the pairing strength). When the ph and pp sectors are
+    !    coupled, the finite difference has to perturb with the total density
+    !    perturbation dRs + dRa + dR_pp (the three live in disjoint components
+    !    of the density vector, so their cross terms are O(eta)); with the
+    !    PH_PP_DECOUPL option the feedback of the normal densities is
+    !    intentionally disabled and the pairing potentials are linearised in
+    !    the pairing densities only.
+$PPINDUCED Fnew  = calcpotentials(R + eta*dRs)
+$PPINDUCED Fnew  = Fnew + calcpotentials(R + eta*dRa)
+$PPINDUCED Fnew  = Fnew + calcpotentials(R + eta*DR_pp_plus) + (-3.0d0) * F
+$PPDECPL   Fnew  = calcpotentials(R + eta*DR_pp_plus) + (-1.0d0) * F
+$PPINDUCED ifail = max(ifail, check_findiff_deviations('FP_I_I  - plus', DF_pp_plus%FP_I_I, Fnew%FP_I_I/eta, tol=5d-7, real_only=.true.))
+$PPDECPL   ifail = max(ifail, check_findiff_deviations('FP_I_I  - plus', DF_pp_plus%FP_I_I, Fnew%FP_I_I/eta, tol=5d-7))
 
-    Fnew  = calcpotentials(R + eta*DR_pp_minus) + (-1.0d0) * F
-    ifail = max(ifail, &
-        & check_findiff_deviations('FP_I_I  - minus', DF_pp_minus%FP_I_I, Fnew%FP_I_I/eta, &
-        & tol=5d-7))
+$PPINDUCED Fnew  = calcpotentials(R + eta*dRs)
+$PPINDUCED Fnew  = Fnew + calcpotentials(R + eta*dRa)
+$PPINDUCED Fnew  = Fnew + calcpotentials(R + eta*DR_pp_minus) + (-3.0d0) * F
+$PPDECPL   Fnew  = calcpotentials(R + eta*DR_pp_minus) + (-1.0d0) * F
+$PPINDUCED ifail = max(ifail, check_findiff_deviations('FP_I_I  - minus', DF_pp_minus%FP_I_I, Fnew%FP_I_I/eta, tol=5d-7, real_only=.true.))
+$PPDECPL   ifail = max(ifail, check_findiff_deviations('FP_I_I  - minus', DF_pp_minus%FP_I_I, Fnew%FP_I_I/eta, tol=5d-7))
 
     print 1
     print *
   end subroutine test_potentials
 
-  function check_findiff_deviations(name, ref, findiff, tol) result(ifail)
+  function check_findiff_deviations(name, ref, findiff, tol, real_only) result(ifail)
     !-----------------------------------------------------------------------
     ! Test that the potentials (ref, findiff) are equal, i.e.
     !
@@ -241,19 +261,33 @@ $TR   dkappa_minus = - dkappa_minus
     !    name   : string, used for printing
     !    ref    : first potential, probably a linear response potential
     !    findiff: potential obtained through finite differencing
-    !    pairing: logical, whether it is a pairing potential or not
     !    tol    : real, tolerance to test
+    !    real_only: optional, logical; if .true., only the real parts of the
+    !             potentials are compared. This is required when the
+    !             nonlinear potential is not complex-analytic in the
+    !             densities, which is the case for the microscopic pairing
+    !             strengths: vmicro is defined on the real densities only,
+    !             so its finite-difference response carries no information
+    !             on the imaginary part of the perturbation.
     ! Output :
     !    check  : logical, whether the test passed
     !-----------------------------------------------------------------------
     character(len=*), intent(in) :: name
     real(KIND=dp), intent(in)    :: tol
     complex(KIND=dp), intent(in) :: ref(:,:), findiff(:,:)
-    logical                      :: check
+    logical, optional, intent(in) :: real_only
+    logical                      :: check, reonly
     integer :: i, ifail
 
+    reonly = .false.
+    if(present(real_only)) reonly = real_only
+
     check = .true.
-    if( maxval(abs(ref - findiff)) > tol ) check = .false.
+    if(reonly) then
+      if( maxval(abs(DBLE(ref - findiff))) > tol ) check = .false.
+    else
+      if( maxval(abs(ref - findiff)) > tol ) check = .false.
+    endif
 
     if(.not. check) then
        print *, ' ------------------------------------------------------'
@@ -265,13 +299,15 @@ $TR   dkappa_minus = - dkappa_minus
           print ('(i3, 2f10.3, es12.3)'), i, DBLE(ref(i,1)), DBLE(findiff(i,1)), &
                &                             DBLE(ref(i,1))- DBLE(findiff(i,1))
        enddo
-       print *
-       print *, name, ' imaginary part - maxval = ', maxval(abs(IMAG(ref)))
-       print *, '-------------------------'
-       do i=1,nx
-          print ('(i3, 2f10.3, es12.3)'), i, IMAG(ref(i,1)), IMAG(findiff(i,1)), &
-               &                             IMAG(ref(i,1)) -IMAG(findiff(i,1))
-       enddo
+       if(.not. reonly) then
+         print *
+         print *, name, ' imaginary part - maxval = ', maxval(abs(IMAG(ref)))
+         print *, '-------------------------'
+         do i=1,nx
+            print ('(i3, 2f10.3, es12.3)'), i, IMAG(ref(i,1)), IMAG(findiff(i,1)), &
+                 &                             IMAG(ref(i,1)) -IMAG(findiff(i,1))
+         enddo
+       endif
        print *, ' ------------------------------------------------------'
        print *
     else

@@ -325,6 +325,13 @@ $DECLARATION
     type(PotentialVector), intent(in), optional :: Fread
     type(PotentialVector)                       :: F
   end function calcPotentials
+#if($FAM == 1)
+#if($VMICRORESP == 1)
+    module subroutine prepare_vmicro_response(R)
+    type(DensityVector), intent(in)             :: R
+  end subroutine prepare_vmicro_response
+#endif
+#endif
     module subroutine calc_perturbed_potentials( R, dRs, dRa, dR_pp_plus,        &
     &                                     dR_pp_minus, dFs, dFa,         &
     &                                     dF_pp_plus, dF_pp_minus)

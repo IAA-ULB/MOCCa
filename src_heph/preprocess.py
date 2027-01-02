@@ -76,7 +76,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
 
     if(fname in generic_process_files):
         # A generic preprocessor that makes a few simple substitutions
-        ProcessGeneric(fname,src,target,so,fam_active, dry_run)
+        ProcessGeneric(fname,src,target,so,ph_pp_decoupl,fam_active, dry_run)
         return
     elif(fname in no_process_files):
         # Preprocessing = is a simple copy operation for these files
@@ -118,7 +118,7 @@ def preprocess(fname, src, target, so , oldso, ph_pp_decoupl,
         if(fname=='moments.f90'):
             ProcessMoments(fname, src, target, so, fam_active, dry_run)
         if(fname=='evolution.f90'):
-            ProcessGeneric(fname, src, target, so, fam_active, dry_run)
+            ProcessGeneric(fname, src, target, so, ph_pp_decoupl, fam_active, dry_run)
         if(fname=='IO.f90'):
             ProcessIO(fname, src, target, so, oldso, fam_active, dry_run)  
         if(fname=='coulomb.f90'):
@@ -185,7 +185,7 @@ def ProcessGeninfo(fname, src, target, so, dry_run=False):
     if(not dry_run):
         substitute(src+fname, target+fname, dic)
 
-def ProcessGeneric(fname, src, target, so, fam_active, dry_run=False):
+def ProcessGeneric(fname, src, target, so, ph_pp_decoupl, fam_active, dry_run=False):
     """
 
     """
@@ -220,6 +220,20 @@ def ProcessGeneric(fname, src, target, so, fam_active, dry_run=False):
       dic['FAM'] = 1
     else:
       dic['FAM'] = 0
+
+    # The induced pairing term (the response of a density-dependent pairing
+    # strength to the perturbed normal densities) is pp-field feedback from
+    # the ph densities; it is only included when the ph and pp sectors are
+    # coupled (PH_PP_DECOUPL = False in the configuration).
+    if(fam_active and not ph_pp_decoupl):
+      dic['PPINDUCED'] = ' '
+    else:
+      dic['PPINDUCED'] = '!'
+
+    if(fam_active and ph_pp_decoupl):
+      dic['PPDECPL'] = ' '
+    else:
+      dic['PPDECPL'] = '!'
 
 
     #PD: $TAUPRESENT required to prepocess fam.py

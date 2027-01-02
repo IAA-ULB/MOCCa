@@ -805,7 +805,9 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
                     if fieldterm[-1] == "":
                         dic["EXTRA"] = ""
                     else:
-                        dic["EXTRA"] = "*(%s)" % fieldterm[-1]
+                        dic["EXTRA"] = "*(%s)" % src_heph.heph_functional.rewrite_extra(
+                            fieldterm[-1], fam_active
+                        )
 
                     FIELDCALC = FIELDCALC + ts.field_calc_full.substitute(dic)
                     FIELDCALC = FIELDCALC[:-4] + "\n \n"
@@ -911,7 +913,37 @@ def GenerateFields(so, oldso, ph_pp_decoupl, fam_active):
                         if fieldterm[-1] == "":
                             dic["EXTRA"] = ""
                         else:
-                            dic["EXTRA"] = "*(%s)" % fieldterm[-1]
+                            dic["EXTRA"] = "*(%s)" % src_heph.heph_functional.rewrite_extra(
+                                fieldterm[-1], fam_active
+                            )
+
+                        FIELDCALC_perturbed = (
+                            FIELDCALC_perturbed + ts.field_calc_pert.substitute(dic)
+                        )
+                        FIELDCALC_perturbed = FIELDCALC_perturbed[:-4] + "\n \n"
+
+                    # ------------------------------------------------------------------
+                    # Induced pairing term: for extra-carrying (density-dependent
+                    # strength) contributions, the functional derivative can also
+                    # fall on the density dependence that hides inside the extra
+                    # call. Emit one additional perturbed contribution with all
+                    # densities of the term at mean field, the extra replaced by
+                    # its linearised density response lr_vmicro (stored derivative
+                    # arrays, see pairing_strengths.f90). This is needed in every
+                    # field the term contributes to, so that the linearisation is
+                    # the exact derivative of the potential as calculated.
+                    # ------------------------------------------------------------------
+                    if (
+                        fam_active
+                        and fieldterm[-1] != ""
+                    ):
+                        FIELDCALC_perturbed = (
+                            FIELDCALC_perturbed + ts.field_calc_b_start.substitute(dic)
+                        )
+                        dic["EXPR_PERT"] = dic["EXPR1"]
+                        dic["EXTRA"] = "*(%s)" % src_heph.heph_functional.vmicro_linearized_call(
+                            fieldterm[-1]
+                        )
 
                         FIELDCALC_perturbed = (
                             FIELDCALC_perturbed + ts.field_calc_pert.substitute(dic)
